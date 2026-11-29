@@ -696,6 +696,14 @@ function renderGuild(s) {
     </div>`;
   }).join('');
 
+  const disps = s.dispositions || {};
+  $('#ai-legend').innerHTML = Object.entries(disps).map(([key, d]) => `
+    <div class="legend-row">
+      <span class="disp" style="background:${d.color}">${d.short}</span>
+      <b>${esc(d.name)}</b>
+      <span>${esc(d.desc)}</span>
+    </div>`).join('');
+
   $('#ai-log').innerHTML = (s.aiLog || []).slice(0, 24).map((l) => `
     <div class="feed-row"><span class="t">${timeAgo(l.t)}</span><span>${esc(l.text)}</span></div>`).join('');
 

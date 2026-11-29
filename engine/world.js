@@ -1013,10 +1013,11 @@ class World {
 
     // 상위 길드 엘리트 시드: 고명성 AI가 골든 로터스/아스트라에 소속되어 세계가 처음부터 굴러가게
     const elites = [ais[5], ais[10], ais[17], ais[23], ais[28]].filter(Boolean);
-    for (const ai of elites) {
+    elites.forEach((ai, idx) => {
+      const top = idx < 2; // 상위 2명은 아스트라 연합 수준의 명성
       while (ai.equipped.length < this.slotsFor(ai)) {
-        const quality = 88 + Math.floor(this.rng() * 13);
-        const enh = 5 + Math.floor(this.rng() * 5);
+        const quality = (top ? 96 : 88) + Math.floor(this.rng() * (top ? 5 : 13));
+        const enh = (top ? 8 : 5) + Math.floor(this.rng() * (top ? 4 : 5));
         const item = {
           uid: 'it_e' + (this.seq++).toString(36) + Math.floor(this.rng() * 1e6).toString(36),
           type: 'relic', quality: Math.min(100, quality), enh,
@@ -1034,7 +1035,7 @@ class World {
       const rep = this.reputationOf(ai);
       const g = [...C.GUILDS].reverse().find((x) => rep >= x.minRep);
       if (g) { ai.guildId = g.id; this.guilds[g.id].members.push(ai.id); }
-    }
+    });
 
     // 오픈마켓 시드 매물: 전용 완제품 30점을 만들어 즉시 등록
     let listed = 0;

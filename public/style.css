@@ -453,11 +453,19 @@ main { padding: 10px 12px 8px; }
   background: none; border: 0; color: var(--dim);
   font-family: inherit; font-size: 9.5px; font-weight: 600;
   display: flex; flex-direction: column; align-items: center; gap: 3px;
-  padding: 3px 0;
+  padding: 3px 0; position: relative;
 }
 .tabbar button .tab-ico { font-size: 17px; filter: grayscale(0.5) opacity(0.7); }
 .tabbar button.on { color: var(--gold); }
 .tabbar button.on .tab-ico { filter: none; }
+.tab-badge {
+  position: absolute; top: -1px; left: 50%; margin-left: 5px;
+  min-width: 15px; height: 15px; padding: 0 4px;
+  border-radius: 999px; background: var(--up); color: #062216;
+  font-size: 8.5px; font-weight: 900; line-height: 15px; text-align: center;
+  box-shadow: 0 0 0 2px rgba(9,12,18,0.92), 0 0 10px rgba(61,220,151,0.5);
+}
+.tab-badge.hidden { display: none; }
 
 /* ── toast / modal ── */
 .toast {
@@ -471,6 +479,81 @@ main { padding: 10px 12px 8px; }
 }
 .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
 .toast.err { border-color: rgba(255,92,108,0.45); color: #ffb3ba; }
+.toast.ok { border-color: rgba(61,220,151,0.5); color: #c8ffe6; }
+
+/* ── 입고 트래커 / 대기 카드 ── */
+.tracker {
+  margin: 2px 12px 0;
+  padding: 10px 12px 11px;
+  border: 1px solid rgba(240, 201, 107, 0.32);
+  border-radius: 13px;
+  background:
+    linear-gradient(140deg, rgba(240, 201, 107, 0.13), rgba(240, 201, 107, 0.02) 62%),
+    var(--panel);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
+  position: relative; z-index: 12;
+}
+.tracker.hidden { display: none; }
+.tracker.done-only { padding: 9px 12px; }
+.tracker.done-only .trk-done { margin-top: 0; padding-top: 0; border-top: 0; }
+.trk-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 7px; }
+.trk-title { font-size: 11.5px; font-weight: 800; color: var(--gold); letter-spacing: 0.01em; }
+.trk-title b { color: #fff3cf; }
+.trk-sub { font-size: 9px; color: var(--dim); letter-spacing: 0; font-weight: 500; }
+.trk-body { display: flex; flex-direction: column; gap: 7px; }
+.ib-list { display: flex; flex-direction: column; gap: 7px; }
+.ib-card {
+  border: 1px solid rgba(240, 201, 107, 0.2);
+  background: rgba(0, 0, 0, 0.28);
+  border-radius: 10px; padding: 8px 10px 9px;
+}
+.ib-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.ib-name { font-size: 11.5px; font-weight: 800; }
+.ib-tag {
+  font-size: 8.5px; font-weight: 800; color: var(--gold);
+  border: 1px solid rgba(240, 201, 107, 0.35); border-radius: 4px;
+  padding: 1px 4px; white-space: nowrap;
+  background: rgba(240, 201, 107, 0.08);
+}
+.ib-nums { font-size: 10.5px; color: var(--muted); margin-top: 5px; font-variant-numeric: tabular-nums; }
+.ib-nums b { color: var(--up); font-size: 12px; font-weight: 800; }
+.ib-wait { color: var(--gold); font-weight: 700; }
+.ib-bar {
+  height: 5px; border-radius: 3px; overflow: hidden;
+  background: rgba(255, 255, 255, 0.08); margin-top: 6px;
+}
+.ib-bar i {
+  display: block; height: 100%;
+  background: linear-gradient(90deg, var(--gold2), var(--gold));
+  transition: width 0.45s ease;
+}
+.ib-bar.small { height: 3px; margin-top: 5px; }
+.ib-foot {
+  display: flex; align-items: center; justify-content: space-between; gap: 6px;
+  margin-top: 7px; font-size: 9px; color: var(--dim); font-variant-numeric: tabular-nums;
+}
+.ib-cancels { display: flex; gap: 4px; flex: 0 0 auto; }
+.trk-done { margin-top: 8px; padding-top: 7px; border-top: 1px dashed rgba(255, 255, 255, 0.09); display: flex; flex-direction: column; gap: 4px; }
+.trk-done-list { display: flex; flex-direction: column; gap: 4px; }
+.trk-done-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  font-size: 10px; color: #b9ffe0;
+}
+.trk-done-row .t { color: var(--dim); font-size: 9px; flex: 0 0 auto; }
+
+/* ── 자산 탭: 입고 대기/New ── */
+.new-badge {
+  font-size: 8px; font-weight: 900; letter-spacing: 0.04em;
+  color: #062216; background: linear-gradient(100deg, #9dffd4, var(--up));
+  border-radius: 4px; padding: 1px 4px; line-height: 1.45;
+  box-shadow: 0 0 8px rgba(61, 220, 151, 0.45);
+}
+.material { position: relative; }
+.material.fresh { border-color: rgba(61, 220, 151, 0.4); background: linear-gradient(150deg, rgba(61,220,151,0.1), rgba(0,0,0,0.18)); }
+.material.waiting { border-color: rgba(240, 201, 107, 0.28); }
+.material .mpend { font-size: 9px; font-weight: 800; color: var(--gold); margin-top: 2px; }
+.item-row.fresh { border-color: rgba(61, 220, 151, 0.38); background: linear-gradient(150deg, rgba(61,220,151,0.09), rgba(0,0,0,0.16)); }
+.hint.wait { color: var(--gold); font-weight: 800; }
 
 .modal {
   position: fixed; inset: 0; background: rgba(0,0,0,0.65);

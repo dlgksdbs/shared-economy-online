@@ -108,11 +108,58 @@ class World {
       id, name: (name || '').slice(0, 12) || '모험가', kind: 'human', token,
       gold: C.START_GOLD, inv: emptyInv(), items: [], equipped: [], guildId: null,
       orders: [], listings: [], disposition: null, createdAt: now(), lastActive: now(),
-      incomeCache: 0, totalEarned: 0, totalSpent: 0, sells: 0, buys: 0,
+      incomeCache: 0, totalEarned: 0, totalSpent: 0, sells: 0, buys: 0, inbound: [],
     };
     this.players.set(id, p);
     this.dirty = true;
     return p;
+  }
+
+  // ── 입고 추적 (매수 → 인벤토리) ───────────────────────────
+  // 매수 체결로 인벤토리에 들어온 즉시 이벤트를 남긴다. 클라이언트는 이 이벤트로
+  // "⏳ 입고 대기 → 숫자 상승 → ✅ 입고 완료"를 실시간으로 그린다.
+  noteInbound(player, ev) {
+    if (!player) return null;
+    if (!Array.isArray(player.inbound)) player.inbound = [];
+    const rec = { id: 'in_' + (this.seq++).toString(36), t: now(), ...ev };
+    player.inbound.push(rec);
+    if (player.inbound.length > 24) player.inbound.splice(0, player.inbound.length - 24);
+    return rec;
+  }
+
+  // 아직 인벤에 들어오지 않은 내 매수 잔량 (기호별 묶음)
+  pendingInbound(p) {
+    if (!p) return [];
+    const rows = new Map();
+    for (const id of p.orders) {
+      const o = this.orders.get(id);
+      if (!o || o.status !== 'open' || o.side !== 'buy' || o.remaining <= 0) continue;
+      const def = C.MATERIALS[o.symbol] || { name: o.symbol, icon: '📦' };
+      let row = rows.get(o.symbol);
+      if (!row) {
+        row = {
+          symbol: o.symbol, name: def.name, icon: def.icon,
+          orderQty: 0, filled: 0, remaining: 0, locked: 0, orders: [],
+        };
+        rows.set(o.symbol, row);
+      }
+      row.orderQty += o.qty;
+      row.filled += o.qty - o.remaining;
+      row.remaining += o.remaining;
+      row.locked += o.price * o.remaining;
+      row.orders.push({
+        id: o.id, price: o.price, qty: o.qty, remaining: o.remaining,
+        filled: o.qty - o.remaining, t: o.createdAt,
+      });
+    }
+    return [...rows.values()]
+      .map((r) => ({
+        ...r,
+        locked: Math.round(r.locked),
+        orders: r.orders.sort((a, b) => a.t - b.t),
+        pct: r.orderQty ? Math.round((r.filled / r.orderQty) * 100) : 0,
+      }))
+      .sort((a, b) => (b.orders[0] ? b.orders[0].t : 0) - (a.orders[0] ? a.orders[0].t : 0));
   }
 
   // ── 주문/거래소 ───────────────────────────────────────────
@@ -255,6 +302,22 @@ class World {
     buyer.buys += 1;
     buyOrder.remaining -= qty;
     sellOrder.remaining -= qty;
+
+    // 입고 이벤트: 부분 체결 'fill' · 전량 체결 'complete' · 시장가 'instant'
+    const mdef = C.MATERIALS[symbol];
+    const isLimit = buyOrder.type === 'limit';
+    this.noteInbound(buyer, {
+      kind: !isLimit ? 'instant' : (buyOrder.remaining <= 0 ? 'complete' : 'fill'),
+      symbol,
+      name: mdef ? mdef.name : symbol,
+      icon: mdef ? mdef.icon : '📦',
+      qty,
+      orderQty: buyOrder.qty || qty,
+      filled: isLimit ? buyOrder.qty - buyOrder.remaining : qty,
+      remaining: Math.max(0, buyOrder.remaining),
+      orderId: buyOrder.id,
+      price,
+    });
 
     const v = this.volume24[symbol];
     v.qty += qty; v.notional += gross;
@@ -497,6 +560,13 @@ class World {
     this.recentSales.push(rec);
     if (this.recentSales.length > 300) this.recentSales.shift();
     this.stats.itemTrades += 1;
+    this.noteInbound(p, {
+      kind: 'item', symbol: null,
+      name: C.ITEM_TYPES[item.type] ? C.ITEM_TYPES[item.type].name : item.type,
+      icon: C.ITEM_TYPES[item.type] ? C.ITEM_TYPES[item.type].icon : '💎',
+      qty: 1, orderQty: 1, filled: 1, uid: item.uid,
+      quality: item.quality, enh: item.enh,
+    });
     this.dirty = true;
     return { ok: true, item: this.viewItem(item, p), price: l.price, fee };
   }
@@ -618,12 +688,24 @@ class World {
     p.totalSpent += offer.price;
     if (offer.kind === 'material') {
       p.inv[offer.symbol] = (p.inv[offer.symbol] || 0) + offer.qty;
+      const mdef = C.MATERIALS[offer.symbol] || { name: offer.symbol, icon: '📦' };
+      this.noteInbound(p, {
+        kind: 'instant', symbol: offer.symbol, name: mdef.name, icon: mdef.icon,
+        qty: offer.qty, orderQty: offer.qty, filled: offer.qty, price: offer.unitPrice,
+      });
     } else {
       const item = this.items.get(offer.itemUid);
       if (!item) { p.gold += offer.price; return { ok: false, error: '아이템을 찾을 수 없습니다' }; }
       item.ownerId = p.id;
       item.guildVault = null;
       p.items.push(item.uid);
+      this.noteInbound(p, {
+        kind: 'item', symbol: null,
+        name: C.ITEM_TYPES[item.type] ? C.ITEM_TYPES[item.type].name : item.type,
+        icon: C.ITEM_TYPES[item.type] ? C.ITEM_TYPES[item.type].icon : '💎',
+        qty: 1, orderQty: 1, filled: 1, uid: item.uid,
+        quality: item.quality, enh: item.enh,
+      });
     }
     g.blockOffers.splice(idx, 1);
     this.stats.aiActions += 0;
@@ -839,6 +921,8 @@ class World {
         reputation: this.reputationOf(me), guildId: me.guildId,
         slots: this.slotsFor(me), equipped, items: myItems,
         inv: { ...me.inv }, orders: myOrders, listings: myListings,
+        pending: this.pendingInbound(me),
+        inbound: (me.inbound || []).slice(-8),
         totalEarned: Math.round(me.totalEarned), totalSpent: Math.round(me.totalSpent),
         sells: me.sells, buys: me.buys,
       } : null,

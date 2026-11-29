@@ -178,6 +178,93 @@ test('오픈마켓 — 원자적 결제, 수수료, 중복 구매 차단, 품질
   assert.equal(Math.round(buyer.gold), 50000);
 });
 
+test('입고 추적 — 지정가 매수 미체결/부분체결/전량체결, 시장가·오픈마켓 즉시 입고', () => {
+  const w = makeWorld();
+  const seller = guy(w, 'inb_seller');
+  const buyer = guy(w, 'inb_buyer', 1000000);
+  give(seller, 'iron_ore', 200);
+
+  // 1) 매도 10 @ 100 대기 → 매수 40 @ 100 (10 즉시 체결, 30 대기)
+  w.placeOrder(seller.id, { symbol: 'iron_ore', side: 'sell', price: 100, qty: 10 });
+  const r = w.placeOrder(buyer.id, { symbol: 'iron_ore', side: 'buy', price: 100, qty: 40 });
+  assert.equal(r.ok, true);
+  assert.equal(r.order.remaining, 30);
+
+  let snap = w.snapshot(buyer.id);
+  assert.equal(snap.me.pending.length, 1, '입고 대기 1건');
+  const pend = snap.me.pending[0];
+  assert.equal(pend.symbol, 'iron_ore');
+  assert.equal(pend.name, '철광석');
+  assert.equal(pend.orderQty, 40);
+  assert.equal(pend.filled, 10);
+  assert.equal(pend.remaining, 30);
+  assert.equal(pend.pct, 25);
+  assert.equal(pend.locked, 30 * 100);
+  assert.equal(pend.orders.length, 1);
+  assert.equal(buyer.inv.iron_ore, 10, '체결분은 즉시 인벤 입고');
+
+  const fills = snap.me.inbound.filter((e) => e.symbol === 'iron_ore');
+  assert.equal(fills.length, 1);
+  assert.equal(fills[0].kind, 'fill');
+  assert.equal(fills[0].qty, 10);
+  assert.equal(fills[0].filled, 10);
+  assert.equal(fills[0].remaining, 30);
+
+  // 2) 5개 추가 체결 → 부분 체결 숫자 상승
+  w.placeOrder(seller.id, { symbol: 'iron_ore', side: 'sell', price: 100, qty: 5 });
+  snap = w.snapshot(buyer.id);
+  assert.equal(snap.me.pending[0].filled, 15);
+  assert.equal(snap.me.pending[0].remaining, 25);
+  assert.equal(snap.me.pending[0].pct, 38);
+  assert.ok(snap.me.inbound.length >= 2);
+  assert.equal(snap.me.inbound[snap.me.inbound.length - 1].kind, 'fill');
+
+  // 3) 잔량 25 전량 체결 → 입고 완료 이벤트, 대기 목록에서 사라짐
+  w.placeOrder(seller.id, { symbol: 'iron_ore', side: 'sell', price: 100, qty: 25 });
+  snap = w.snapshot(buyer.id);
+  assert.equal(snap.me.pending.length, 0, '전량 체결 후 입고 대기 없음');
+  const last = snap.me.inbound[snap.me.inbound.length - 1];
+  assert.equal(last.kind, 'complete');
+  assert.equal(last.orderQty, 40);
+  assert.equal(last.remaining, 0);
+  assert.equal(buyer.inv.iron_ore, 40);
+
+  // 4) 시장가 즉시 매수 → instant 입고 이벤트
+  w.placeOrder(seller.id, { symbol: 'iron_ore', side: 'sell', price: 130, qty: 20 });
+  const mkt = w.placeOrder(buyer.id, { symbol: 'iron_ore', side: 'buy', type: 'market', qty: 6 });
+  assert.equal(mkt.ok, true);
+  assert.equal(mkt.filled, 6);
+  snap = w.snapshot(buyer.id);
+  const inst = snap.me.inbound[snap.me.inbound.length - 1];
+  assert.equal(inst.kind, 'instant');
+  assert.equal(inst.qty, 6);
+  assert.equal(buyer.inv.iron_ore, 46);
+
+  // 5) 오픈마켓 즉시 구매 → item 입고 이벤트
+  const seller2 = guy(w, 'inb_seller2');
+  const it = addItem(w, seller2, { type: 'ring', quality: 88, enh: 3 });
+  const l = w.listItem(seller2.id, it.uid, 30000);
+  assert.equal(l.ok, true);
+  assert.equal(w.buyListing(buyer.id, l.listing.id).ok, true);
+  snap = w.snapshot(buyer.id);
+  const itemEv = snap.me.inbound[snap.me.inbound.length - 1];
+  assert.equal(itemEv.kind, 'item');
+  assert.equal(itemEv.uid, it.uid);
+  assert.equal(itemEv.name, '반지');
+  assert.equal(itemEv.enh, 3);
+  assert.equal(itemEv.qty, 1);
+  assert.equal(snap.me.pending.length, 0);
+
+  // 6) 매도 취소로 돌아온 재료는 '입고'가 아니다 (대기/이벤트 변화 없음)
+  const before = snap.me.inbound.length;
+  const sellOrder = w.placeOrder(buyer.id, { symbol: 'iron_ore', side: 'sell', price: 999, qty: 10 });
+  assert.equal(sellOrder.ok, true);
+  assert.equal(w.cancelOrder(buyer.id, sellOrder.order.id).ok, true);
+  snap = w.snapshot(buyer.id);
+  assert.equal(snap.me.inbound.length, before, '매도 취소는 입고 이벤트를 만들지 않는다');
+  assert.equal(snap.me.pending.length, 0, '매도 주문은 입고 대기에 잡히지 않는다');
+});
+
 test('오픈마켓 — 착용 중 아이템 등록 차단', () => {
   const w = makeWorld();
   const p = guy(w, 'wearer');

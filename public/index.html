@@ -32,6 +32,9 @@
 
   <div class="ticker" id="ticker"></div>
 
+  <!-- 입고 트래커: 매수한 재료가 인벤에 들어오는 동안 모든 탭 위에 표시 -->
+  <div class="tracker hidden" id="inbound-tracker"></div>
+
   <div class="onboard" id="onboard">
     <span>처음이세요? <b>거래소에서 재료 매수</b> → <b>제작·강화</b> → <b>오픈마켓 판매</b>로 시작하세요</span>
     <button id="onboard-close" aria-label="닫기">✕</button>
@@ -95,7 +98,7 @@
       </div>
 
       <div class="card">
-        <div class="card-title">내 미체결 주문</div>
+        <div class="card-title">내 미체결 주문 <span class="hint wait" id="pending-hint"></span></div>
         <div id="my-orders" class="list"></div>
       </div>
 
@@ -153,6 +156,11 @@
 
     <!-- 내 자산 -->
     <section class="tab-panel" id="panel-assets">
+      <div class="card" id="inbound-card">
+        <div class="card-title">입고 현황 <span class="hint">매수한 재료가 인벤에 들어오는 과정</span></div>
+        <div id="inbound-panel"></div>
+      </div>
+
       <div class="card">
         <div class="card-title">수익 구조</div>
         <div id="income-breakdown"></div>
@@ -215,7 +223,7 @@
     <button data-tab="exchange" class="on"><span class="tab-ico">📈</span><span>거래소</span></button>
     <button data-tab="market"><span class="tab-ico">🛍️</span><span>오픈마켓</span></button>
     <button data-tab="craft"><span class="tab-ico">⚒️</span><span>제작·강화</span></button>
-    <button data-tab="assets"><span class="tab-ico">💎</span><span>내 자산</span></button>
+    <button data-tab="assets"><span class="tab-ico">💎</span><span>내 자산</span><span class="tab-badge hidden" id="asset-badge">0</span></button>
     <button data-tab="guild"><span class="tab-ico">🏛️</span><span>길드</span></button>
   </nav>
 

@@ -23,7 +23,15 @@ const state = {
   marketRows: null,
   marketTotal: 0,
   marketPage: 0,
+  // 입고 추적
+  seenInbound: {},
+  baseline: false,
+  prevItems: new Set(),
+  newMats: {},
+  newItems: {},
+  freshCount: 0,
 };
+const NEW_MS = 120000; // NEW / 방금 입고 배지 유지 시간
 
 const TOKEN_KEY = 'aurelia_token_v1';
 const NAME_KEY = 'aurelia_name_v1';
@@ -79,12 +87,12 @@ function passiveName(s, key) {
 }
 
 // ── 토스트 ───────────────────────────────────────────────────
-function toast(msg, err = false) {
+function toast(msg, err = false, kind = null) {
   const el = $('#toast');
   el.textContent = msg;
-  el.className = 'toast show' + (err ? ' err' : '');
+  el.className = 'toast show' + (err ? ' err' : kind === 'ok' ? ' ok' : '');
   clearTimeout(state.toastTimer);
-  state.toastTimer = setTimeout(() => { el.className = 'toast'; }, 2600);
+  state.toastTimer = setTimeout(() => { el.className = 'toast'; }, err ? 2600 : 3200);
 }
 
 // ── 서버 연결 ───────────────────────────────────────────────
@@ -100,8 +108,10 @@ function connect() {
   };
   ws.onmessage = (ev) => {
     let msg; try { msg = JSON.parse(ev.data); } catch (e) { return; }
-    if (msg.type === 'hello' || msg.type === 'state') {
+    if (msg.type === 'hello') {
       if (msg.state) applyState(msg.state);
+    } else if (msg.type === 'state') {
+      applyState(msg); // 서버 브로드캐스트 스냅샷 (1.5초)
     } else if (msg.type === 'result') {
       const r = msg.result || {};
       if (r.ok) toast(resultMessage(msg.action, r));
@@ -142,7 +152,18 @@ function sendAction(action, payload = {}) {
 
 function resultMessage(action, r) {
   switch (action) {
-    case 'placeOrder': return r.fills && r.fills.length ? `체결 ${r.fills.reduce((s, f) => s + f.qty, 0)}개 · 주문 접수` : '주문이 접수되었습니다';
+    case 'placeOrder': {
+      const filled = (r.fills || []).reduce((s, f) => s + f.qty, 0);
+      const side = r.order ? r.order.side : (r.filled != null ? 'buy' : 'buy');
+      const rest = r.order ? r.order.remaining : (r.unfilled || 0);
+      if (side === 'sell') return filled ? `매도 ${num(filled)}개 체결 · 주문 처리` : '매도 주문이 접수되었습니다';
+      if (rest > 0) {
+        return filled
+          ? `${num(filled)}개 체결 · ${num(rest)}개 인벤 입고 대기 ⏳`
+          : `⏳ ${num(rest)}개 인벤 입고 대기 주문 접수`;
+      }
+      return filled ? `✅ ${num(filled)}개 인벤토리 입고 완료!` : '주문이 접수되었습니다';
+    }
     case 'cancelOrder': return '주문을 취소하고 잠금을 돌려받았습니다';
     case 'craft': return `${r.item.typeName} ${r.item.quality}% 제작 완료!`;
     case 'enhance': return `강화 성공 · +${r.item.enh}`;
@@ -151,10 +172,10 @@ function resultMessage(action, r) {
     case 'unequip': return '장착을 해제했습니다';
     case 'list': return '오픈마켓에 등록했습니다';
     case 'cancelListing': return '매물을 회수했습니다';
-    case 'buyListing': return `${r.item.typeName} 구매 완료!`;
+    case 'buyListing': return `✅ [${r.item.typeName}] 인벤토리 입고 완료!`;
     case 'joinGuild': return `${r.guild.name} 가입 완료`;
     case 'leaveGuild': return '길드에서 탈퇴했습니다';
-    case 'buyBlock': return '블록딜 체결 완료';
+    case 'buyBlock': return '✅ 블록딜 체결 · 인벤토리 입고 완료!';
     default: return '완료';
   }
 }
@@ -164,9 +185,122 @@ function applyState(s) {
   window.__aurelia = state;
   // 가격 변동 화살표용 이전 값
   for (const m of s.market) state.lastPrices[m.key] = m.last;
+  trackDeliveries(s);
   renderHeader();
   renderTicker();
+  renderTracker();
   renderActive();
+}
+
+// ── 입고 추적 (매수 → 인벤토리) ─────────────────────────────
+// 서버가 남긴 입고 이벤트 + 새 아이템/재료를 감지해 NEW 배지·토스트·탭 뱃지를 만든다.
+function isFresh(map, key) {
+  const e = map[key];
+  if (!e) return false;
+  const t = typeof e === 'number' ? e : e.t;
+  return Date.now() - t < NEW_MS;
+}
+
+function inboundToast(ev) {
+  if (ev.kind === 'item') {
+    return `✅ [${ev.name}]${ev.enh ? ' +' + ev.enh : ''} 인벤토리 입고 완료!`;
+  }
+  if (ev.kind === 'complete') return `✅ [${ev.name}] ×${num(ev.orderQty)} 인벤토리 입고 완료!`;
+  if (ev.kind === 'instant') return `✅ [${ev.name}] ×${num(ev.qty)} 인벤토리 입고 완료!`;
+  return `📦 [${ev.name}] +${num(ev.qty)}개 입고 · ${num(ev.filled)} / ${num(ev.orderQty)}개 체결`;
+}
+
+function trackDeliveries(s) {
+  const me = s && s.me;
+  if (!me) return;
+  const first = !state.baseline;
+  const t = Date.now();
+
+  // 아이템(장신구) 신규 입고: 제작·오픈마켓 구매·블록딜
+  const uids = new Set([...(me.items || []), ...(me.equipped || [])].map((i) => i.uid));
+  if (!first) {
+    for (const u of uids) {
+      if (!state.prevItems.has(u)) { state.newItems[u] = t; state.freshCount += 1; }
+    }
+  }
+  state.prevItems = uids;
+
+  // 서버 입고 이벤트 (재료 부분/전량 체결, 즉시 매수, 오픈마켓 구매)
+  let last = null;
+  for (const ev of me.inbound || []) {
+    if (state.seenInbound[ev.id]) continue;
+    state.seenInbound[ev.id] = 1;
+    if (first) continue;
+    if (ev.symbol) {
+      const cur = state.newMats[ev.symbol];
+      state.newMats[ev.symbol] = { qty: (cur ? cur.qty : 0) + ev.qty, t };
+      state.freshCount += 1;
+    }
+    if (ev.uid) state.newItems[ev.uid] = t;
+    last = ev;
+  }
+  state.baseline = true;
+  if (last) toast(inboundToast(last), false, 'ok');
+  renderAssetBadge();
+}
+
+function renderAssetBadge() {
+  const el = $('#asset-badge');
+  if (!el) return;
+  const n = state.freshCount;
+  el.textContent = n > 99 ? '99+' : String(n);
+  el.classList.toggle('hidden', n <= 0);
+}
+
+function pendingCard(p) {
+  const pctv = p.orderQty ? Math.min(100, (p.filled / p.orderQty) * 100) : 0;
+  const unit = p.remaining ? Math.round(p.locked / Math.max(1, p.remaining)) : 0;
+  const cancels = p.orders.slice(0, 3).map((o) =>
+    `<button class="mini-btn danger" data-act="cancelOrder" data-id="${o.id}">${p.orders.length > 1 ? `취소 ${priceFmt(o.price)}G` : '주문 취소'}</button>`).join('');
+  return `<div class="ib-card">
+    <div class="ib-top">
+      <span class="ib-name">${p.icon} ${esc(p.name)}</span>
+      <span class="ib-tag">⏳ 인벤 입고 대기 중</span>
+    </div>
+    <div class="ib-nums"><b>${compact(p.filled)}</b> / ${compact(p.orderQty)}개 체결 · <span class="ib-wait">${compact(p.remaining)}개 대기</span></div>
+    <div class="ib-bar"><i style="width:${pctv.toFixed(1)}%"></i></div>
+    <div class="ib-foot"><span>지정가 ${priceFmt(unit)}G · 잠금 ${compact(p.locked)}G</span><span class="ib-cancels">${cancels}</span></div>
+  </div>`;
+}
+
+function inboundLine(ev) {
+  if (ev.kind === 'fill') return `📦 ${esc(ev.name)} +${num(ev.qty)}개 입고 (${num(ev.filled)} / ${num(ev.orderQty)})`;
+  const qty = ev.kind === 'complete' ? ev.orderQty : ev.qty;
+  return `✅ ${esc(ev.name)} ×${num(qty)} 인벤토리 입고 완료`;
+}
+
+function renderTracker() {
+  const el = $('#inbound-tracker');
+  if (!el) return;
+  const me = state.data && state.data.me;
+  // 내 자산 탭에서는 상단 배너 대신 '입고 현황' 카드가 같은 내용을 보여준다
+  if (!me || state.tab === 'assets') {
+    el.classList.add('hidden');
+    el.innerHTML = '';
+    return;
+  }
+  const pending = (me.pending || []).filter((p) => p.remaining > 0);
+  const done = (me.inbound || [])
+    .filter((e) => e.kind !== 'fill' && Date.now() - e.t < 45000)
+    .slice(-3).reverse();
+  if (!pending.length && !done.length) {
+    el.classList.add('hidden');
+    el.innerHTML = '';
+    return;
+  }
+  el.className = 'tracker' + (pending.length ? '' : ' done-only');
+  el.innerHTML = `
+    ${pending.length ? `<div class="trk-head">
+      <span class="trk-title">⏳ 인벤 입고 대기 중 <b>${pending.length}건</b></span>
+      <span class="trk-sub">체결될 때마다 실시간 반영</span>
+    </div>
+    <div class="trk-body">${pending.map(pendingCard).join('')}</div>` : ''}
+    ${done.length ? `<div class="trk-done">${done.map((e) => `<div class="trk-done-row"><span>${esc(inboundLine(e))}</span><span class="t">${timeAgo(e.t)}</span></div>`).join('')}</div>` : ''}`;
 }
 
 // ── 헤더 ─────────────────────────────────────────────────────
@@ -214,7 +348,9 @@ function switchTab(tab) {
   $$('.tabbar button').forEach((b) => b.classList.toggle('on', b.dataset.tab === tab));
   $$('.tab-panel').forEach((p) => p.classList.toggle('active', p.id === 'panel-' + tab));
   window.scrollTo({ top: 0, behavior: 'smooth' });
+  if (tab === 'assets') { state.freshCount = 0; renderAssetBadge(); }
   if (tab === 'market') loadMarket(0);
+  renderTracker();
   renderActive();
 }
 
@@ -329,14 +465,26 @@ function drawChart(m) {
 
 function renderMyOrders(s) {
   const list = s.me.orders || [];
-  $('#my-orders').innerHTML = list.length ? list.slice(0, 8).map((o) => `
+  const pending = s.me.pending || [];
+  const hint = $('#pending-hint');
+  if (hint) {
+    hint.textContent = pending.length ? `⏳ 입고 대기 ${pending.length}건` : '';
+    hint.classList.toggle('wait', pending.length > 0);
+  }
+  $('#my-orders').innerHTML = list.length ? list.slice(0, 8).map((o) => {
+    const isBuy = o.side === 'buy';
+    const filled = Math.max(0, (o.qty || 0) - (o.remaining || 0));
+    const pctv = o.qty ? Math.min(100, (filled / o.qty) * 100) : 0;
+    return `
     <div class="order-item">
       <div class="oi-main">
-        <div class="oi-title">${o.side === 'buy' ? '매수' : '매도'} · ${esc(o.symbolName)} <span class="${o.side === 'buy' ? 'up' : 'down'}">${priceFmt(o.price)}G</span></div>
-        <div class="oi-sub">잔량 ${compact(o.remaining)} / ${compact(o.qty)}${o.side === 'buy' ? ` · 잠금 ${compact(o.price * o.remaining)}G` : ''}</div>
+        <div class="oi-title">${isBuy ? '매수' : '매도'} · ${esc(o.symbolName)} <span class="${isBuy ? 'up' : 'down'}">${priceFmt(o.price)}G</span></div>
+        <div class="oi-sub">${filled ? `체결 ${compact(filled)} / ${compact(o.qty)}` : `잔량 ${compact(o.remaining)} / ${compact(o.qty)}`}${isBuy ? ` · <span class="ib-wait">${compact(o.remaining)}개 입고 대기</span>` : ''}${isBuy ? ` · 잠금 ${compact(o.price * o.remaining)}G` : ''}</div>
+        ${isBuy ? `<div class="ib-bar small"><i style="width:${pctv.toFixed(1)}%"></i></div>` : ''}
       </div>
       <button class="mini-btn danger" data-act="cancelOrder" data-id="${o.id}">취소</button>
-    </div>`).join('') : '<div class="empty">미체결 주문이 없습니다</div>';
+    </div>`;
+  }).join('') : '<div class="empty">미체결 주문이 없습니다</div>';
 }
 
 function renderTradeFeed(s) {
@@ -552,13 +700,15 @@ function renderCraft(s) {
 function itemRow(it, s, showCraft) {
   const isEquipped = it.equipped;
   const canEquip = !isEquipped && s.me.equipped.length < s.me.slots;
-  return `<div class="item-row" style="${gradeStyle(it.gradeColor)}">
+  const fresh = isFresh(state.newItems, it.uid);
+  return `<div class="item-row${fresh ? ' fresh' : ''}" style="${gradeStyle(it.gradeColor)}">
     <div class="ico">${it.icon}</div>
     <div class="imain">
       <div class="iname">${esc(it.typeName)}
         <span class="grade-badge" style="color:${it.gradeColor}">${it.grade}</span>
         <span style="color:${it.gradeColor}">${it.quality}%</span>
         <span class="enh">+${it.enh}</span>
+        ${fresh ? '<span class="new-badge">NEW</span>' : ''}
         ${isEquipped ? '<span class="kind-human">착용</span>' : ''}
       </div>
       <div class="isub">${esc(it.passive.label)} · 적정가 ${compact(it.value)}G · 명성 +${it.reputation}</div>
@@ -603,11 +753,19 @@ function renderAssets(s) {
   $('#inventory').innerHTML = inv.length ? inv.sort((a, b) => b.value - a.value).map((it) => itemRow(it, s, false)).join('')
     : '<div class="empty">인벤토리가 비어 있습니다</div>';
 
+  renderInboundPanel(s);
+
+  const pendingBy = {};
+  for (const p of s.me.pending || []) pendingBy[p.symbol] = (pendingBy[p.symbol] || 0) + p.remaining;
+
   $('#materials').innerHTML = s.market.map((m) => {
     const have = s.me.inv[m.key] || 0;
-    return `<div class="material">
-      <div class="mn">${m.icon} ${esc(m.name)}</div>
+    const pend = pendingBy[m.key] || 0;
+    const fresh = have > 0 && isFresh(state.newMats, m.key);
+    return `<div class="material${fresh ? ' fresh' : ''}${pend ? ' waiting' : ''}">
+      <div class="mn">${m.icon} ${esc(m.name)}${fresh ? ' <span class="new-badge">NEW</span>' : ''}</div>
       <div class="mv">${num(have)}</div>
+      ${pend ? `<div class="mpend">+${num(pend)}개 입고 대기 중</div>` : ''}
       <div class="mval">≈ ${compact(have * m.last)} G</div>
     </div>`;
   }).join('');
@@ -624,6 +782,21 @@ function renderAssets(s) {
     <div class="isub" style="font-size:9.5px;color:var(--dim);margin-top:6px">
       명성은 착용한 장신구의 품질·강화 수치로 올라갑니다. 슬롯을 채우고 강화하면 길드가 열립니다.
     </div>`;
+}
+
+// ── 내 자산 · 입고 현황 ─────────────────────────────────────
+function renderInboundPanel(s) {
+  const el = $('#inbound-panel');
+  if (!el) return;
+  const pending = (s.me.pending || []).filter((p) => p.remaining > 0);
+  const recent = (s.me.inbound || []).slice(-6).reverse();
+  const rows = recent.map((e) => `<div class="trk-done-row"><span>${esc(inboundLine(e))}</span><span class="t">${timeAgo(e.t)}</span></div>`).join('');
+  el.innerHTML = `
+    ${pending.length ? `<div class="trk-title">⏳ 인벤 입고 대기 중 ${pending.length}건</div>
+      <div class="ib-list">${pending.map(pendingCard).join('')}</div>` : ''}
+    ${recent.length ? `<div class="trk-sub" style="margin:${pending.length ? '10px' : '0'} 0 6px">최근 입고</div>
+      <div class="trk-done-list">${rows}</div>` : ''}
+    ${!pending.length && !recent.length ? '<div class="empty">거래소에서 매수하면 인벤에 들어오는 과정이 여기에 표시됩니다</div>' : ''}`;
 }
 
 // ── 길드 ────────────────────────────────────────────────────
@@ -826,3 +999,15 @@ $('#onboard-close').addEventListener('click', () => {
 connect();
 setInterval(() => { if (state.connected && state.data) renderHeader(); }, 5000);
 setInterval(() => { if (state.tab === 'market' && !document.hidden) loadMarket(0); }, 6000);
+// NEW 배지 만료 · 입고 트래커 갱신
+setInterval(() => {
+  let changed = false;
+  for (const [k, v] of Object.entries(state.newMats)) {
+    if (Date.now() - v.t > NEW_MS) { delete state.newMats[k]; changed = true; }
+  }
+  for (const [k, v] of Object.entries(state.newItems)) {
+    if (Date.now() - v > NEW_MS) { delete state.newItems[k]; changed = true; }
+  }
+  if (changed) renderActive();
+  if (state.data) renderTracker();
+}, 4000);

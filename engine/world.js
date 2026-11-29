@@ -1,0 +1,1071 @@
+'use strict';
+
+const C = require('./config');
+const U = require('./util');
+
+const now = () => Date.now();
+
+function emptyInv() {
+  const o = {};
+  for (const k of C.MATERIAL_KEYS) o[k] = 0;
+  return o;
+}
+
+class World {
+  constructor(opts = {}) {
+    this.seed = opts.seed != null ? opts.seed : 20261130;
+    this.rng = U.mulberry32(this.seed);
+    this.tick = 0;
+    this.startedAt = now();
+
+    this.players = new Map();     // id -> player
+    this.items = new Map();       // uid -> item
+    this.orders = new Map();      // orderId -> order
+    this.listings = new Map();    // listingId -> listing
+    this.trades = [];             // 거래소 체결 (최근)
+    this.itemTrades = [];         // 오픈마켓 체결 (최근)
+    this.books = {};
+    this.supply = {};             // 남아 있는 세계 총량
+    this.history = {};            // 가격 히스토리
+    this.lastPrice = {};
+    this.openPrice = {};
+    this.volume24 = {};
+    this.feePool = 0;
+    this.feesCollected = 0;
+    this.guilds = {};
+    this.aiLog = [];
+    this.recentSales = [];
+    this.stats = {
+      crafts: 0, enhances: 0, qualityUps: 0,
+      exchangeTrades: 0, itemTrades: 0, aiActions: 0, consumed: {},
+    };
+    this.demandIndex = {};
+    this.aiCursor = 0;
+    this.dirty = false;
+    this.seq = 1;
+
+    for (const k of C.MATERIAL_KEYS) {
+      this.books[k] = { bids: [], asks: [] };
+      this.supply[k] = C.MATERIALS[k].total;
+      this.history[k] = [];
+      this.lastPrice[k] = C.MATERIALS[k].base;
+      this.openPrice[k] = C.MATERIALS[k].base;
+      this.volume24[k] = { qty: 0, notional: 0, events: [] };
+      this.stats.consumed[k] = 0;
+    }
+    for (const t of C.ITEM_TYPE_KEYS) this.demandIndex[t] = 1;
+    for (const g of C.GUILDS) {
+      this.guilds[g.id] = { treasury: emptyInv(), members: [], dividendsPaid: 0, blockOffers: [] };
+    }
+
+    if (opts.genesis !== false) this.genesis(opts);
+  }
+
+  // ── 기본 접근자 ────────────────────────────────────────────
+  player(id) { return this.players.get(id); }
+  item(uid) { return this.items.get(uid); }
+  guildDef(id) { return C.GUILDS.find((g) => g.id === id) || null; }
+  guildOf(p) { return p && p.guildId ? this.guildDef(p.guildId) : null; }
+  slotsFor(p) { const g = this.guildOf(p); return g ? g.slots : C.BASE_SLOTS; }
+  feeRate(p, base) {
+    let red = 0;
+    for (const uid of p.equipped) {
+      const it = this.items.get(uid);
+      if (it) red += U.itemFeeReduction(it);
+    }
+    return Math.max(0.002, base * (1 - Math.min(0.6, red)));
+  }
+  reputationOf(p) {
+    let rep = 0;
+    for (const uid of p.equipped) {
+      const it = this.items.get(uid);
+      if (it) rep += U.itemReputation(it);
+    }
+    return Math.round(rep);
+  }
+  incomeOf(p) {
+    let inc = C.BASE_SALARY;
+    for (const uid of p.equipped) {
+      const it = this.items.get(uid);
+      if (it) inc += U.itemIncome(it);
+    }
+    for (const uid of p.items) {
+      if (p.equipped.includes(uid)) continue;
+      const it = this.items.get(uid);
+      if (it) inc += U.itemIncome(it) * C.HOLD_RATIO;
+    }
+    const g = this.guildOf(p);
+    if (g) inc *= g.passive;
+    return U.round(inc, 2);
+  }
+
+  // ── 플레이어 생성 ─────────────────────────────────────────
+  createHuman(token, name) {
+    const existing = [...this.players.values()].find((p) => p.kind === 'human' && p.token === token);
+    if (existing) return existing;
+    const id = 'p_' + U.uid('h').slice(-8);
+    const p = {
+      id, name: (name || '').slice(0, 12) || '모험가', kind: 'human', token,
+      gold: C.START_GOLD, inv: emptyInv(), items: [], equipped: [], guildId: null,
+      orders: [], listings: [], disposition: null, createdAt: now(), lastActive: now(),
+      incomeCache: 0, totalEarned: 0, totalSpent: 0, sells: 0, buys: 0,
+    };
+    this.players.set(id, p);
+    this.dirty = true;
+    return p;
+  }
+
+  // ── 주문/거래소 ───────────────────────────────────────────
+  bestBid(symbol) { const b = this.books[symbol]; return b && b.bids[0] ? b.bids[0].price : null; }
+  bestAsk(symbol) { const b = this.books[symbol]; return b && b.asks[0] ? b.asks[0].price : null; }
+  midPrice(symbol) {
+    const bb = this.bestBid(symbol); const ba = this.bestAsk(symbol);
+    if (bb != null && ba != null) return (bb + ba) / 2;
+    if (bb != null) return bb; if (ba != null) return ba;
+    return this.lastPrice[symbol] || C.MATERIALS[symbol].base;
+  }
+
+  placeOrder(playerId, spec) {
+    const p = this.players.get(playerId);
+    if (!p) return { ok: false, error: '플레이어를 찾을 수 없습니다' };
+    const symbol = String(spec.symbol || '');
+    const side = spec.side === 'sell' ? 'sell' : 'buy';
+    const type = spec.type === 'market' ? 'market' : 'limit';
+    if (!C.MATERIALS[symbol]) return { ok: false, error: '거래할 수 없는 품목입니다' };
+    let qty = Math.floor(Number(spec.qty));
+    if (!Number.isFinite(qty) || qty <= 0) return { ok: false, error: '수량을 확인해 주세요' };
+    qty = Math.min(qty, 500000);
+
+    if (type === 'market') return this.marketOrder(p, symbol, side, qty);
+
+    let price = Math.round(Number(spec.price));
+    if (!Number.isFinite(price) || price <= 0) return { ok: false, error: '가격을 확인해 주세요' };
+    price = Math.min(price, 100000000);
+    const cost = price * qty;
+
+    if (side === 'buy') {
+      if (p.gold < cost) return { ok: false, error: '골드가 부족합니다 (에스크로 잠금 실패)' };
+      p.gold -= cost;
+      p.totalSpent += cost;
+    } else {
+      if ((p.inv[symbol] || 0) < qty) return { ok: false, error: '보유 수량이 부족합니다' };
+      p.inv[symbol] -= qty;
+    }
+
+    const order = {
+      id: 'o_' + (this.seq++).toString(36) + Math.floor(this.rng() * 1e6).toString(36),
+      symbol, side, price, qty, remaining: qty, ownerId: p.id, type: 'limit',
+      escrow: side === 'buy' ? cost : 0, createdAt: now(), seq: this.seq, status: 'open',
+    };
+    this.orders.set(order.id, order);
+    p.orders.push(order.id);
+    const fills = this.match(order);
+    if (order.remaining > 0) {
+      this.insert(order);
+    } else {
+      order.status = 'filled';
+      this.removeOpenOrder(p, order.id);
+    }
+    this.dirty = true;
+    return { ok: true, order: this.orderView(order), fills, spent: side === 'buy' ? cost - order.escrow : 0 };
+  }
+
+  marketOrder(p, symbol, side, qty) {
+    if (side === 'sell' && (p.inv[symbol] || 0) < qty) {
+      return { ok: false, error: '보유 수량이 부족합니다' };
+    }
+    if (side === 'sell') p.inv[symbol] -= qty;
+    const taker = {
+      id: 'm_' + (this.seq++).toString(36), symbol, side, qty, remaining: qty,
+      ownerId: p.id, type: 'market', price: side === 'buy' ? Number.MAX_SAFE_INTEGER : 0, escrow: 0,
+      createdAt: now(), seq: this.seq, status: 'open',
+    };
+    const fills = this.match(taker);
+    if (side === 'sell' && taker.remaining > 0) {
+      p.inv[symbol] = (p.inv[symbol] || 0) + taker.remaining;
+    }
+    const spent = fills.reduce((s, f) => s + f.price * f.qty, 0);
+    taker.status = taker.remaining === 0 ? 'filled' : 'partial';
+    this.dirty = true;
+    return {
+      ok: true, fills, filled: qty - taker.remaining, unfilled: taker.remaining,
+      avgPrice: fills.length ? Math.round(spent / fills.reduce((s, f) => s + f.qty, 0)) : null,
+    };
+  }
+
+  match(taker) {
+    const book = this.books[taker.symbol];
+    const opp = taker.side === 'buy' ? book.asks : book.bids;
+    const fills = [];
+
+    while (taker.remaining > 0 && opp.length) {
+      const maker = opp[0];
+      if (maker.remaining <= 0) { opp.shift(); continue; }
+      if (taker.type === 'limit') {
+        if (taker.side === 'buy' && taker.price < maker.price) break;
+        if (taker.side === 'sell' && taker.price > maker.price) break;
+      }
+      let q = Math.min(taker.remaining, maker.remaining);
+      if (taker.type === 'market' && taker.side === 'buy') {
+        const buyer = this.players.get(taker.ownerId);
+        const afford = Math.floor(buyer.gold / maker.price);
+        if (afford <= 0) break;
+        q = Math.min(q, afford);
+        if (q <= 0) break;
+      }
+      const price = maker.price;
+      if (taker.side === 'buy') this.applyFill(taker, maker, price, q);
+      else this.applyFill(maker, taker, price, q);
+      fills.push({ price, qty: q, symbol: taker.symbol, makerId: maker.ownerId });
+      if (maker.remaining <= 0) {
+        maker.status = 'filled';
+        this.removeOpenOrder(this.players.get(maker.ownerId), maker.id);
+        const i = opp.indexOf(maker); if (i >= 0) opp.splice(i, 1);
+      }
+    }
+    return fills;
+  }
+
+  applyFill(buyOrder, sellOrder, price, qty) {
+    const buyer = this.players.get(buyOrder.ownerId);
+    const seller = this.players.get(sellOrder.ownerId);
+    const gross = price * qty;
+    if (!buyer || !seller) return;
+    if (buyOrder.type === 'market') {
+      buyer.gold -= gross;
+      buyer.totalSpent += gross;
+    } else {
+      buyOrder.escrow -= buyOrder.price * qty;
+      if (buyOrder.price > price) {
+        const refund = (buyOrder.price - price) * qty;
+        buyer.gold += refund;
+        buyer.totalSpent -= refund;
+      }
+    }
+    const rate = this.feeRate(seller, C.EXCHANGE_FEE);
+    const fee = Math.max(0, Math.round(gross * rate));
+    seller.gold += gross - fee;
+    seller.totalEarned += gross - fee;
+    seller.sells += 1;
+    this.feePool += fee;
+    this.feesCollected += fee;
+
+    const symbol = buyOrder.symbol;
+    buyer.inv[symbol] = (buyer.inv[symbol] || 0) + qty;
+    buyer.buys += 1;
+    buyOrder.remaining -= qty;
+    sellOrder.remaining -= qty;
+
+    const v = this.volume24[symbol];
+    v.qty += qty; v.notional += gross;
+    v.events.push({ t: now(), qty, notional: gross });
+    this.lastPrice[symbol] = price;
+
+    const trade = {
+      id: 'tr_' + (this.seq++).toString(36), symbol, price, qty, gross,
+      buyerId: buyer.id, sellerId: seller.id,
+      buyerName: buyer.name, sellerName: seller.name,
+      t: now(), buyOrderId: buyOrder.id, sellOrderId: sellOrder.id,
+    };
+    this.trades.push(trade);
+    if (this.trades.length > 400) this.trades.shift();
+    this.stats.exchangeTrades += 1;
+  }
+
+  insert(order) {
+    const b = this.books[order.symbol];
+    const arr = order.side === 'buy' ? b.bids : b.asks;
+    arr.push(order);
+    arr.sort(order.side === 'buy'
+      ? (a, z) => z.price - a.price || a.seq - z.seq
+      : (a, z) => a.price - z.price || a.seq - z.seq);
+  }
+
+  removeOpenOrder(player, orderId) {
+    if (player) player.orders = player.orders.filter((id) => id !== orderId);
+    if (player) player.listings = player.listings;
+  }
+
+  cancelOrder(playerId, orderId) {
+    const p = this.players.get(playerId);
+    const order = this.orders.get(orderId);
+    if (!p || !order) return { ok: false, error: '주문을 찾을 수 없습니다' };
+    if (order.ownerId !== p.id) return { ok: false, error: '내 주문이 아닙니다' };
+    if (order.status !== 'open') return { ok: false, error: '이미 종료된 주문입니다' };
+    const book = this.books[order.symbol];
+    const arr = order.side === 'buy' ? book.bids : book.asks;
+    const i = arr.findIndex((o) => o.id === order.id);
+    if (i >= 0) arr.splice(i, 1);
+    if (order.side === 'buy') {
+      const refund = order.price * order.remaining;
+      p.gold += refund;
+      p.totalSpent -= refund;
+      order.escrow = 0;
+    } else {
+      p.inv[order.symbol] = (p.inv[order.symbol] || 0) + order.remaining;
+    }
+    order.remaining = 0;
+    order.status = 'canceled';
+    p.orders = p.orders.filter((id) => id !== orderId);
+    this.dirty = true;
+    this.log(`${p.name} 님이 ${C.MATERIALS[order.symbol].name} ${order.side === 'buy' ? '매수' : '매도'} 주문을 취소했습니다`, 'human');
+    return { ok: true };
+  }
+
+  orderView(o) {
+    return {
+      id: o.id, symbol: o.symbol, symbolName: C.MATERIALS[o.symbol] ? C.MATERIALS[o.symbol].name : o.symbol,
+      side: o.side, price: o.price, qty: o.qty, remaining: o.remaining, status: o.status, t: o.createdAt,
+    };
+  }
+
+  // ── 제작/강화/상향 ────────────────────────────────────────
+  craft(playerId, type) {
+    const p = this.players.get(playerId);
+    const def = C.ITEM_TYPES[type];
+    if (!p || !def) return { ok: false, error: '제작할 수 없는 아이템입니다' };
+    for (const [k, q] of Object.entries(def.recipe)) {
+      if ((p.inv[k] || 0) < q) return { ok: false, error: `${C.MATERIALS[k].name}이(가) 부족합니다` };
+    }
+    for (const [k, q] of Object.entries(def.recipe)) {
+      p.inv[k] -= q;
+      this.consume(k, q);
+    }
+    const quality = Math.max(1, Math.min(100, Math.round(12 + 76 * Math.pow(this.rng(), 0.92) + (this.rng() < 0.06 ? 12 : 0))));
+    const passive = { key: C.PASSIVE_KEYS[Math.floor(this.rng() * C.PASSIVE_KEYS.length)] };
+    const item = {
+      uid: 'it_' + (this.seq++).toString(36) + Math.floor(this.rng() * 1e6).toString(36),
+      type, quality, enh: 0, passive, ownerId: p.id, equipped: false, listed: false,
+      craftedBy: p.id, craftedAt: now(),
+    };
+    this.items.set(item.uid, item);
+    p.items.push(item.uid);
+    this.stats.crafts += 1;
+    this.dirty = true;
+    return { ok: true, item: this.viewItem(item, p) };
+  }
+
+  consume(symbol, qty) {
+    this.supply[symbol] = Math.max(0, (this.supply[symbol] || 0) - qty);
+    this.stats.consumed[symbol] = (this.stats.consumed[symbol] || 0) + qty;
+  }
+
+  enhanceCost(item) {
+    const def = C.ITEM_TYPES[item.type];
+    return {
+      gold: Math.max(40, Math.round(def.base * 0.045 * Math.pow(item.enh + 1, 1.52))),
+      stones: 1 + Math.floor(item.enh / 4),
+    };
+  }
+
+  enhance(playerId, uid) {
+    const p = this.players.get(playerId);
+    const item = this.items.get(uid);
+    if (!p || !item) return { ok: false, error: '아이템을 찾을 수 없습니다' };
+    if (item.ownerId !== p.id) return { ok: false, error: '내 아이템이 아닙니다' };
+    if (item.listed) return { ok: false, error: '판매 등록 중인 아이템은 강화할 수 없습니다' };
+    const cost = this.enhanceCost(item);
+    if (p.gold < cost.gold) return { ok: false, error: '강화 골드가 부족합니다' };
+    if ((p.inv.enhance_stone || 0) < cost.stones) return { ok: false, error: `강화석이 부족합니다 (${cost.stones}개 필요)` };
+    p.gold -= cost.gold;
+    p.inv.enhance_stone -= cost.stones;
+    this.consume('enhance_stone', cost.stones);
+    item.enh += 1;
+    this.stats.enhances += 1;
+    this.dirty = true;
+    return { ok: true, item: this.viewItem(item, p), cost, next: this.enhanceCost(item) };
+  }
+
+  upgradeQuality(playerId, uid) {
+    const p = this.players.get(playerId);
+    const item = this.items.get(uid);
+    if (!p || !item) return { ok: false, error: '아이템을 찾을 수 없습니다' };
+    if (item.ownerId !== p.id) return { ok: false, error: '내 아이템이 아닙니다' };
+    if (item.listed) return { ok: false, error: '판매 등록 중인 아이템은 상향할 수 없습니다' };
+    if (item.quality >= 100) return { ok: false, error: '이미 최고 품질(100%)입니다' };
+    if ((p.inv.quality_ticket || 0) < 1) return { ok: false, error: '품질 상향권이 필요합니다' };
+    p.inv.quality_ticket -= 1;
+    this.consume('quality_ticket', 1);
+    const gain = 4 + Math.floor(this.rng() * 9);
+    item.quality = Math.min(100, item.quality + gain);
+    this.stats.qualityUps += 1;
+    this.dirty = true;
+    return { ok: true, item: this.viewItem(item, p), gain };
+  }
+
+  // ── 착용 ─────────────────────────────────────────────────
+  equip(playerId, uid) {
+    const p = this.players.get(playerId);
+    const item = this.items.get(uid);
+    if (!p || !item) return { ok: false, error: '아이템을 찾을 수 없습니다' };
+    if (item.ownerId !== p.id) return { ok: false, error: '내 아이템이 아닙니다' };
+    if (item.listed) return { ok: false, error: '판매 등록 중에는 착용할 수 없습니다' };
+    if (item.equipped) return { ok: false, error: '이미 착용 중입니다' };
+    if (p.equipped.length >= this.slotsFor(p)) return { ok: false, error: '슬롯이 가득 찼습니다. 먼저 해제하세요' };
+    item.equipped = true;
+    p.equipped.push(uid);
+    this.dirty = true;
+    return { ok: true, item: this.viewItem(item, p) };
+  }
+
+  unequip(playerId, uid) {
+    const p = this.players.get(playerId);
+    const item = this.items.get(uid);
+    if (!p || !item || item.ownerId !== p.id) return { ok: false, error: '아이템을 찾을 수 없습니다' };
+    if (!item.equipped) return { ok: false, error: '착용 중이 아닙니다' };
+    item.equipped = false;
+    p.equipped = p.equipped.filter((x) => x !== uid);
+    this.dirty = true;
+    return { ok: true };
+  }
+
+  // ── 오픈마켓 ──────────────────────────────────────────────
+  listItem(playerId, uid, price, allowEquipped = false) {
+    const p = this.players.get(playerId);
+    const item = this.items.get(uid);
+    if (!p || !item) return { ok: false, error: '아이템을 찾을 수 없습니다' };
+    if (item.ownerId !== p.id) return { ok: false, error: '내 아이템이 아닙니다' };
+    if (item.equipped && !allowEquipped) return { ok: false, error: '착용 중인 아이템은 등록할 수 없습니다' };
+    if (item.listed) return { ok: false, error: '이미 등록된 아이템입니다' };
+    let p2 = Math.round(Number(price));
+    if (!Number.isFinite(p2) || p2 <= 0) return { ok: false, error: '가격을 확인해 주세요' };
+    p2 = Math.min(p2, 2000000000);
+    if (item.equipped) { item.equipped = false; p.equipped = p.equipped.filter((x) => x !== uid); }
+    p.items = p.items.filter((x) => x !== uid);
+    const listing = {
+      id: 'l_' + (this.seq++).toString(36) + Math.floor(this.rng() * 1e6).toString(36),
+      sellerId: p.id, itemUid: uid, price: p2, createdAt: now(), status: 'open',
+    };
+    item.listed = true;
+    this.listings.set(listing.id, listing);
+    p.listings.push(listing.id);
+    this.dirty = true;
+    return { ok: true, listing: this.listingView(listing) };
+  }
+
+  cancelListing(playerId, listingId) {
+    const p = this.players.get(playerId);
+    const l = this.listings.get(listingId);
+    if (!p || !l) return { ok: false, error: '매물을 찾을 수 없습니다' };
+    if (l.sellerId !== p.id) return { ok: false, error: '내 매물이 아닙니다' };
+    const item = this.items.get(l.itemUid);
+    l.status = 'canceled';
+    this.listings.delete(listingId);
+    p.listings = p.listings.filter((x) => x !== listingId);
+    if (item) { item.listed = false; p.items.push(item.uid); }
+    this.dirty = true;
+    return { ok: true };
+  }
+
+  buyListing(playerId, listingId) {
+    const p = this.players.get(playerId);
+    const l = this.listings.get(listingId);
+    if (!p || !l) return { ok: false, error: '이미 판매된 매물입니다' };
+    if (l.sellerId === p.id) return { ok: false, error: '내 매물은 구매할 수 없습니다' };
+    const item = this.items.get(l.itemUid);
+    if (!item) { this.listings.delete(listingId); return { ok: false, error: '아이템을 찾을 수 없습니다' }; }
+    if (p.gold < l.price) return { ok: false, error: '골드가 부족합니다' };
+    const seller = this.players.get(l.sellerId);
+    if (!seller) return { ok: false, error: '판매자를 찾을 수 없습니다' };
+
+    // 원자적 교환: 골드 차감 → 수수료 → 소유권 이전 → 매물 제거
+    p.gold -= l.price;
+    p.totalSpent += l.price;
+    const rate = this.feeRate(seller, C.MARKET_FEE);
+    const fee = Math.max(0, Math.round(l.price * rate));
+    seller.gold += l.price - fee;
+    seller.totalEarned += l.price - fee;
+    seller.sells += 1;
+    this.feePool += fee;
+    this.feesCollected += fee;
+
+    item.ownerId = p.id;
+    item.listed = false;
+    p.items.push(item.uid);
+    p.buys += 1;
+    this.listings.delete(listingId);
+    seller.listings = seller.listings.filter((x) => x !== listingId);
+    l.status = 'sold';
+
+    const rec = {
+      id: 'mt_' + (this.seq++).toString(36), type: item.type, quality: item.quality, enh: item.enh,
+      price: l.price, fee, buyerId: p.id, sellerId: seller.id,
+      buyerName: p.name, sellerName: seller.name, t: now(),
+    };
+    this.itemTrades.push(rec);
+    if (this.itemTrades.length > 300) this.itemTrades.shift();
+    this.recentSales.push(rec);
+    if (this.recentSales.length > 300) this.recentSales.shift();
+    this.stats.itemTrades += 1;
+    this.dirty = true;
+    return { ok: true, item: this.viewItem(item, p), price: l.price, fee };
+  }
+
+  listingView(l) {
+    const item = this.items.get(l.itemUid);
+    const seller = this.players.get(l.sellerId);
+    return {
+      id: l.id, price: l.price, createdAt: l.createdAt,
+      sellerId: l.sellerId, seller: seller ? seller.name : '?',
+      sellerKind: seller ? seller.kind : 'ai',
+      sellerDisposition: seller && seller.disposition ? seller.disposition : null,
+      item: item ? this.viewItem(item, null) : null,
+    };
+  }
+
+  // ── 길드 ─────────────────────────────────────────────────
+  joinGuild(playerId, guildId) {
+    const p = this.players.get(playerId);
+    const g = this.guildDef(guildId);
+    if (!p || !g) return { ok: false, error: '길드를 찾을 수 없습니다' };
+    if (p.guildId === guildId) return { ok: false, error: '이미 가입되어 있습니다' };
+    const rep = this.reputationOf(p);
+    if (rep < g.minRep) return { ok: false, error: `명성 ${g.minRep} 이상 필요 (현재 ${rep})` };
+    if (p.guildId) this.leaveGuild(playerId, true);
+    p.guildId = guildId;
+    this.guilds[guildId].members.push(p.id);
+    // 슬롯 확장 시 초과 착용분 유지 불가 → 초과분 자동 해제
+    while (p.equipped.length > this.slotsFor(p)) {
+      const uid = p.equipped[p.equipped.length - 1];
+      const it = this.items.get(uid);
+      if (it) it.equipped = false;
+      p.equipped.pop();
+    }
+    this.dirty = true;
+    this.log(`${p.name} 님이 ${g.name}에 가입했습니다`, 'guild');
+    return { ok: true, guild: g };
+  }
+
+  leaveGuild(playerId, silent = false) {
+    const p = this.players.get(playerId);
+    if (!p || !p.guildId) return { ok: false, error: '가입한 길드가 없습니다' };
+    const gid = p.guildId;
+    this.guilds[gid].members = this.guilds[gid].members.filter((id) => id !== p.id);
+    p.guildId = null;
+    while (p.equipped.length > this.slotsFor(p)) {
+      const uid = p.equipped[p.equipped.length - 1];
+      const it = this.items.get(uid);
+      if (it) it.equipped = false;
+      p.equipped.pop();
+    }
+    this.dirty = true;
+    if (!silent) this.log(`${p.name} 님이 길드에서 탈퇴했습니다`, 'guild');
+    return { ok: true };
+  }
+
+  refreshBlockOffers() {
+    for (const g of C.GUILDS) {
+      const state = this.guilds[g.id];
+      const offers = [];
+      const mats = C.MATERIAL_KEYS.filter((k) => (state.treasury[k] || 0) > 400);
+      for (let i = 0; i < Math.min(2, mats.length); i++) {
+        const k = mats[(i + Math.floor(this.rng() * mats.length)) % mats.length];
+        const mid = this.midPrice(k);
+        const maxLot = Math.floor((state.treasury[k] || 0) * 0.08);
+        const targetValue = 180000 + this.rng() * 240000;
+        const lot = Math.max(100, Math.min(maxLot, Math.round(targetValue / Math.max(1, mid))));
+        if (lot < 10) continue;
+        state.treasury[k] -= lot;
+        const unit = Math.max(1, Math.round(mid * (0.86 + this.rng() * 0.06)));
+        offers.push({
+          id: 'bo_' + (this.seq++).toString(36), guildId: g.id, kind: 'material',
+          symbol: k, qty: lot, unitPrice: unit, price: unit * lot, createdAt: now(),
+        });
+      }
+      // 고급 완제품 1점
+      if (this.rng() < 0.75) {
+        const type = C.ITEM_TYPE_KEYS[Math.floor(this.rng() * C.ITEM_TYPE_KEYS.length)];
+        const quality = 74 + Math.floor(this.rng() * 24);
+        const enh = 2 + Math.floor(this.rng() * 7);
+        const uid = 'gv_' + (this.seq++).toString(36);
+        const item = {
+          uid, type, quality: Math.min(100, quality), enh,
+          passive: { key: C.PASSIVE_KEYS[Math.floor(this.rng() * C.PASSIVE_KEYS.length)] },
+          ownerId: null, equipped: false, listed: false, guildVault: g.id, craftedAt: now(),
+        };
+        this.items.set(uid, item);
+        offers.push({
+          id: 'bo_' + (this.seq++).toString(36), guildId: g.id, kind: 'item',
+          itemUid: uid, price: Math.round(U.itemValue(item, this) * (0.9 + this.rng() * 0.08)), createdAt: now(),
+        });
+      }
+      state.blockOffers = offers;
+    }
+    this.dirty = true;
+  }
+
+  buyBlock(playerId, offerId) {
+    const p = this.players.get(playerId);
+    if (!p) return { ok: false, error: '플레이어를 찾을 수 없습니다' };
+    if (!p.guildId) return { ok: false, error: '길드 전용 블록딜입니다. 길드에 가입하세요' };
+    const g = this.guilds[p.guildId];
+    const idx = g.blockOffers.findIndex((o) => o.id === offerId);
+    if (idx < 0) return { ok: false, error: '이미 종료된 블록딜입니다' };
+    const offer = g.blockOffers[idx];
+    if (offer.guildId !== p.guildId) return { ok: false, error: '다른 길드의 매물입니다' };
+    if (p.gold < offer.price) return { ok: false, error: '골드가 부족합니다' };
+    p.gold -= offer.price;
+    p.totalSpent += offer.price;
+    if (offer.kind === 'material') {
+      p.inv[offer.symbol] = (p.inv[offer.symbol] || 0) + offer.qty;
+    } else {
+      const item = this.items.get(offer.itemUid);
+      if (!item) { p.gold += offer.price; return { ok: false, error: '아이템을 찾을 수 없습니다' }; }
+      item.ownerId = p.id;
+      item.guildVault = null;
+      p.items.push(item.uid);
+    }
+    g.blockOffers.splice(idx, 1);
+    this.stats.aiActions += 0;
+    this.dirty = true;
+    this.log(`${p.name} 님이 ${this.guildDef(p.guildId).name} 블록딜을 체결했습니다 (${offer.kind === 'material' ? C.MATERIALS[offer.symbol].name + ' ' + offer.qty + '개' : '고급 완제품'})`, 'guild');
+    return { ok: true };
+  }
+
+  // ── 24시간 경제 루프 ─────────────────────────────────────
+  advance(agentsModule) {
+    this.tick += 1;
+    const t = now();
+
+    // 1) 지속 수입 (패시브)
+    for (const p of this.players.values()) {
+      const inc = this.incomeOf(p);
+      p.incomeCache = inc;
+      p.gold += inc;
+      p.totalEarned += inc;
+    }
+
+    // 2) AI 활동
+    if (agentsModule) {
+      const n = Math.min(8, Math.max(3, Math.ceil(this.players.size / 6)));
+      for (let i = 0; i < n; i++) {
+        const ais = [...this.players.values()].filter((p) => p.kind === 'ai');
+        if (!ais.length) break;
+        const agent = ais[this.aiCursor % ais.length];
+        this.aiCursor += 1;
+        try { agentsModule.aiTick(this, agent); } catch (e) { /* AI 격리 */ }
+      }
+    }
+
+    // 3) 시세 샘플링 (10초)
+    if (this.tick % 10 === 0) {
+      for (const k of C.MATERIAL_KEYS) {
+        const p = this.lastPrice[k];
+        this.history[k].push({ t, p });
+        if (this.history[k].length > 360) this.history[k].shift();
+      }
+    }
+    // 4) 거래량 24시간 윈도우 정리
+    for (const k of C.MATERIAL_KEYS) {
+      const v = this.volume24[k];
+      while (v.events.length && v.events[0].t < t - 86400000) {
+        const e = v.events.shift(); v.qty -= e.qty; v.notional -= e.notional;
+      }
+    }
+    // 5) 수요 지수 갱신 (30초)
+    if (this.tick % 30 === 0) {
+      for (const type of C.ITEM_TYPE_KEYS) {
+        const sales = this.recentSales.filter((s) => s.type === type && s.t > t - 600000).length;
+        const listings = [...this.listings.values()].filter((l) => {
+          const it = this.items.get(l.itemUid); return it && it.type === type;
+        }).length;
+        const idx = 1 + Math.min(0.3, sales * 0.012) - Math.min(0.18, listings * 0.006);
+        this.demandIndex[type] = U.round(U.clamp(idx, 0.85, 1.3), 3);
+      }
+    }
+    // 6) 수수료 배당 (60초)
+    if (this.tick % C.DIVIDEND_EVERY === 0) this.payDividends();
+    // 7) 블록딜 재고 (120초)
+    if (this.tick % C.BLOCK_REFRESH_EVERY === 0) this.refreshBlockOffers();
+    // 8) 종료 주문 정리
+    if (this.tick % 120 === 0) this.prune();
+    this.dirty = true;
+  }
+
+  payDividends() {
+    if (this.feePool <= 1) return;
+    for (const g of C.GUILDS) {
+      const state = this.guilds[g.id];
+      if (!state.members.length) continue;
+      const share = Math.floor(this.feePool * g.dividend);
+      if (share <= 0) continue;
+      const per = Math.floor(share / state.members.length);
+      if (per <= 0) continue;
+      for (const id of state.members) {
+        const p = this.players.get(id);
+        if (p) { p.gold += per; p.totalEarned += per; }
+      }
+      this.feePool -= per * state.members.length;
+      state.dividendsPaid += per * state.members.length;
+      this.log(`${g.name} 수수료 배당 ${U.fmtGold(per * state.members.length)}G 지급 (멤버 ${state.members.length}명)`, 'guild');
+    }
+  }
+
+  prune() {
+    const open = new Set();
+    for (const b of Object.values(this.books)) {
+      for (const o of b.bids) open.add(o.id);
+      for (const o of b.asks) open.add(o.id);
+    }
+    for (const [id, o] of this.orders) {
+      if (o.status !== 'open' && !open.has(id)) this.orders.delete(id);
+    }
+    for (const p of this.players.values()) {
+      p.orders = p.orders.filter((id) => {
+        const o = this.orders.get(id); return o && o.status === 'open';
+      });
+    }
+  }
+
+  log(text, kind = 'ai', agent = null) {
+    this.aiLog.push({ t: now(), text, kind, agent });
+    if (this.aiLog.length > 120) this.aiLog.shift();
+  }
+
+  recentSalePrice(type, quality, enh) {
+    const arr = this.recentSales
+      .filter((s) => s.type === type && Math.abs(s.quality - quality) <= 18 && Math.abs(s.enh - enh) <= 2)
+      .slice(-9).map((s) => s.price);
+    if (arr.length < 2) return null;
+    return U.median(arr);
+  }
+
+  // ── 뷰 ───────────────────────────────────────────────────
+  viewItem(item, viewer) {
+    if (!item) return null;
+    const def = C.ITEM_TYPES[item.type] || { name: item.type, icon: '❔', base: 0, rarity: 1 };
+    const grade = U.gradeOf(item.quality);
+    return {
+      uid: item.uid, type: item.type, typeName: def.name, icon: def.icon,
+      quality: item.quality, grade: grade.name, gradeColor: grade.color,
+      enh: item.enh, passive: {
+        key: item.passive ? item.passive.key : null,
+        name: item.passive ? C.PASSIVES[item.passive.key].name : '—',
+        label: U.passiveLabel(item),
+      },
+      value: U.itemValue(item, this),
+      income: U.itemIncome(item),
+      reputation: U.itemReputation(item),
+      equipped: !!item.equipped,
+      listed: !!item.listed,
+      ownerId: item.ownerId,
+      mine: viewer ? item.ownerId === viewer.id : false,
+    };
+  }
+
+  symbolView(key) {
+    const def = C.MATERIALS[key];
+    const book = this.books[key];
+    const hist = this.history[key];
+    const last = this.lastPrice[key];
+    const open = hist.length ? hist[0].p : this.openPrice[key];
+    return {
+      key, name: def.name, icon: def.icon, base: def.base, tier: def.tier,
+      total: def.total, supply: this.supply[key], consumed: this.stats.consumed[key] || 0,
+      last, open, changePct: open ? U.round(((last - open) / open) * 100, 2) : 0,
+      bestBid: this.bestBid(key), bestAsk: this.bestAsk(key),
+      volume24: this.volume24[key].qty, notional24: this.volume24[key].notional,
+      history: hist.slice(-72),
+      asks: book.asks.slice(0, 12).map((o) => ({ price: o.price, qty: o.remaining })),
+      bids: book.bids.slice(0, 12).map((o) => ({ price: o.price, qty: o.remaining })),
+      askDepth: book.asks.reduce((s, o) => s + o.remaining, 0),
+      bidDepth: book.bids.reduce((s, o) => s + o.remaining, 0),
+    };
+  }
+
+  snapshot(playerId) {
+    const me = this.players.get(playerId);
+    const t = now();
+    const market = C.MATERIAL_KEYS.map((k) => this.symbolView(k));
+
+    const myItems = me ? me.items.map((uid) => this.viewItem(this.items.get(uid), me)) : [];
+    const equipped = me ? me.equipped.map((uid) => this.viewItem(this.items.get(uid), me)).filter(Boolean) : [];
+    const myOrders = me ? me.orders.map((id) => this.orders.get(id)).filter((o) => o && o.status === 'open').map((o) => this.orderView(o)) : [];
+    const myListings = me ? me.listings.map((id) => this.listings.get(id)).filter(Boolean).map((l) => this.listingView(l)) : [];
+
+    const listings = [...this.listings.values()]
+      .sort((a, b) => a.price - b.price)
+      .slice(0, 44).map((l) => this.listingView(l));
+
+    const rankings = [...this.players.values()]
+      .sort((a, b) => b.gold - a.gold).slice(0, 12)
+      .map((p, i) => ({
+        rank: i + 1, id: p.id, name: p.name, kind: p.kind,
+        disposition: p.disposition, gold: Math.round(p.gold),
+        reputation: this.reputationOf(p), guildId: p.guildId,
+        income: p.incomeCache || 0,
+      }));
+
+    const guilds = C.GUILDS.map((g) => ({
+      id: g.id, name: g.name, minRep: g.minRep, slots: g.slots, passive: g.passive,
+      dividend: g.dividend, color: g.color, motto: g.motto,
+      memberCount: this.guilds[g.id].members.length,
+      treasury: C.MATERIAL_KEYS.map((k) => ({ key: k, name: C.MATERIALS[k].name, qty: this.guilds[g.id].treasury[k] || 0 })).filter((x) => x.qty > 0),
+      dividendsPaid: this.guilds[g.id].dividendsPaid,
+    }));
+
+    const blocks = [];
+    for (const g of C.GUILDS) {
+      for (const o of this.guilds[g.id].blockOffers) {
+        blocks.push({
+          ...o,
+          guildName: g.name, guildColor: g.color,
+          name: o.kind === 'material' ? C.MATERIALS[o.symbol].name : (this.items.get(o.itemUid) ? C.ITEM_TYPES[this.items.get(o.itemUid).type].name : '완제품'),
+          item: o.kind === 'item' ? this.viewItem(this.items.get(o.itemUid), me) : null,
+          available: me && me.guildId === g.id,
+        });
+      }
+    }
+
+    return {
+      type: 'state', t, tick: this.tick, uptime: Math.floor((t - this.startedAt) / 1000),
+      me: me ? {
+        id: me.id, name: me.name, gold: Math.round(me.gold * 100) / 100,
+        incomePerSec: this.incomeOf(me), baseIncome: C.BASE_SALARY,
+        guildPassive: (this.guildOf(me) || { passive: 1 }).passive,
+        reputation: this.reputationOf(me), guildId: me.guildId,
+        slots: this.slotsFor(me), equipped, items: myItems,
+        inv: { ...me.inv }, orders: myOrders, listings: myListings,
+        totalEarned: Math.round(me.totalEarned), totalSpent: Math.round(me.totalSpent),
+        sells: me.sells, buys: me.buys,
+      } : null,
+      market,
+      recipes: Object.fromEntries(Object.entries(C.ITEM_TYPES).map(([key, def]) => [key, {
+        name: def.name, icon: def.icon, base: def.base,
+        recipe: Object.entries(def.recipe).map(([mk, qty]) => ({
+          key: mk, name: C.MATERIALS[mk].name, icon: C.MATERIALS[mk].icon, qty,
+        })),
+      }])),
+      listings,
+      itemTrades: this.itemTrades.slice(-18).reverse().map((tr) => ({
+        ...tr, typeName: C.ITEM_TYPES[tr.type] ? C.ITEM_TYPES[tr.type].name : tr.type,
+      })),
+      trades: this.trades.slice(-26).reverse().map((tr) => ({
+        ...tr, symbolName: C.MATERIALS[tr.symbol] ? C.MATERIALS[tr.symbol].name : tr.symbol,
+      })),
+      aiLog: this.aiLog.slice(-30).reverse(),
+      rankings,
+      guilds,
+      blockOffers: blocks,
+      economy: {
+        feePool: Math.round(this.feePool), feesCollected: Math.round(this.feesCollected),
+        supply: C.MATERIAL_KEYS.map((k) => ({ key: k, name: C.MATERIALS[k].name, remaining: this.supply[k], total: C.MATERIALS[k].total, consumed: this.stats.consumed[k] || 0 })),
+        stats: { ...this.stats }, demandIndex: { ...this.demandIndex },
+        players: this.players.size, humans: [...this.players.values()].filter((p) => p.kind === 'human').length,
+        listings: this.listings.size, openOrders: [...this.orders.values()].filter((o) => o.status === 'open').length,
+      },
+      dispositions: C.DISPOSITIONS,
+    };
+  }
+
+  // ── 저장/복원 ────────────────────────────────────────────
+  save(file, fs, path) {
+    const data = {
+      version: 1, seed: this.seed, tick: this.tick, startedAt: this.startedAt, seq: this.seq,
+      players: [...this.players.values()],
+      items: [...this.items.values()],
+      orders: [...this.orders.values()],
+      listings: [...this.listings.values()],
+      trades: this.trades.slice(-200), itemTrades: this.itemTrades.slice(-120),
+      recentSales: this.recentSales.slice(-120),
+      books: this.books, supply: this.supply, history: this.history,
+      lastPrice: this.lastPrice, openPrice: this.openPrice, volume24: this.volume24,
+      feePool: this.feePool, feesCollected: this.feesCollected,
+      guilds: this.guilds, aiLog: this.aiLog.slice(-60), stats: this.stats,
+      demandIndex: this.demandIndex, aiCursor: this.aiCursor,
+    };
+    try {
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      const tmp = file + '.tmp';
+      fs.writeFileSync(tmp, JSON.stringify(data));
+      fs.renameSync(tmp, file);
+      this.dirty = false;
+      return true;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  static load(file, fs) {
+    if (!fs.existsSync(file)) return null;
+    try {
+      const raw = JSON.parse(fs.readFileSync(file, 'utf8'));
+      const w = Object.create(World.prototype);
+      Object.assign(w, {
+        seed: raw.seed, tick: raw.tick || 0, startedAt: raw.startedAt || now(), seq: raw.seq || 1,
+        players: new Map(raw.players.map((p) => [p.id, p])),
+        items: new Map(raw.items.map((i) => [i.uid, i])),
+        orders: new Map(raw.orders.map((o) => [o.id, o])),
+        listings: new Map(raw.listings.map((l) => [l.id, l])),
+        trades: raw.trades || [], itemTrades: raw.itemTrades || [],
+        recentSales: raw.recentSales || [],
+        books: raw.books, supply: raw.supply, history: raw.history,
+        lastPrice: raw.lastPrice, openPrice: raw.openPrice || raw.lastPrice,
+        volume24: raw.volume24, feePool: raw.feePool || 0, feesCollected: raw.feesCollected || 0,
+        guilds: raw.guilds, aiLog: raw.aiLog || [], stats: raw.stats,
+        demandIndex: raw.demandIndex || {}, aiCursor: raw.aiCursor || 0,
+        rng: U.mulberry32((raw.seed || 1) + (raw.tick || 0)), dirty: false,
+      });
+      for (const k of C.MATERIAL_KEYS) if (!w.books[k]) w.books[k] = { bids: [], asks: [] };
+      return w;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  // ── 창세기(제네시스): 초기 유동성 배치 ───────────────────
+  genesis(opts = {}) {
+    const roster = C.AI_ROSTER.slice(0, opts.aiCount || C.AI_ROSTER.length);
+    const ais = [];
+    for (const [name, disposition] of roster) {
+      const range = C.AI_START_GOLD[disposition];
+      const p = {
+        id: 'ai_' + U.uid('a').slice(-8), name, kind: 'ai', disposition,
+        gold: Math.round(range[0] + this.rng() * (range[1] - range[0])),
+        inv: emptyInv(), items: [], equipped: [], guildId: null,
+        orders: [], listings: [], createdAt: now(), lastActive: now(),
+        incomeCache: 0, totalEarned: 0, totalSpent: 0, sells: 0, buys: 0,
+      };
+      this.players.set(p.id, p);
+      ais.push(p);
+    }
+
+    // 재료 분배: AI 보유 70% / 호가창 4% / 길드 금고 26%
+    for (const key of C.MATERIAL_KEYS) {
+      const total = C.MATERIALS[key].total;
+      const aiShare = Math.floor(total * 0.70);
+      const bookShare = Math.floor(total * 0.04);
+      const guildShare = total - aiShare - bookShare;
+
+      let left = aiShare;
+      for (let i = 0; i < ais.length; i++) {
+        const p = ais[i];
+        const take = i === ais.length - 1 ? left : Math.floor(aiShare / ais.length * (0.7 + this.rng() * 0.6));
+        const q = Math.max(0, Math.min(left, take));
+        p.inv[key] += q; left -= q;
+      }
+      if (left > 0) ais[0].inv[key] += left;
+
+      // 길드 금고
+      const gParts = [0.5, 0.3, 0.2];
+      C.GUILDS.forEach((g, i) => {
+        const q = Math.floor(guildShare * gParts[i]);
+        this.guilds[g.id].treasury[key] += q;
+      });
+
+      // 호가창 시드 (매도 12단계 / 매수 8단계)
+      const base = C.MATERIALS[key].base;
+      const tickSize = Math.max(1, Math.round(base * 0.012));
+      const perLevel = Math.floor(bookShare / 20);
+      const marketMakers = ais.filter((p) => p.disposition === 'normal' || p.disposition === 'artisan');
+      for (let lvl = 0; lvl < 12; lvl++) {
+        const price = base + tickSize * (lvl + 1);
+        const qty = Math.max(1, Math.floor(perLevel * (0.7 + this.rng() * 0.7)));
+        const maker = marketMakers[(lvl + C.MATERIAL_KEYS.indexOf(key)) % marketMakers.length];
+        const donor = (maker.inv[key] || 0) >= qty ? maker : ais.find((p) => (p.inv[key] || 0) >= qty);
+        if (!donor) continue;
+        this.placeOrder(donor.id, { symbol: key, side: 'sell', price, qty });
+      }
+
+      // 매수 시드 (소량)
+      const bidders = ais.filter((p) => p.disposition === 'normal' || p.disposition === 'greedy' || p.disposition === 'collector');
+      for (let lvl = 0; lvl < 8; lvl++) {
+        const bidder = bidders[(lvl * 3 + 1) % bidders.length];
+        const price = Math.max(1, base - tickSize * (lvl + 1));
+        const valueBudget = 25000 + this.rng() * 35000;
+        const qty = Math.max(1, Math.min(Math.round(perLevel * 0.3), Math.floor(valueBudget / price)));
+        if (bidder.gold < price * qty) continue;
+        this.placeOrder(bidder.id, { symbol: key, side: 'buy', price, qty });
+      }
+    }
+
+    // 완제품 시드: AI들이 제작한 장신구 + 오픈마켓 등록
+    const seedCount = Math.max(18, Math.round(ais.length * 1.6));
+    for (let i = 0; i < seedCount; i++) {
+      const ai = ais[i % ais.length];
+      const type = C.ITEM_TYPE_KEYS[i % C.ITEM_TYPE_KEYS.length];
+      const quality = Math.max(8, Math.min(100, Math.round(22 + this.rng() * 68 + (ai.disposition === 'artisan' ? 14 : 0))));
+      const enh = Math.floor(this.rng() * (ai.disposition === 'artisan' ? 7 : 4));
+      const item = {
+        uid: 'it_' + (this.seq++).toString(36) + i,
+        type, quality: Math.min(100, quality), enh,
+        passive: { key: C.PASSIVE_KEYS[Math.floor(this.rng() * C.PASSIVE_KEYS.length)] },
+        ownerId: ai.id, equipped: false, listed: false, craftedAt: now(),
+      };
+      this.items.set(item.uid, item);
+      ai.items.push(item.uid);
+    }
+
+    // AI 착용 (명성/길드 활성화)
+    for (const ai of ais) {
+      const sorted = ai.items.map((u) => this.items.get(u)).sort((a, b) => U.itemValue(b, this) - U.itemValue(a, this));
+      const want = Math.min(this.slotsFor(ai), ai.disposition === 'collector' ? 3 : 1 + Math.floor(this.rng() * 2));
+      for (const it of sorted.slice(0, want)) {
+        it.equipped = true; ai.equipped.push(it.uid);
+      }
+    }
+    // 일부 AI 길드 가입
+    for (const ai of ais) {
+      const rep = this.reputationOf(ai);
+      const g = [...C.GUILDS].reverse().find((x) => rep >= x.minRep);
+      if (g && this.rng() < 0.55) { ai.guildId = g.id; this.guilds[g.id].members.push(ai.id); }
+    }
+
+    // 오픈마켓 시드 매물: 전용 완제품 30점을 만들어 즉시 등록
+    let listed = 0;
+    const marketSeed = 30;
+    for (let i = 0; i < marketSeed; i++) {
+      const ai = ais[i % ais.length];
+      const type = C.ITEM_TYPE_KEYS[i % C.ITEM_TYPE_KEYS.length];
+      const quality = Math.max(6, Math.min(100, Math.round(18 + this.rng() * 74 + (ai.disposition === 'artisan' ? 10 : 0))));
+      const enh = Math.floor(this.rng() * (ai.disposition === 'artisan' ? 8 : 5));
+      const item = {
+        uid: 'it_m' + (this.seq++).toString(36) + i,
+        type, quality: Math.min(100, quality), enh,
+        passive: { key: C.PASSIVE_KEYS[Math.floor(this.rng() * C.PASSIVE_KEYS.length)] },
+        ownerId: ai.id, equipped: false, listed: false, craftedAt: now(),
+      };
+      this.items.set(item.uid, item);
+      ai.items.push(item.uid);
+      const mult = ai.disposition === 'greedy' ? 1.28 : ai.disposition === 'desperate' ? 0.86
+        : ai.disposition === 'collector' ? 1.18 : ai.disposition === 'artisan' ? 1.05 : 1.0;
+      const price = Math.max(10, Math.round(U.itemValue(item, this) * mult * (0.92 + this.rng() * 0.14)));
+      this.listItem(ai.id, item.uid, price);
+      listed++;
+    }
+
+    // 과거 시세(차트용) 생성
+    for (const key of C.MATERIAL_KEYS) {
+      const base = C.MATERIALS[key].base;
+      let price = base * (0.97 + this.rng() * 0.05);
+      const pts = [];
+      for (let i = 60; i >= 0; i--) {
+        price = Math.max(1, price * (1 + (this.rng() - 0.5) * 0.012));
+        pts.push({ t: now() - i * 10000, p: Math.round(price) });
+      }
+      this.history[key] = pts;
+      this.lastPrice[key] = pts[pts.length - 1].p;
+      this.openPrice[key] = pts[0].p;
+      this.volume24[key].qty = Math.round(C.MATERIALS[key].total * 0.0004 * (0.6 + this.rng()));
+      this.volume24[key].notional = this.volume24[key].qty * base;
+    }
+
+    // 블록딜 초기 재고
+    for (const g of C.GUILDS) {
+      const state = this.guilds[g.id];
+      state.blockOffers = [];
+    }
+    this.refreshBlockOffers();
+
+    // AI 활동 로그 시드
+    const names = ais.map((p) => p.name);
+    this.log(`세계가 열렸습니다 · AI 트레이더 ${ais.length}명이 시장에 참여합니다`, 'system');
+    this.log(`${names[0]} 님이 철광석 매수 호가를 올렸습니다`, 'ai', names[0]);
+    this.log(`${names[2]} 님이 반지 제작 재료를 사들였습니다`, 'ai', names[2]);
+    this.log(`${names[4]} 님이 급전을 위해 별빛 가루를 시세보다 낮게 내놓았습니다`, 'ai', names[4]);
+    this.dirty = true;
+    return this;
+  }
+}
+
+module.exports = { World, emptyInv };

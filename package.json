@@ -1,0 +1,33 @@
+{
+  "name": "shared-economy-online",
+  "version": "1.0.0",
+  "private": true,
+  "description": "AURELIA — 수많은 AI와 플레이어가 하나의 세계에서 거래하는 실시간 공유 경제 시뮬레이션 (Node.js + WebSocket + CLOB 거래소 + 오픈마켓)",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node server.js",
+    "test": "node --test test/economy.test.js",
+    "test:engine": "node --test test/economy.test.js",
+    "test:mobile": "node test/mobile.js",
+    "test:live": "node test/live.js",
+    "test:all": "node --test test/economy.test.js && node test/mobile.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "express": "^4.21.2",
+    "ws": "^8.18.0"
+  },
+  "keywords": [
+    "economy",
+    "simulation",
+    "clob",
+    "orderbook",
+    "marketplace",
+    "websocket",
+    "korean",
+    "mobile"
+  ]
+}

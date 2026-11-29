@@ -1,0 +1,342 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+
+const { World } = require('../engine/world');
+const AI = require('../engine/ai');
+const C = require('../engine/config');
+const U = require('../engine/util');
+
+let itemSeq = 0;
+function addItem(w, p, { type = 'relic', quality = 100, enh = 5, passive = 'income' } = {}) {
+  const it = {
+    uid: 'it_test_' + (++itemSeq), type, quality, enh, passive: { key: passive },
+    ownerId: p.id, equipped: false, listed: false, craftedAt: Date.now(),
+  };
+  w.items.set(it.uid, it);
+  p.items.push(it.uid);
+  return it;
+}
+
+function makeWorld() {
+  const w = new World({ genesis: false });
+  return w;
+}
+
+function guy(w, name, gold = 1000000) {
+  const p = w.createHuman('token_' + name, name);
+  p.gold = gold;
+  return p;
+}
+
+function give(p, key, qty) { p.inv[key] = (p.inv[key] || 0) + qty; }
+
+test('CLOB — 가격-시간 우선 체결과 잔량 호가 등록', () => {
+  const w = makeWorld();
+  const a = guy(w, 'A'); const b = guy(w, 'B'); const c = guy(w, 'C');
+  const d = guy(w, 'D'); const e = guy(w, 'E'); const f = guy(w, 'F');
+  give(a, 'iron_ore', 1000);
+  give(d, 'iron_ore', 100);
+  give(f, 'iron_ore', 100);
+
+  // A 매도 100 @ 100
+  const s1 = w.placeOrder(a.id, { symbol: 'iron_ore', side: 'sell', price: 100, qty: 100 });
+  assert.equal(s1.ok, true);
+  assert.equal(w.bestAsk('iron_ore'), 100);
+
+  // B 매수 40 @ 110 → 메이커 가격 100에 체결 (가격 개선)
+  const b1 = w.placeOrder(b.id, { symbol: 'iron_ore', side: 'buy', price: 110, qty: 60 });
+  assert.equal(b1.ok, true);
+  assert.equal(b1.fills.length, 1);
+  assert.equal(b1.fills[0].price, 100);
+  assert.equal(b1.fills[0].qty, 60);
+  assert.equal(b.inv.iron_ore, 60);
+  assert.equal(a.inv.iron_ore, 900);
+  assert.equal(w.books.iron_ore.asks[0].remaining, 40);
+
+  // B는 60*100만 지불 (110으로 잠겼던 차액은 즉시 반환)
+  assert.equal(Math.round(b.gold), 1000000 - 6000);
+
+  // C 매수 40 @ 100 → A의 남은 40 소진
+  const c1 = w.placeOrder(c.id, { symbol: 'iron_ore', side: 'buy', price: 100, qty: 40 });
+  assert.equal(c1.fills[0].price, 100);
+  assert.equal(w.books.iron_ore.asks.length, 0);
+
+  // D 매도 50 @ 120 → 매수 호가가 없으므로 120에 대기
+  w.placeOrder(d.id, { symbol: 'iron_ore', side: 'sell', price: 120, qty: 50 });
+  assert.equal(w.bestAsk('iron_ore'), 120);
+
+  // E 매수 30 @ 118 → 118 < 120 이므로 체결 없이 118 매수 호가
+  w.placeOrder(e.id, { symbol: 'iron_ore', side: 'buy', price: 118, qty: 30 });
+  assert.equal(w.bestBid('iron_ore'), 118);
+
+  // F 매도 10 @ 110 → 최우선 매수 118에 메이커 가격 118로 체결
+  const f1 = w.placeOrder(f.id, { symbol: 'iron_ore', side: 'sell', price: 110, qty: 10 });
+  assert.equal(f1.ok, true);
+  assert.equal(f1.fills[0].price, 118);
+  assert.equal(f1.fills[0].qty, 10);
+  assert.equal(w.books.iron_ore.bids[0].remaining, 20);
+
+  // 수수료: A는 100*100의 1.5% 차감
+  const fee = Math.max(0, Math.round(10000 * C.EXCHANGE_FEE));
+  assert.equal(Math.round(a.gold), 1000000 + 10000 - fee);
+});
+
+test('에스크로 — 매수 골드 잠금/취소 반환, 매도 수량 잠금/취소 반환', () => {
+  const w = makeWorld();
+  const p = guy(w, 'escrow', 50000);
+  give(p, 'iron_ore', 300);
+
+  const r = w.placeOrder(p.id, { symbol: 'iron_ore', side: 'buy', price: 100, qty: 100 });
+  assert.equal(r.ok, true);
+  assert.equal(Math.round(p.gold), 40000); // 10,000 잠금
+  assert.equal(p.inv.iron_ore, 300);
+
+  const cancel = w.cancelOrder(p.id, r.order.id);
+  assert.equal(cancel.ok, true);
+  assert.equal(Math.round(p.gold), 50000); // 전액 반환
+  assert.equal(w.books.iron_ore.bids.length, 0);
+
+  const s = w.placeOrder(p.id, { symbol: 'iron_ore', side: 'sell', price: 130, qty: 120 });
+  assert.equal(s.ok, true);
+  assert.equal(p.inv.iron_ore, 180); // 수량 잠금
+  w.cancelOrder(p.id, s.order.id);
+  assert.equal(p.inv.iron_ore, 300); // 반환
+
+  // 잔고보다 큰 매수는 거부
+  const big = w.placeOrder(p.id, { symbol: 'iron_ore', side: 'buy', price: 1000, qty: 100000 });
+  assert.equal(big.ok, false);
+});
+
+test('세계 총수량 — 제작/강화/품질상향에서 실제 영구 소모', () => {
+  const w = makeWorld();
+  const p = guy(w, 'smith', 5000000);
+  const before = { ...w.supply };
+
+  give(p, 'iron_ore', 200); give(p, 'mana_stone', 40);
+  const craft = w.craft(p.id, 'ring');
+  assert.equal(craft.ok, true);
+  assert.equal(w.supply.iron_ore, before.iron_ore - 40);
+  assert.equal(w.supply.mana_stone, before.mana_stone - 8);
+  assert.equal(w.stats.consumed.iron_ore, 40);
+  assert.ok(craft.item.quality >= 1 && craft.item.quality <= 100);
+
+  // 강화: 골드 + 강화석 소모
+  const item = w.items.get(craft.item.uid);
+  give(p, 'enhance_stone', 50);
+  const stonesBefore = w.supply.enhance_stone;
+  const goldBefore = p.gold;
+  const enh = w.enhance(p.id, item.uid);
+  assert.equal(enh.ok, true);
+  assert.equal(item.enh, 1);
+  assert.ok(p.gold < goldBefore);
+  assert.ok(w.supply.enhance_stone < stonesBefore);
+
+  // 품질 상향권
+  give(p, 'quality_ticket', 2);
+  const qBefore = item.quality;
+  const qBeforeSupply = w.supply.quality_ticket;
+  const up = w.upgradeQuality(p.id, item.uid);
+  assert.equal(up.ok, true);
+  assert.ok(item.quality >= qBefore);
+  assert.equal(w.supply.quality_ticket, qBeforeSupply - 1);
+
+  // 소모는 회복되지 않는다 (재료 구매는 이동일 뿐)
+  assert.equal(w.supply.iron_ore, before.iron_ore - 40);
+});
+
+test('오픈마켓 — 원자적 결제, 수수료, 중복 구매 차단, 품질/강화 보존', () => {
+  const w = makeWorld();
+  const seller = guy(w, 'seller', 1000);
+  const buyer = guy(w, 'buyer', 100000);
+  const item = addItem(w, seller, { type: 'crown', quality: 77, enh: 4, passive: 'trade' });
+
+  const listRes = w.listItem(seller.id, item.uid, 50000);
+  assert.equal(listRes.ok, true);
+  assert.equal(w.listings.size, 1);
+  assert.equal(item.listed, true);
+  assert.equal(seller.items.includes(item.uid), false);
+
+  const buy = w.buyListing(buyer.id, listRes.listing.id);
+  assert.equal(buy.ok, true);
+  assert.equal(Math.round(buyer.gold), 50000);
+  assert.equal(item.ownerId, buyer.id);
+  assert.equal(item.quality, 77);
+  assert.equal(item.enh, 4);
+  assert.equal(item.listed, false);
+  assert.ok(buyer.items.includes(item.uid));
+
+  const fee = Math.max(0, Math.round(50000 * C.MARKET_FEE));
+  assert.equal(Math.round(seller.gold), 1000 + 50000 - fee);
+  assert.equal(Math.round(w.feePool), fee);
+  assert.equal(w.listings.size, 0);
+
+  // 같은 매물 재구매 불가
+  const again = w.buyListing(buyer.id, listRes.listing.id);
+  assert.equal(again.ok, false);
+  assert.equal(Math.round(buyer.gold), 50000);
+});
+
+test('오픈마켓 — 착용 중 아이템 등록 차단', () => {
+  const w = makeWorld();
+  const p = guy(w, 'wearer');
+  const item = addItem(w, p, { quality: 60, enh: 2 });
+  assert.equal(w.equip(p.id, item.uid).ok, true);
+  const res = w.listItem(p.id, item.uid, 10000);
+  assert.equal(res.ok, false);
+  assert.match(res.error, /착용/);
+  assert.equal(w.listings.size, 0);
+});
+
+test('패시브 — 판매 시 기존 소유자 효과 제거, 새 소유자에게 즉시 이전', () => {
+  const w = makeWorld();
+  const a = guy(w, 'ownerA');
+  const b = guy(w, 'ownerB');
+  const baseIncome = C.BASE_SALARY;
+  const item = addItem(w, a, { type: 'relic', quality: 90, enh: 6, passive: 'income' });
+  assert.equal(w.equip(a.id, item.uid).ok, true);
+  const withItem = w.incomeOf(a);
+  assert.ok(withItem > baseIncome, '착용 후 수입이 증가해야 한다');
+
+  w.unequip(a.id, item.uid);
+  const afterUnequip = w.incomeOf(a);
+  assert.ok(afterUnequip < withItem, '해제하면 착용 효과가 줄어든다');
+  assert.ok(afterUnequip > baseIncome, '미착용 보유 보너스는 남는다');
+
+  const l = w.listItem(a.id, item.uid, 100000);
+  assert.equal(l.ok, true);
+  assert.equal(w.incomeOf(a), baseIncome, '등록하면 보유 효과도 사라져야 한다');
+
+  assert.equal(w.buyListing(b.id, l.listing.id).ok, true);
+  assert.equal(w.incomeOf(a), baseIncome, '판매 후 기존 소유자 효과 제거');
+  const bBefore = w.incomeOf(b);
+  assert.ok(bBefore > baseIncome, '새 소유자는 보유 보너스를 받는다');
+  assert.equal(w.equip(b.id, item.uid).ok, true);
+  assert.ok(w.incomeOf(b) > bIncomeBase(w), '새 소유자 착용 효과');
+});
+
+function bIncomeBase(w) { return C.BASE_SALARY; }
+
+test('길드 — 명성 조건, 블록딜 차단/허용, 수수료 배당', () => {
+  const w = makeWorld();
+  const p = guy(w, 'guildman', 5000000);
+  const poor = guy(w, 'novice', 100);
+
+  // 명성 부족 → 가입 거부
+  const denied = w.joinGuild(p.id, 'astra');
+  assert.equal(denied.ok, false);
+
+  const i1 = addItem(w, p, { type: 'relic', quality: 100, enh: 5 });
+  const i2 = addItem(w, p, { type: 'relic', quality: 100, enh: 5 });
+  w.equip(p.id, i1.uid);
+  w.equip(p.id, i2.uid);
+  const rep = w.reputationOf(p);
+  assert.ok(rep >= 320, `명성 ${rep}`);
+
+  assert.equal(w.joinGuild(p.id, 'golden-lotus').ok, true);
+  assert.equal(w.slotsFor(p), 5);
+
+  // 블록딜 재고 생성
+  w.guilds['golden-lotus'].treasury.iron_ore = 500000;
+  w.refreshBlockOffers();
+  const offer = w.guilds['golden-lotus'].blockOffers.find((o) => o.kind === 'material');
+  assert.ok(offer, '블록딜 재료 매물이 있어야 한다');
+
+  // 비멤버 차단
+  const blocked = w.buyBlock(poor.id, offer.id);
+  assert.equal(blocked.ok, false);
+
+  // 멤버 허용
+  const before = p.inv[offer.symbol] || 0;
+  const goldBefore = p.gold;
+  const ok = w.buyBlock(p.id, offer.id);
+  assert.equal(ok.ok, true);
+  assert.equal(p.inv[offer.symbol] - before, offer.qty);
+  assert.equal(Math.round(goldBefore - p.gold), offer.price);
+
+  // 배당
+  const dGold = p.gold;
+  w.feePool = 1000000;
+  w.payDividends();
+  assert.ok(p.gold > dGold);
+  assert.ok(w.feePool < 1000000);
+});
+
+test('AI — 5가지 거래 성향이 모두 존재하고 가격 책정이 다르다', () => {
+  const w = new World({ seed: 99 });
+  const disps = new Set([...w.players.values()].filter((p) => p.kind === 'ai').map((p) => p.disposition));
+  for (const d of Object.keys(C.DISPOSITIONS)) assert.ok(disps.has(d), `${d} 성향이 있어야 한다`);
+  assert.ok([...w.players.values()].filter((p) => p.kind === 'ai').length >= 20, 'AI 20명 이상');
+
+  // 동일 아이템을 가진 욕심형/급전형이 다르게 가격을 매긴다
+  const mk = (disp) => {
+    const p = {
+      id: 'ai_test_' + disp, name: disp, kind: 'ai', disposition: disp, gold: 1000000,
+      inv: { iron_ore: 0, mana_stone: 0, enhance_stone: 0, starlight_dust: 0, quality_ticket: 0, dragon_scale: 0 },
+      items: [], equipped: [], guildId: null, orders: [], listings: [],
+      totalEarned: 0, totalSpent: 0, sells: 0, buys: 0, aiLast: {},
+    };
+    w.players.set(p.id, p);
+    const it = {
+      uid: 'ai_it_' + disp, type: 'ring', quality: 60, enh: 2, passive: { key: 'income' },
+      ownerId: p.id, equipped: false, listed: false,
+    };
+    w.items.set(it.uid, it);
+    p.items.push(it.uid);
+    return { p, it };
+  };
+  const greedy = mk('greedy');
+  const desperate = mk('desperate');
+  w.tick = 1000;
+  AI.listAction(w, greedy.p);
+  AI.listAction(w, desperate.p);
+  const gL = greedy.p.listings.length ? w.listings.get(greedy.p.listings[0]) : null;
+  const dL = desperate.p.listings.length ? w.listings.get(desperate.p.listings[0]) : null;
+  assert.ok(gL && dL, '두 AI 모두 매물을 등록해야 한다');
+  const value = U.itemValue(greedy.it, w);
+  assert.ok(gL.price > value * 1.1, `욕심형 ${gL.price} > 적정가 ${value}`);
+  assert.ok(dL.price < value * 0.95, `급전형 ${dL.price} < 적정가 ${value}`);
+
+  // 수집형은 최상급을 팔지 않는다
+  const col = mk('collector');
+  col.it.quality = 96; col.it.enh = 8;
+  w.tick = 2000;
+  AI.listAction(w, col.p);
+  assert.equal(col.p.listings.length, 0, '수집형은 최상급을 보유한다');
+});
+
+test('24시간 루프 — AI가 플레이어 없이도 거래/제작/시세를 만든다', () => {
+  const w = new World({ seed: 424242 });
+  const startListings = w.listings.size;
+  for (let i = 0; i < 90; i++) w.advance(AI);
+  assert.ok(w.stats.exchangeTrades > 0, '거래소 체결이 발생해야 한다');
+  assert.ok(w.stats.crafts > 0, 'AI 제작이 발생해야 한다');
+  assert.ok(w.listings.size > 0);
+  assert.ok(w.history.iron_ore.length > 0);
+  // 접속자 없이도 모든 AI의 골드가 유지/증가 (음수 없음)
+  for (const p of w.players.values()) assert.ok(p.gold >= -1e-6, `${p.name} gold ${p.gold}`);
+  assert.ok(w.listings.size >= Math.min(startListings, 1));
+});
+
+test('저장/복원 — 상태가 그대로 재현된다', () => {
+  const fs = require('fs');
+  const os = require('os');
+  const path = require('path');
+  const w = new World({ seed: 5 });
+  const p = guy(w, 'persist');
+  give(p, 'iron_ore', 100);
+  w.placeOrder(p.id, { symbol: 'iron_ore', side: 'sell', price: 500, qty: 50 });
+  for (let i = 0; i < 10; i++) w.advance(AI);
+
+  const file = path.join(os.tmpdir(), `aurelia-test-${Date.now()}.json`);
+  assert.equal(w.save(file, fs, path), true);
+  const w2 = World.load(file, fs);
+  assert.ok(w2);
+  assert.equal(w2.players.size, w.players.size);
+  assert.equal(w2.listings.size, w.listings.size);
+  assert.equal(w2.supply.iron_ore, w.supply.iron_ore);
+  assert.equal(w2.tick, w.tick);
+  assert.equal(w2.snapshot(w2.players.get(p.id).id).me.gold, w.snapshot(p.id).me.gold);
+  fs.unlinkSync(file);
+});

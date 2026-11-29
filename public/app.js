@@ -43,7 +43,7 @@ function compact(n) {
   if (a >= 1e8) return (n / 1e8).toFixed(2) + '억';
   if (a >= 1e4) {
     const man = n / 1e4;
-    return (man >= 100 ? nf.format(Math.round(man)) : man.toFixed(1)) + '만';
+    return (man >= 100 ? nf.format(Math.round(man)) : man.toFixed(1).replace(/\.0$/, '')) + '만';
   }
   return nf.format(Math.round(n));
 }

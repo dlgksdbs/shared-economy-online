@@ -1011,6 +1011,31 @@ class World {
       if (g && this.rng() < 0.55) { ai.guildId = g.id; this.guilds[g.id].members.push(ai.id); }
     }
 
+    // 상위 길드 엘리트 시드: 고명성 AI가 골든 로터스/아스트라에 소속되어 세계가 처음부터 굴러가게
+    const elites = [ais[5], ais[10], ais[17], ais[23], ais[28]].filter(Boolean);
+    for (const ai of elites) {
+      while (ai.equipped.length < this.slotsFor(ai)) {
+        const quality = 88 + Math.floor(this.rng() * 13);
+        const enh = 5 + Math.floor(this.rng() * 5);
+        const item = {
+          uid: 'it_e' + (this.seq++).toString(36) + Math.floor(this.rng() * 1e6).toString(36),
+          type: 'relic', quality: Math.min(100, quality), enh,
+          passive: { key: C.PASSIVE_KEYS[Math.floor(this.rng() * C.PASSIVE_KEYS.length)] },
+          ownerId: ai.id, equipped: true, listed: false, craftedAt: now(),
+        };
+        this.items.set(item.uid, item);
+        ai.items.push(item.uid);
+        ai.equipped.push(item.uid);
+      }
+      if (ai.guildId) {
+        const gi = this.guilds[ai.guildId];
+        gi.members = gi.members.filter((id) => id !== ai.id);
+      }
+      const rep = this.reputationOf(ai);
+      const g = [...C.GUILDS].reverse().find((x) => rep >= x.minRep);
+      if (g) { ai.guildId = g.id; this.guilds[g.id].members.push(ai.id); }
+    }
+
     // 오픈마켓 시드 매물: 전용 완제품 30점을 만들어 즉시 등록
     let listed = 0;
     const marketSeed = 30;

@@ -8,6 +8,7 @@ const { WebSocketServer } = require('ws');
 
 const { World } = require('./engine/world');
 const AI = require('./engine/ai');
+const U = require('./engine/util');
 const C = require('./engine/config');
 
 const PORT = process.env.PORT || 8080;
@@ -44,6 +45,34 @@ app.get('/api/state', (req, res) => {
   if (token) p = world.createHuman(token, String(req.query.name || ''));
   res.set('Cache-Control', 'no-store');
   res.json(world.snapshot(p ? p.id : null));
+});
+
+// 오픈마켓 전체 목록 페이지 (스냅샷은 최근/최저가 일부만 담는다)
+app.get('/api/market', (req, res) => {
+  const token = String(req.query.token || '');
+  const p = token ? world.createHuman(token, String(req.query.name || '')) : null;
+  const type = String(req.query.type || 'all');
+  const sort = String(req.query.sort || 'value');
+  const page = Math.max(0, Math.min(200, parseInt(req.query.page || '0', 10) || 0));
+  const size = 40;
+  const val = (l) => {
+    const it = world.items.get(l.itemUid);
+    return it ? U.itemValue(it, world) : 0;
+  };
+  let rows = [...world.listings.values()].filter((l) => {
+    const it = world.items.get(l.itemUid);
+    return it && (type === 'all' || it.type === type);
+  });
+  const q = (l) => (world.items.get(l.itemUid) || {});
+  if (sort === 'priceAsc') rows.sort((a, b) => a.price - b.price);
+  else if (sort === 'quality') rows.sort((a, b) => (q(b).quality || 0) - (q(a).quality || 0));
+  else if (sort === 'enh') rows.sort((a, b) => (q(b).enh || 0) - (q(a).enh || 0));
+  else if (sort === 'new') rows.sort((a, b) => b.createdAt - a.createdAt);
+  else rows.sort((a, b) => (a.price / Math.max(1, val(a))) - (b.price / Math.max(1, val(b))));
+  const total = rows.length;
+  const listings = rows.slice(page * size, (page + 1) * size).map((l) => world.listingView(l, true));
+  res.set('Cache-Control', 'no-store');
+  res.json({ ok: true, total, page, size, myGold: p ? Math.round(p.gold) : 0, listings });
 });
 
 function doAction(player, action, payload) {
@@ -84,7 +113,10 @@ app.post('/api/action', (req, res) => {
 });
 
 const server = http.createServer(app);
-const wss = new WebSocketServer({ server, path: '/ws' });
+const wss = new WebSocketServer({
+  server, path: '/ws',
+  perMessageDeflate: { threshold: 1024, zlibDeflateOptions: { level: 1 } },
+});
 
 wss.on('connection', (ws) => {
   ws.isAlive = true;
@@ -124,11 +156,14 @@ setInterval(() => {
   }
 }, 30000);
 
-// 24시간 경제 루프
-let broadcasting = false;
+// 24시간 경제 루프 (1초)
 setInterval(() => {
   try { world.advance(AI); } catch (e) { console.error('[tick]', e); }
-  // 접속자에게 1초마다 상태 브로드캐스트
+}, C.TICK_MS);
+
+// 접속자 상태 브로드캐스트 (1.5초)
+let broadcasting = false;
+setInterval(() => {
   if (broadcasting) return;
   broadcasting = true;
   try {
@@ -141,7 +176,7 @@ setInterval(() => {
     }
   } catch (e) { /* ignore */ }
   broadcasting = false;
-}, C.TICK_MS);
+}, 1500);
 
 // 상태 영속 저장
 setInterval(() => {

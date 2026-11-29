@@ -501,15 +501,25 @@ class World {
     return { ok: true, item: this.viewItem(item, p), price: l.price, fee };
   }
 
-  listingView(l) {
+  listingView(l, compact = false) {
     const item = this.items.get(l.itemUid);
     const seller = this.players.get(l.sellerId);
-    return {
+    const base = {
       id: l.id, price: l.price, createdAt: l.createdAt,
       sellerId: l.sellerId, seller: seller ? seller.name : '?',
       sellerKind: seller ? seller.kind : 'ai',
       sellerDisposition: seller && seller.disposition ? seller.disposition : null,
-      item: item ? this.viewItem(item, null) : null,
+    };
+    if (!item) return { ...base, item: null };
+    if (!compact) return { ...base, item: this.viewItem(item, null) };
+    // 스냅샷용 경량 표현 (카탈로그는 한 번만 전송)
+    return {
+      ...base,
+      item: {
+        uid: item.uid, type: item.type, quality: item.quality, enh: item.enh,
+        passive: item.passive ? item.passive.key : null,
+        value: U.itemValue(item, this),
+      },
     };
   }
 
@@ -647,12 +657,12 @@ class World {
       }
     }
 
-    // 3) 시세 샘플링 (10초)
-    if (this.tick % 10 === 0) {
+    // 3) 시세 샘플링 (20초 · 최근 20분)
+    if (this.tick % 20 === 0) {
       for (const k of C.MATERIAL_KEYS) {
         const p = this.lastPrice[k];
         this.history[k].push({ t, p });
-        if (this.history[k].length > 360) this.history[k].shift();
+        if (this.history[k].length > 60) this.history[k].shift();
       }
     }
     // 4) 거래량 24시간 윈도우 정리
@@ -765,7 +775,7 @@ class World {
       last, open, changePct: open ? U.round(((last - open) / open) * 100, 2) : 0,
       bestBid: this.bestBid(key), bestAsk: this.bestAsk(key),
       volume24: this.volume24[key].qty, notional24: this.volume24[key].notional,
-      history: hist.slice(-72),
+      history: hist.slice(-60),
       asks: book.asks.slice(0, 12).map((o) => ({ price: o.price, qty: o.remaining })),
       bids: book.bids.slice(0, 12).map((o) => ({ price: o.price, qty: o.remaining })),
       askDepth: book.asks.reduce((s, o) => s + o.remaining, 0),
@@ -783,9 +793,12 @@ class World {
     const myOrders = me ? me.orders.map((id) => this.orders.get(id)).filter((o) => o && o.status === 'open').map((o) => this.orderView(o)) : [];
     const myListings = me ? me.listings.map((id) => this.listings.get(id)).filter(Boolean).map((l) => this.listingView(l)) : [];
 
-    const listings = [...this.listings.values()]
-      .sort((a, b) => a.price - b.price)
-      .slice(0, 44).map((l) => this.listingView(l));
+    const allListings = [...this.listings.values()];
+    const ownListings = me ? allListings.filter((l) => l.sellerId === me.id) : [];
+    const cheap = [...allListings].sort((a, b) => a.price - b.price).slice(0, 24);
+    const lm = new Map();
+    [...cheap, ...ownListings].forEach((l) => lm.set(l.id, l));
+    const listings = [...lm.values()].sort((a, b) => a.price - b.price).map((l) => this.listingView(l, true));
 
     const rankings = [...this.players.values()]
       .sort((a, b) => b.gold - a.gold).slice(0, 12)
@@ -830,6 +843,11 @@ class World {
         sells: me.sells, buys: me.buys,
       } : null,
       market,
+      catalog: {
+        types: Object.fromEntries(Object.entries(C.ITEM_TYPES).map(([k, v]) => [k, { name: v.name, icon: v.icon, base: v.base, rarity: v.rarity }])),
+        passives: Object.fromEntries(Object.entries(C.PASSIVES).map(([k, v]) => [k, { name: v.name, unit: v.unit }])),
+        grades: C.GRADES,
+      },
       recipes: Object.fromEntries(Object.entries(C.ITEM_TYPES).map(([key, def]) => [key, {
         name: def.name, icon: def.icon, base: def.base,
         recipe: Object.entries(def.recipe).map(([mk, qty]) => ({
@@ -838,10 +856,12 @@ class World {
       }])),
       listings,
       itemTrades: this.itemTrades.slice(-18).reverse().map((tr) => ({
-        ...tr, typeName: C.ITEM_TYPES[tr.type] ? C.ITEM_TYPES[tr.type].name : tr.type,
+        t: tr.t, price: tr.price, quality: tr.quality, enh: tr.enh,
+        typeName: C.ITEM_TYPES[tr.type] ? C.ITEM_TYPES[tr.type].name : tr.type,
       })),
       trades: this.trades.slice(-26).reverse().map((tr) => ({
-        ...tr, symbolName: C.MATERIALS[tr.symbol] ? C.MATERIALS[tr.symbol].name : tr.symbol,
+        t: tr.t, price: tr.price, qty: tr.qty,
+        symbolName: C.MATERIALS[tr.symbol] ? C.MATERIALS[tr.symbol].name : tr.symbol,
       })),
       aiLog: this.aiLog.slice(-30).reverse(),
       rankings,

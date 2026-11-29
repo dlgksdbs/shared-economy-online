@@ -20,6 +20,9 @@ const state = {
   connected: false,
   toastTimer: null,
   renderTimer: null,
+  marketRows: null,
+  marketTotal: 0,
+  marketPage: 0,
 };
 
 const TOKEN_KEY = 'aurelia_token_v1';
@@ -64,6 +67,16 @@ function esc(s) {
   return String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
 function gradeStyle(color) { return `--grade:${color}`; }
+function itemMeta(s, type) {
+  return (s.catalog && s.catalog.types && s.catalog.types[type]) || { name: type, icon: '❔' };
+}
+function gradeInfo(s, q) {
+  const grades = (s.catalog && s.catalog.grades) || [];
+  return grades.find((g) => q >= g.min) || { name: '', color: '#9aa4b2' };
+}
+function passiveName(s, key) {
+  return (s.catalog && s.catalog.passives && s.catalog.passives[key] ? s.catalog.passives[key].name : '—');
+}
 
 // ── 토스트 ───────────────────────────────────────────────────
 function toast(msg, err = false) {
@@ -94,6 +107,7 @@ function connect() {
       if (r.ok) toast(resultMessage(msg.action, r));
       else toast(r.error || '처리할 수 없습니다', true);
       if (msg.state) applyState(msg.state);
+      if (r.ok && ['buyListing', 'cancelListing', 'list'].includes(msg.action)) loadMarket(0);
     } else if (msg.type === 'error') {
       toast(msg.error || '오류', true);
     }
@@ -147,6 +161,7 @@ function resultMessage(action, r) {
 
 function applyState(s) {
   state.data = s;
+  window.__aurelia = state;
   // 가격 변동 화살표용 이전 값
   for (const m of s.market) state.lastPrices[m.key] = m.last;
   renderHeader();
@@ -199,6 +214,7 @@ function switchTab(tab) {
   $$('.tabbar button').forEach((b) => b.classList.toggle('on', b.dataset.tab === tab));
   $$('.tab-panel').forEach((p) => p.classList.toggle('active', p.id === 'panel-' + tab));
   window.scrollTo({ top: 0, behavior: 'smooth' });
+  if (tab === 'market') loadMarket(0);
   renderActive();
 }
 
@@ -393,15 +409,29 @@ const TYPE_FILTERS = [
   ['all', '전체'], ['ring', '반지'], ['necklace', '목걸이'], ['bracelet', '팔찌'], ['crown', '왕관'], ['relic', '유물'],
 ];
 
+async function loadMarket(page = 0) {
+  try {
+    const qs = new URLSearchParams({ token, type: state.marketType, sort: state.sort, page: String(page) });
+    const r = await fetch('/api/market?' + qs.toString());
+    const j = await r.json();
+    if (!j.ok) return;
+    state.marketRows = page === 0 ? j.listings : (state.marketRows || []).concat(j.listings);
+    state.marketPage = page;
+    state.marketTotal = j.total;
+    if (state.tab === 'market' && state.data) renderMarket(state.data);
+  } catch (e) { /* 다음 폴링에서 재시도 */ }
+}
+
 function renderMarket(s) {
-  const items = s.listings || [];
+  const items = state.marketRows || s.listings || [];
   const totalValue = items.reduce((a, b) => a + (b.item ? b.item.value : 0), 0);
   const avg = items.length ? Math.round(items.reduce((a, b) => a + b.price, 0) / items.length) : 0;
   const recent = s.itemTrades || [];
   const avgRecent = recent.length ? Math.round(recent.reduce((a, b) => a + b.price, 0) / recent.length) : 0;
 
+  const totalCount = state.marketRows ? state.marketTotal : items.length;
   $('#market-stats').innerHTML = `
-    <div class="mstat"><div class="v">${items.length}</div><div class="k">등록 매물</div></div>
+    <div class="mstat"><div class="v">${totalCount}</div><div class="k">등록 매물</div></div>
     <div class="mstat"><div class="v">${compact(avg)}</div><div class="k">평균 호가 G</div></div>
     <div class="mstat"><div class="v">${compact(avgRecent || avg)}</div><div class="k">최근 체결 G</div></div>`;
 
@@ -420,20 +450,27 @@ function renderMarket(s) {
     return av - bv;
   });
 
-  $('#market-list').innerHTML = rows.length ? rows.slice(0, 50).map((l) => listingCard(l, s)).join('')
+  $('#market-list').innerHTML = rows.length ? rows.map((l) => listingCard(l, s)).join('')
     : '<div class="empty">조건에 맞는 매물이 없습니다</div>';
+  const shown = (state.marketPage * 40) + rows.length;
+  $('#market-more').classList.toggle('hidden', !state.marketRows || shown >= state.marketTotal);
 
   const mine = s.me.listings || [];
   $('#my-listing-count').textContent = mine.length ? `${mine.length}건` : '';
-  $('#my-listings').innerHTML = mine.length ? mine.map((l) => l.item ? `
-    <div class="item-row" style="${gradeStyle(l.item.gradeColor)}">
-      <div class="ico">${l.item.icon}</div>
+  $('#my-listings').innerHTML = mine.length ? mine.map((l) => {
+    if (!l.item) return '';
+    const def = itemMeta(s, l.item.type);
+    const gr = gradeInfo(s, l.item.quality);
+    return `
+    <div class="item-row" style="${gradeStyle(gr.color)}">
+      <div class="ico">${def.icon}</div>
       <div class="imain">
-        <div class="iname">${esc(l.item.typeName)} <span class="grade-badge" style="color:${l.item.gradeColor}">${l.item.grade}</span> ${l.item.quality}% <span class="enh">+${l.item.enh}</span></div>
-        <div class="isub">${esc(l.item.passive.name)} · ${priceFmt(l.price)}G</div>
+        <div class="iname">${esc(def.name)} <span class="grade-badge" style="color:${gr.color}">${gr.name}</span> ${l.item.quality}% <span class="enh">+${l.item.enh}</span></div>
+        <div class="isub">${esc(passiveName(s, l.item.passive))} · ${priceFmt(l.price)}G</div>
       </div>
       <div class="item-actions"><button class="mini-btn danger" data-act="cancelListing" data-id="${l.id}">회수</button></div>
-    </div>` : '').join('') : '<div class="empty">등록한 매물이 없습니다</div>';
+    </div>`;
+  }).join('') : '<div class="empty">등록한 매물이 없습니다</div>';
 
   $('#item-trades').innerHTML = recent.length ? recent.map((t) => `
     <div class="feed-row">
@@ -445,23 +482,27 @@ function renderMarket(s) {
 
 function listingCard(l, s) {
   const it = l.item;
+  if (!it) return '';
+  const def = itemMeta(s, it.type);
+  const gr = gradeInfo(s, it.quality);
   const disp = s.dispositions && l.sellerDisposition ? s.dispositions[l.sellerDisposition] : null;
   const mineListing = l.sellerId === s.me.id;
+  const afford = l.price <= s.me.gold;
   const ratio = it.value ? l.price / it.value : 1;
   const deal = ratio < 0.92 ? '급처' : ratio > 1.1 ? '프리미엄' : '';
   return `
-  <div class="mcard" style="${gradeStyle(it.gradeColor)}">
-    <div class="ico">${it.icon}</div>
+  <div class="mcard" style="${gradeStyle(gr.color)}">
+    <div class="ico">${def.icon}</div>
     <div class="mid">
-      <div class="mname">${esc(it.typeName)}
-        <span class="grade-badge" style="color:${it.gradeColor}">${it.grade}</span>
+      <div class="mname">${esc(def.name)}
+        <span class="grade-badge" style="color:${gr.color}">${gr.name}</span>
         <span class="enh">+${it.enh}</span>
       </div>
       <div class="mmeta">
-        <span>품질 <b style="color:${it.gradeColor}">${it.quality}%</b></span>
-        <span class="passive">${esc(it.passive.name)}</span>
+        <span>품질 <b style="color:${gr.color}">${it.quality}%</b></span>
+        <span class="passive">${esc(passiveName(s, it.passive))}</span>
       </div>
-      <div class="qbar" style="${gradeStyle(it.gradeColor)}"><i style="width:${it.quality}%"></i></div>
+      <div class="qbar" style="${gradeStyle(gr.color)}"><i style="width:${it.quality}%"></i></div>
       <div class="mmeta" style="margin-top:5px">
         <span class="seller">${disp ? `<span class="disp" style="background:${disp.color}">${disp.short}</span>` : ''}${esc(l.seller)}</span>
         <span class="value-tag">적정가 ${compact(it.value)}G ${deal ? '· ' + deal : ''}</span>
@@ -469,7 +510,7 @@ function listingCard(l, s) {
     </div>
     <div class="right">
       <div class="price">${priceFmt(l.price)}<span style="font-size:9px;color:var(--dim)"> G</span></div>
-      <button class="buy-btn" data-act="buyListing" data-id="${l.id}" ${mineListing ? 'disabled' : ''}>${mineListing ? '내 매물' : '즉시 구매'}</button>
+      <button class="buy-btn" data-act="buyListing" data-id="${l.id}" ${mineListing || !afford ? 'disabled' : ''}>${mineListing ? '내 매물' : afford ? '즉시 구매' : '골드 부족'}</button>
     </div>
   </div>`;
 }
@@ -682,6 +723,8 @@ document.addEventListener('click', (e) => {
   }
   if (t.dataset.mfilter) {
     state.marketType = t.dataset.mfilter;
+    state.marketRows = null;
+    loadMarket(0);
     return renderMarket(state.data);
   }
   if (t.dataset.side) {
@@ -716,7 +759,7 @@ document.addEventListener('click', (e) => {
 $('#order-submit').addEventListener('click', submitOrder);
 $('#order-qty').addEventListener('input', () => updateOrderForm(state.data.market.find((x) => x.key === state.symbol), state.data));
 $('#order-price').addEventListener('input', () => updateOrderForm(state.data.market.find((x) => x.key === state.symbol), state.data));
-$('#market-sort').addEventListener('change', (e) => { state.sort = e.target.value; renderMarket(state.data); });
+$('#market-sort').addEventListener('change', (e) => { state.sort = e.target.value; state.marketRows = null; loadMarket(0); });
 
 // ── 판매 모달 ───────────────────────────────────────────────
 function openSellModal(uid) {
@@ -737,6 +780,10 @@ function openSellModal(uid) {
   $('#modal').classList.remove('hidden');
   setTimeout(() => { const el = $('#sell-price'); if (el) el.select(); }, 60);
 }
+
+$('#market-more').addEventListener('click', () => loadClaimMore());
+
+function loadClaimMore() { loadMarket(state.marketPage + 1); }
 
 $('#modal-cancel').addEventListener('click', () => { state.modal = null; $('#modal').classList.add('hidden'); });
 $('#modal-ok').addEventListener('click', () => {
@@ -770,3 +817,4 @@ $('#onboard-close').addEventListener('click', () => {
 
 connect();
 setInterval(() => { if (state.connected && state.data) renderHeader(); }, 5000);
+setInterval(() => { if (state.tab === 'market' && !document.hidden) loadMarket(0); }, 6000);

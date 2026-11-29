@@ -78,5 +78,6 @@ Railway에서는 파일 시스템이 배포마다 초기화되므로 재배포 �
 
 - `GET /healthz` — 상태/통계
 - `GET /api/state?token=...` — 플레이어 스냅샷
+- `GET /api/market?token=...&type=ring&sort=value&page=0` — 오픈마켓 전체 목록(40개 단위)
 - `POST /api/action` — `{token, action, ...}` (placeOrder, cancelOrder, craft, enhance, upgrade, equip, unequip, list, cancelListing, buyListing, joinGuild, leaveGuild, buyBlock)
-- `WS /ws` — `hello` → 스냅샷, `action`, 1초 주기 `state` 브로드캐스트
+- `WS /ws` — `hello` → 스냅샷, `action`, 1.5초 주기 `state` 브로드캐스트 (permessage-deflate)

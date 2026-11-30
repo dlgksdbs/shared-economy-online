@@ -60,31 +60,46 @@ const MATERIALS = {
 
 const MATERIAL_KEYS = Object.keys(MATERIALS);
 
-// 완제품 22종 — 입문용(반지·행운의 부적)부터 신화급(세계수의 씨앗)까지.
-// 레시피는 위 32종 재료를 빠짐없이 고루 사용한다. (재료 원가 대비 기본가 ≈ 2.1배)
+// 완제품 23종 — 입문용(반지·행운의 부적)부터 신화급(세계수의 씨앗), 그리고 32종 재료가
+// 모두 들어가는 궁극 유물(아우렐리아 성유물)까지.
+// 레시피는 위 32종 재료를 빠짐없이 고루 사용한다.
+// 수량 원칙: 싼 저티어는 넉넉하게, 비싼 고티어는 조금씩 —
+//   T1 ×2.5~3 / T2 ×2 / T3 ×1.4 / T4 ×1.15 / T5 ×1.0 수준.
 const ITEM_TYPES = {
-  ring:     { name: '반지',  icon: '💍', base: 18000,  rarity: 1.0,  recipe: { iron_ore: 40, mana_stone: 8 } },
-  charm:    { name: '행운의 부적', icon: '🍀', base: 22000, rarity: 1.03, recipe: { coal: 30, copper_ore: 45, quartz: 8, iron_ore: 15 } },
-  earring:  { name: '귀걸이', icon: '💫', base: 26000,  rarity: 1.05, recipe: { silver_ore: 20, mana_stone: 8, iron_ore: 30 } },
-  amulet:   { name: '부적',  icon: '🪬', base: 30000,  rarity: 1.08, recipe: { silver_ore: 25, obsidian_shard: 4, mana_stone: 6 } },
-  brooch:   { name: '브로치', icon: '🎀', base: 38000,  rarity: 1.16, recipe: { silver_ore: 30, mythril_ore: 6, enhance_stone: 5 } },
-  necklace: { name: '목걸이', icon: '📿', base: 42000,  rarity: 1.12, recipe: { iron_ore: 55, mana_stone: 18, starlight_dust: 4 } },
-  seal:     { name: '인장',  icon: '🔏', base: 52000,  rarity: 1.28, recipe: { mythril_ore: 8, obsidian_shard: 5, rune_stone: 1, topaz: 8 } },
-  anklet:   { name: '발찌',  icon: '⛓️', base: 60000,  rarity: 1.22, recipe: { tin_ore: 40, silver_ore: 45, amber: 12, enhance_stone: 5 } },
-  bracelet: { name: '팔찌',  icon: '🧿', base: 70000,  rarity: 1.24, recipe: { mana_stone: 30, starlight_dust: 8, enhance_stone: 6 } },
-  goblet:   { name: '성배',  icon: '🏆', base: 95000,  rarity: 1.42, recipe: { mythril_ore: 14, moonstone: 6, starlight_dust: 6, rune_stone: 1, sapphire: 6 } },
-  mask:     { name: '가면',  icon: '🎭', base: 112000, rarity: 1.35, recipe: { obsidian_shard: 18, cursed_coin: 8, ruby: 6, silver_ore: 15 } },
-  compass:  { name: '별의 나침반', icon: '🧭', base: 140000, rarity: 1.55, recipe: { rune_stone: 8, moonstone: 8, spirit_essence: 3, enhance_stone: 7 } },
-  crown:    { name: '왕관',  icon: '👑', base: 160000, rarity: 1.47, recipe: { starlight_dust: 20, dragon_scale: 5, quality_ticket: 1 } },
-  hourglass:{ name: '시간의 모래시계', icon: '⏳', base: 185000, rarity: 1.5, recipe: { quartz: 20, frost_crystal: 14, cursed_coin: 10, blessing_scroll: 4, mana_stone: 10, vortex_shard: 3 } },
-  rune_tablet: { name: '룬 석판', icon: '🗿', base: 210000, rarity: 1.68, recipe: { rune_stone: 14, spirit_essence: 6, obsidian_shard: 10, quality_ticket: 1 } },
-  lantern:  { name: '영혼의 등불', icon: '🏮', base: 260000, rarity: 1.62, recipe: { ember_core: 10, frost_crystal: 12, spirit_essence: 6, void_essence: 1 } },
-  relic:    { name: '유물',  icon: '🏺', base: 320000, rarity: 1.78, recipe: { dragon_scale: 14, starlight_dust: 26, quality_ticket: 2 } },
-  undying_heart: { name: '불멸의 심장', icon: '❤‍🔥', base: 380000, rarity: 1.95, recipe: { phoenix_feather: 6, spirit_essence: 12, abyss_core: 2, dragon_scale: 2 } },
-  obelisk:  { name: '심연의 오벨리스크', icon: '🗼', base: 460000, rarity: 1.85, recipe: { void_essence: 8, titan_bone: 6, abyss_core: 3, cursed_coin: 10 } },
-  celestial_scepter: { name: '천공의 왕홀', icon: '🔱', base: 620000, rarity: 2.2, recipe: { abyss_core: 6, phoenix_feather: 8, rune_stone: 12, moonstone: 10 } },
-  seraph_wings: { name: '천사의 날개', icon: '🕊️', base: 820000, rarity: 2.05, recipe: { phoenix_feather: 10, eternal_flame: 3, star_metal: 6, spirit_essence: 12 } },
-  world_seed: { name: '세계수의 씨앗', icon: '🌱', base: 1150000, rarity: 2.4, recipe: { world_tree_seed: 3, eternal_flame: 5, star_metal: 8, titan_bone: 9 } },
+  ring:     { name: '반지',  icon: '💍', base: 18000,  rarity: 1.0,  recipe: { iron_ore: 100, mana_stone: 16 } },
+  charm:    { name: '행운의 부적', icon: '🍀', base: 22000, rarity: 1.03, recipe: { coal: 80, copper_ore: 115, quartz: 20, iron_ore: 40 } },
+  earring:  { name: '귀걸이', icon: '💫', base: 26000,  rarity: 1.05, recipe: { silver_ore: 55, mana_stone: 16, iron_ore: 80 } },
+  amulet:   { name: '부적',  icon: '🪬', base: 30000,  rarity: 1.08, recipe: { silver_ore: 65, obsidian_shard: 9, mana_stone: 12 } },
+  brooch:   { name: '브로치', icon: '🎀', base: 38000,  rarity: 1.16, recipe: { silver_ore: 75, mythril_ore: 12, enhance_stone: 10 } },
+  necklace: { name: '목걸이', icon: '📿', base: 42000,  rarity: 1.12, recipe: { iron_ore: 140, mana_stone: 36, starlight_dust: 6 } },
+  seal:     { name: '인장',  icon: '🔏', base: 52000,  rarity: 1.28, recipe: { mythril_ore: 16, obsidian_shard: 10, rune_stone: 2, topaz: 16 } },
+  anklet:   { name: '발찌',  icon: '⛓️', base: 60000,  rarity: 1.22, recipe: { tin_ore: 100, silver_ore: 110, amber: 24, enhance_stone: 10 } },
+  bracelet: { name: '팔찌',  icon: '🧿', base: 70000,  rarity: 1.24, recipe: { mana_stone: 60, starlight_dust: 12, enhance_stone: 12 } },
+  goblet:   { name: '성배',  icon: '🏆', base: 95000,  rarity: 1.42, recipe: { mythril_ore: 28, moonstone: 9, starlight_dust: 9, rune_stone: 2, sapphire: 12 } },
+  mask:     { name: '가면',  icon: '🎭', base: 112000, rarity: 1.35, recipe: { obsidian_shard: 36, cursed_coin: 12, ruby: 12, silver_ore: 40 } },
+  compass:  { name: '별의 나침반', icon: '🧭', base: 140000, rarity: 1.55, recipe: { rune_stone: 12, moonstone: 12, spirit_essence: 4, enhance_stone: 14 } },
+  crown:    { name: '왕관',  icon: '👑', base: 160000, rarity: 1.47, recipe: { starlight_dust: 28, dragon_scale: 6, quality_ticket: 2 } },
+  hourglass:{ name: '시간의 모래시계', icon: '⏳', base: 185000, rarity: 1.5, recipe: { quartz: 50, frost_crystal: 20, cursed_coin: 14, blessing_scroll: 6, mana_stone: 20, vortex_shard: 4 } },
+  rune_tablet: { name: '룬 석판', icon: '🗿', base: 210000, rarity: 1.68, recipe: { rune_stone: 20, spirit_essence: 7, obsidian_shard: 20, quality_ticket: 2 } },
+  lantern:  { name: '영혼의 등불', icon: '🏮', base: 260000, rarity: 1.62, recipe: { ember_core: 14, frost_crystal: 17, spirit_essence: 7, void_essence: 2 } },
+  relic:    { name: '유물',  icon: '🏺', base: 320000, rarity: 1.78, recipe: { dragon_scale: 16, starlight_dust: 38, quality_ticket: 3 } },
+  undying_heart: { name: '불멸의 심장', icon: '❤‍🔥', base: 380000, rarity: 1.95, recipe: { phoenix_feather: 7, spirit_essence: 14, abyss_core: 3, dragon_scale: 3 } },
+  obelisk:  { name: '심연의 오벨리스크', icon: '🗼', base: 460000, rarity: 1.85, recipe: { void_essence: 9, titan_bone: 7, abyss_core: 3, cursed_coin: 14 } },
+  celestial_scepter: { name: '천공의 왕홀', icon: '🔱', base: 620000, rarity: 2.2, recipe: { abyss_core: 6, phoenix_feather: 9, rune_stone: 17, moonstone: 14 } },
+  seraph_wings: { name: '천사의 날개', icon: '🕊️', base: 820000, rarity: 2.05, recipe: { phoenix_feather: 11, eternal_flame: 3, star_metal: 7, spirit_essence: 14 } },
+  world_seed: { name: '세계수의 씨앗', icon: '🌱', base: 1150000, rarity: 2.4, recipe: { world_tree_seed: 3, eternal_flame: 5, star_metal: 9, titan_bone: 10 } },
+  // 궁극 유물 — 기초 재료 32종이 티어별로 여러 개씩 들어가는 최상위 신화 장신구.
+  // (싼 T1·T2는 수십 개씩, 비싼 T4·T5는 2~5개씩)
+  aurelia_relic: {
+    name: '아우렐리아 성유물', icon: '🌌', base: 2600000, rarity: 3.0,
+    recipe: {
+      coal: 120, copper_ore: 110, iron_ore: 130, tin_ore: 100, silver_ore: 120, quartz: 90,
+      mana_stone: 60, amber: 45, sapphire: 40, ruby: 35, enhance_stone: 55, topaz: 30, mythril_ore: 40, obsidian_shard: 25,
+      starlight_dust: 20, frost_crystal: 18, cursed_coin: 14, moonstone: 12, rune_stone: 10, vortex_shard: 9, ember_core: 8, blessing_scroll: 7, quality_ticket: 4,
+      dragon_scale: 5, spirit_essence: 5, void_essence: 4, titan_bone: 3, star_metal: 3,
+      phoenix_feather: 3, abyss_core: 2, eternal_flame: 2, world_tree_seed: 2,
+    },
+  },
 };
 
 const ITEM_TYPE_KEYS = Object.keys(ITEM_TYPES);
@@ -143,6 +158,23 @@ const AI_ROSTER = [
   ['미카', 'artisan'], ['젠', 'greedy'], ['아셀', 'normal'], ['클로이', 'desperate'],
   ['세라핌', 'artisan'], ['호크', 'greedy'], ['린', 'normal'], ['발트', 'desperate'],
   ['이오', 'collector'], ['나유', 'normal'], ['그리프', 'greedy'], ['아린', 'artisan'],
+  // ── 100명 확장분(성향별 20명 균등) ──
+  ['라엘', 'normal'], ['코르빈', 'normal'], ['아델', 'normal'], ['유안', 'normal'],
+  ['세인', 'normal'], ['하루', 'normal'], ['노엘', 'normal'], ['리안', 'normal'], ['진우', 'normal'],
+  ['발도르', 'greedy'], ['쿠르트', 'greedy'], ['이그니스', 'greedy'], ['데릭', 'greedy'],
+  ['카사르', 'greedy'], ['오스틴', 'greedy'], ['벨라트', 'greedy'], ['라스칼', 'greedy'],
+  ['토르벤', 'greedy'], ['웨인', 'greedy'], ['샤를', 'greedy'], ['그레고르', 'greedy'],
+  ['메이린', 'artisan'], ['도현', 'artisan'], ['이자벨', 'artisan'], ['프레이', 'artisan'],
+  ['아냐', 'artisan'], ['리버', 'artisan'], ['세피아', 'artisan'], ['카일', 'artisan'],
+  ['뮤엘', 'artisan'], ['하나', 'artisan'], ['오베론', 'artisan'], ['티파', 'artisan'],
+  ['루시안', 'desperate'], ['카밀', 'desperate'], ['제이드', 'desperate'], ['펠릭스', 'desperate'],
+  ['시온', 'desperate'], ['미아', 'desperate'], ['로한', 'desperate'], ['에반', 'desperate'],
+  ['니아', 'desperate'], ['도리안', 'desperate'], ['세르히오', 'desperate'], ['류', 'desperate'],
+  ['베로니카', 'desperate'],
+  ['아스텔', 'collector'], ['클라라', 'collector'], ['루미', 'collector'], ['제르', 'collector'],
+  ['오필리아', 'collector'], ['이든', 'collector'], ['사하', 'collector'], ['베른', 'collector'],
+  ['리디아', 'collector'], ['모르간', 'collector'], ['유리', 'collector'], ['세라', 'collector'],
+  ['카이', 'collector'], ['아마라', 'collector'],
 ];
 
 // AI 초기 자금 (성향별)
@@ -170,12 +202,23 @@ const AI_ORDER_CAP = 18;
 const AI_LISTING_CAP = 9;
 const AI_CRAFT_COST_CAP = 0.55; // 보유 골드 대비 제작 허용치
 
+// ── 장신구 성능 지표 ──────────────────────────────────────
+// 강화 1당 성능 상승폭은 '기본 성능의 6%'로 완만하게 잡는다(조금만 더 좋아지게).
+const ENH_STEP = 0.06;            // 강화 +1당 성능 배율 (+6%)
+const ENH_VALUE_STEP = 0.08;      // 시세(가치)에 반영되는 강화 배율
+const AI_TARGET_COUNT = 100;      // 세계를 굴리는 AI 수 (성향 5종 × 20명)
+const AI_TICK_PER_SEC = 16;       // 1초에 활동하는 AI 수 상한 (라운드로빈)
+
+// 종합 성능 점수(Power Score) 가중치
+const POWER_WEIGHT = { income: 40, reputation: 1.2, fee: 110 };
+
 module.exports = {
   TICK_MS, START_GOLD, BASE_SALARY, HOLD_RATIO, EXCHANGE_FEE, MARKET_FEE,
   BASE_SLOTS, DIVIDEND_EVERY, BLOCK_REFRESH_EVERY,
   MATERIALS, MATERIAL_KEYS, ITEM_TYPES, ITEM_TYPE_KEYS, PASSIVES, PASSIVE_KEYS,
   GRADES, GUILDS, DISPOSITIONS, AI_ROSTER, AI_START_GOLD,
   AI_ITEM_CAP, AI_ORDER_CAP, AI_LISTING_CAP, AI_CRAFT_COST_CAP,
+  ENH_STEP, ENH_VALUE_STEP, AI_TARGET_COUNT, AI_TICK_PER_SEC, POWER_WEIGHT,
   BOOK_LEVEL_NOTIONAL, BOOK_MIN_QTY, BOOK_MAX_QTY, BOOK_ASK_LEVELS, BOOK_BID_LEVELS,
   HISTORY_EVERY, HISTORY_POINTS,
 };

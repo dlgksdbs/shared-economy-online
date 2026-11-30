@@ -15,14 +15,38 @@ const C = require('./engine/config');
 const PORT = process.env.PORT || 8080;
 const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
 const WORLD_FILE = path.join(DATA_DIR, 'world.json');
-const SAVE_EVERY_MS = 10000;
+// 일회성 복원용 씨앗 파일 — 있으면 이것을 먼저 읽고, 읽은 뒤 이름을 바꿔 재사용되지 않게 한다.
+// (Railway 볼륨을 막 붙였을 때 이전 세계를 옮겨 넣는 경로)
+const SEED_FILE = path.join(DATA_DIR, 'seed.json');
+const SAVE_EVERY_MS = Number(process.env.SAVE_EVERY_MS || 10000);
 
-let world = World.load(WORLD_FILE, fs);
+try { fs.mkdirSync(DATA_DIR, { recursive: true }); } catch (e) { /* ignore */ }
+
+let world = null;
+let restoredFrom = null;
+if (fs.existsSync(SEED_FILE)) {
+  world = World.load(SEED_FILE, fs);
+  if (world) {
+    restoredFrom = 'seed';
+    try { fs.renameSync(SEED_FILE, SEED_FILE + '.restored-' + Date.now()); } catch (e) { /* ignore */ }
+    console.log('[aurelia] restored world from seed.json');
+  }
+}
 if (!world) {
+  world = World.load(WORLD_FILE, fs);
+  if (world) restoredFrom = 'world';
+}
+if (!world || world === null) {
   console.log('[aurelia] no save found — generating a new world');
   world = new World({ seed: (Date.now() % 2147483647) });
 }
-console.log(`[aurelia] world ready: ${world.players.size} players · ${world.listings.size} listings · tick ${world.tick}`);
+console.log(`[aurelia] world ready: ${world.players.size} players · ${world.listings.size} listings · tick ${world.tick} · data ${DATA_DIR}`);
+// 씨앗에서 복원했다면 곳바로 정식 저장 파일(world.json)로 내려 둔다 (다음 재시작부터 world.json 사용)
+if (restoredFrom === 'seed') {
+  world.dirty = true;
+  const okSeed = world.save(WORLD_FILE, fs, path);
+  console.log('[aurelia] seed → world.json', okSeed ? 'saved' : 'FAILED');
+}
 
 // ────────────────────────────────────────────────────────────────
 // 캐시 무효화 — index.html / style.css / app.js 는 절대 브라우저에 저장되지 않는다.
@@ -102,14 +126,17 @@ app.get('/asset-version', (req, res) => {
 });
 
 app.get('/healthz', (req, res) => {
+  const humans = [...world.players.values()].filter((p) => p.kind === 'human').length;
+  const ais = [...world.players.values()].filter((p) => p.kind === 'ai').length;
   res.json({
-    ok: true, name: 'aurelia-exchange', version: '1.0.0', assetVersion: ASSET_VERSION,
+    ok: true, name: 'aurelia-exchange', version: '1.1.0', assetVersion: ASSET_VERSION,
     uptime: Math.floor(process.uptime()), tick: world.tick,
-    players: world.players.size, humans: [...world.players.values()].filter((p) => p.kind === 'human').length,
+    players: world.players.size, humans, ais,
     listings: world.listings.size, items: world.items.size,
     openOrders: [...world.orders.values()].filter((o) => o.status === 'open').length,
     trades: world.stats.exchangeTrades, itemTrades: world.stats.itemTrades,
     feePool: Math.round(world.feePool),
+    dataDir: DATA_DIR, saved: fs.existsSync(WORLD_FILE), loadedFrom: restoredFrom,
   });
 });
 
@@ -128,26 +155,47 @@ app.get('/api/market', (req, res) => {
   const type = String(req.query.type || 'all');
   const wanted = type === 'all' ? null : new Set(type.split(',').map((s) => s.trim()).filter((k) => Object.prototype.hasOwnProperty.call(C.ITEM_TYPES, k)));
   const sort = String(req.query.sort || 'value');
+  const onlyBetter = String(req.query.better || '') === '1';
   const page = Math.max(0, Math.min(200, parseInt(req.query.page || '0', 10) || 0));
   const size = 40;
   const val = (l) => {
     const it = world.items.get(l.itemUid);
     return it ? U.itemValue(it, world) : 0;
   };
+  // 내 장비보다 좋은 매물만 — 빈 슬롯이 있으면 모든 매물이 장착 후보다
+  const myFloor = (() => {
+    if (!p) return null;
+    const eq = p.equipped.map((uid) => world.items.get(uid)).filter(Boolean);
+    if (eq.length < world.slotsFor(p)) return null; // 빈 슬롯 → 전부 후보
+    return eq.reduce((lo, it) => Math.min(lo, U.itemIncome(it)), Infinity);
+  })();
   let rows = [...world.listings.values()].filter((l) => {
     const it = world.items.get(l.itemUid);
     return it && (!wanted || wanted.has(it.type));
   });
+  if (onlyBetter && p) {
+    rows = rows.filter((l) => {
+      const it = world.items.get(l.itemUid);
+      if (!it) return false;
+      if (myFloor === null) return true;
+      return U.itemIncome(it) > myFloor + 0.001;
+    });
+  }
   const q = (l) => (world.items.get(l.itemUid) || {});
+  const powerOf = (l) => {
+    const it = world.items.get(l.itemUid);
+    return it ? U.itemPower(it) : 0;
+  };
   if (sort === 'priceAsc') rows.sort((a, b) => a.price - b.price);
   else if (sort === 'quality') rows.sort((a, b) => (q(b).quality || 0) - (q(a).quality || 0));
   else if (sort === 'enh') rows.sort((a, b) => (q(b).enh || 0) - (q(a).enh || 0));
+  else if (sort === 'power') rows.sort((a, b) => powerOf(b) - powerOf(a));
   else if (sort === 'new') rows.sort((a, b) => b.createdAt - a.createdAt);
   else rows.sort((a, b) => (a.price / Math.max(1, val(a))) - (b.price / Math.max(1, val(b))));
   const total = rows.length;
   const listings = rows.slice(page * size, (page + 1) * size).map((l) => world.listingView(l, true));
   res.set('Cache-Control', 'no-store');
-  res.json({ ok: true, total, page, size, myGold: p ? Math.round(p.gold) : 0, listings });
+  res.json({ ok: true, total, page, size, myGold: p ? Math.round(p.gold) : 0, myFloor, better: onlyBetter, listings });
 });
 
 function doAction(player, action, payload) {
@@ -162,6 +210,7 @@ function doAction(player, action, payload) {
     case 'list': return world.listItem(player.id, payload.uid, payload.price);
     case 'cancelListing': return world.cancelListing(player.id, payload.listingId);
     case 'buyListing': return world.buyListing(player.id, payload.listingId);
+    case 'ackSales': return world.ackSales(player.id);
     case 'joinGuild': return world.joinGuild(player.id, payload.guildId);
     case 'leaveGuild': return world.leaveGuild(player.id);
     case 'buyBlock': return world.buyBlock(player.id, payload.offerId);

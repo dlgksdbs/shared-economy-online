@@ -237,7 +237,39 @@ class World {
     this.seedMissingMaterials();
     this.thinBooks();
     this.stabilizeBook();
+    this.topUpAI();
     return this;
+  }
+
+  // ── AI 인원 보충 (40명 세계 → 100명 세계 이전) ─────────────
+  // 기존 AI와 사람 계정은 그대로 두고, 모자라는 만큼 로스터에서 추가한다.
+  topUpAI(target = C.AI_TARGET_COUNT) {
+    if (!Number.isFinite(target) || target <= 0) return 0;
+    const roster = C.AI_ROSTER;
+    // 이미 있는 AI 이름(로스터 기준)을 제외하고 새로 세운다
+    const taken = new Set([...this.players.values()].filter((p) => p.kind === 'ai').map((p) => p.name));
+    const ais = [...this.players.values()].filter((p) => p.kind === 'ai');
+    let added = 0;
+    for (const [name, disposition] of roster) {
+      if (ais.length + added >= target) break;
+      if (taken.has(name)) continue;
+      const range = C.AI_START_GOLD[disposition] || C.AI_START_GOLD.normal;
+      const p = {
+        id: 'ai_' + U.uid('a').slice(-8), name, kind: 'ai', disposition,
+        gold: Math.round(range[0] + this.rng() * (range[1] - range[0])),
+        inv: emptyInv(), items: [], equipped: [], guildId: null,
+        orders: [], listings: [], createdAt: now(), lastActive: now(),
+        incomeCache: 0, totalEarned: 0, totalSpent: 0, sells: 0, buys: 0,
+      };
+      this.players.set(p.id, p);
+      taken.add(name);
+      added += 1;
+    }
+    if (added > 0) {
+      this.log(`${added}명의 새로운 상인이 아우렐리아에 들어왔습니다 (AI ${ais.length + added}명)`, 'system');
+      this.dirty = true;
+    }
+    return added;
   }
 
   // 구버전 세계(재료 6종 시절)를 불러올 때, 새로 추가된 재료를 창세기와 같은 비율로 배분한다
@@ -621,8 +653,8 @@ class World {
   enhanceCost(item) {
     const def = C.ITEM_TYPES[item.type];
     return {
-      gold: Math.max(40, Math.round(def.base * 0.045 * Math.pow(item.enh + 1, 1.52))),
-      stones: 1 + Math.floor(item.enh / 4),
+      gold: Math.max(40, Math.round(def.base * 0.045 * Math.pow(item.enh + 1, 1.3))),
+      stones: 1 + Math.floor(item.enh / 5),
     };
   }
 
@@ -780,6 +812,12 @@ class World {
     this.recentSales.push(rec);
     if (this.recentSales.length > 300) this.recentSales.shift();
     this.stats.itemTrades += 1;
+
+    // 판매자 판매 완료 기록 — "내 물건이 팔렸는지"를 놓치지 않게
+    this.recordSale(seller, {
+      listingId: l.id, itemUid: item.uid, type: item.type, quality: item.quality, enh: item.enh,
+      price: l.price, fee, net: l.price - fee, buyerId: p.id, buyerName: p.name, t: now(),
+    });
     this.noteInbound(p, {
       kind: 'item', symbol: null,
       name: C.ITEM_TYPES[item.type] ? C.ITEM_TYPES[item.type].name : item.type,
@@ -789,6 +827,31 @@ class World {
     });
     this.dirty = true;
     return { ok: true, item: this.viewItem(item, p), price: l.price, fee };
+  }
+
+  // ── 판매 완료 기록 (오프라인 판매 알림용) ─────────────────
+  // 플레이어별로 최근 판매 완료 내역과 '아직 확인하지 않은' 건수를 남긴다.
+  recordSale(seller, rec) {
+    if (!seller) return;
+    if (!Array.isArray(seller.soldHistory)) seller.soldHistory = [];
+    seller.soldHistory.push(rec);
+    if (seller.soldHistory.length > 30) seller.soldHistory.splice(0, seller.soldHistory.length - 30);
+    seller.soldUnseen = (seller.soldUnseen || 0) + 1;
+    seller.soldUnseenGold = (seller.soldUnseenGold || 0) + (rec.net || 0);
+    seller.soldTotal = (seller.soldTotal || 0) + 1;
+    seller.soldTotalGold = (seller.soldTotalGold || 0) + (rec.net || 0);
+    seller.lastSoldAt = rec.t;
+  }
+
+  // 플레이어가 판매 완료 알림을 확인함
+  ackSales(playerId) {
+    const p = this.players.get(playerId);
+    if (!p) return { ok: false, error: '플레이어를 찾을 수 없습니다' };
+    const cleared = p.soldUnseen || 0;
+    p.soldUnseen = 0;
+    p.soldUnseenGold = 0;
+    this.dirty = true;
+    return { ok: true, cleared };
   }
 
   listingView(l, compact = false) {
@@ -809,6 +872,10 @@ class World {
         uid: item.uid, type: item.type, quality: item.quality, enh: item.enh,
         passive: item.passive ? item.passive.key : null,
         value: U.itemValue(item, this),
+        income: U.itemIncome(item),
+        reputation: U.itemReputation(item),
+        feeReduction: U.itemFeeReduction(item),
+        power: U.itemPower(item),
       },
     };
   }
@@ -947,15 +1014,17 @@ class World {
       p.totalEarned += inc;
     }
 
-    // 2) AI 활동
+    // 2) AI 활동 — AI 수에 비례해 라운드로빈으로 돌린다(100명도 무리 없이)
     if (agentsModule) {
-      const n = Math.min(12, Math.max(4, Math.ceil(this.players.size / 5)));
-      for (let i = 0; i < n; i++) {
-        const ais = [...this.players.values()].filter((p) => p.kind === 'ai');
-        if (!ais.length) break;
-        const agent = ais[this.aiCursor % ais.length];
-        this.aiCursor += 1;
-        try { agentsModule.aiTick(this, agent); } catch (e) { /* AI 격리 */ }
+      const ais = [...this.players.values()].filter((p) => p.kind === 'ai');
+      const total = ais.length;
+      if (total) {
+        const perSec = Math.min(C.AI_TICK_PER_SEC, Math.max(4, Math.ceil(total / 6)));
+        for (let i = 0; i < perSec; i++) {
+          const agent = ais[this.aiCursor % total];
+          this.aiCursor += 1;
+          try { agentsModule.aiTick(this, agent); } catch (e) { /* AI 격리 */ }
+        }
       }
     }
 
@@ -1063,6 +1132,8 @@ class World {
       value: U.itemValue(item, this),
       income: U.itemIncome(item),
       reputation: U.itemReputation(item),
+      feeReduction: U.itemFeeReduction(item),
+      power: U.itemPower(item),
       equipped: !!item.equipped,
       listed: !!item.listed,
       ownerId: item.ownerId,
@@ -1158,6 +1229,19 @@ class World {
         totalEarned: Math.round(me.totalEarned), totalSpent: Math.round(me.totalSpent),
         sells: me.sells, buys: me.buys,
         dividendEarned: Math.round(me.dividendEarned || 0),
+        // 판매 완료 현황 — 오프라인에 팔렸어도 다음 접속에 바로 보이게 한다
+        sales: {
+          unseen: me.soldUnseen || 0,
+          unseenGold: Math.round(me.soldUnseenGold || 0),
+          total: me.soldTotal || 0,
+          totalGold: Math.round(me.soldTotalGold || 0),
+          lastSoldAt: me.lastSoldAt || null,
+          history: (me.soldHistory || []).slice(-20).reverse().map((r) => ({
+            ...r,
+            typeName: C.ITEM_TYPES[r.type] ? C.ITEM_TYPES[r.type].name : r.type,
+            icon: C.ITEM_TYPES[r.type] ? C.ITEM_TYPES[r.type].icon : '💎',
+          })),
+        },
       } : null,
       market,
       catalog: {

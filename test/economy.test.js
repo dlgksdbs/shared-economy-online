@@ -114,12 +114,14 @@ test('세계 총수량 — 제작/강화/품질상향에서 실제 영구 소모
   const p = guy(w, 'smith', 5000000);
   const before = { ...w.supply };
 
-  give(p, 'iron_ore', 200); give(p, 'mana_stone', 40);
+  const ringRecipe = C.ITEM_TYPES.ring.recipe;
+  give(p, 'iron_ore', ringRecipe.iron_ore);
+  give(p, 'mana_stone', ringRecipe.mana_stone);
   const craft = w.craft(p.id, 'ring');
   assert.equal(craft.ok, true);
-  assert.equal(w.supply.iron_ore, before.iron_ore - 40);
-  assert.equal(w.supply.mana_stone, before.mana_stone - 8);
-  assert.equal(w.stats.consumed.iron_ore, 40);
+  assert.equal(w.supply.iron_ore, before.iron_ore - ringRecipe.iron_ore);
+  assert.equal(w.supply.mana_stone, before.mana_stone - ringRecipe.mana_stone);
+  assert.equal(w.stats.consumed.iron_ore, ringRecipe.iron_ore);
   assert.ok(craft.item.quality >= 1 && craft.item.quality <= 100);
 
   // 강화: 골드 + 강화석 소모
@@ -143,7 +145,7 @@ test('세계 총수량 — 제작/강화/품질상향에서 실제 영구 소모
   assert.equal(w.supply.quality_ticket, qBeforeSupply - 1);
 
   // 소모는 회복되지 않는다 (재료 구매는 이동일 뿐)
-  assert.equal(w.supply.iron_ore, before.iron_ore - 40);
+  assert.equal(w.supply.iron_ore, before.iron_ore - ringRecipe.iron_ore);
 });
 
 test('오픈마켓 — 원자적 결제, 수수료, 중복 구매 차단, 품질/강화 보존', () => {
@@ -493,4 +495,136 @@ test('가격 변동성 — 10분 시뮬레이션에서 시세가 실제로 오�
   // 모든 AI 골드가 음수가 아니다
   for (const p of w.players.values()) assert.ok(p.gold >= -1e-6, `${p.name} gold ${p.gold}`);
   assert.ok(w.stats.exchangeTrades > 200, `체결 ${w.stats.exchangeTrades}건`);
+});
+
+// ─────────────────────────────────────────────────────────────
+//  2026-12-01 업데이트 — 판매 완료 추적 · 성능 비교 · 강화 완만화 · AI 100명
+// ─────────────────────────────────────────────────────────────
+
+test('판매 완료 — 판매자에게 내역·미확인 알림이 남고 ackSales로 지워진다', () => {
+  const w = makeWorld();
+  const seller = guy(w, 'seller2', 1000);
+  const buyer = guy(w, 'buyer2', 500000);
+  const item = addItem(w, seller, { type: 'crown', quality: 88, enh: 3, passive: 'trade' });
+  const listed = w.listItem(seller.id, item.uid, 120000);
+  assert.equal(listed.ok, true);
+
+  const buy = w.buyListing(buyer.id, listed.listing.id);
+  assert.equal(buy.ok, true);
+
+  const snap = w.snapshot(seller.id);
+  assert.equal(snap.me.sales.unseen, 1, '미확인 판매 1건');
+  assert.equal(snap.me.sales.total, 1, '누적 판매 1건');
+  assert.equal(snap.me.sales.history.length, 1, '판매 내역 1건');
+  const rec = snap.me.sales.history[0];
+  assert.equal(rec.price, 120000);
+  assert.equal(rec.buyerName, 'buyer2', '구매자 이름');
+  assert.equal(rec.net, 120000 - rec.fee, '실수령액 = 판매가 - 수수료');
+  assert.equal(rec.typeName, '왕관');
+  assert.ok(snap.me.sales.unseenGold > 0, '미확인 실수령 합계');
+
+  w.ackSales(seller.id);
+  const after = w.snapshot(seller.id);
+  assert.equal(after.me.sales.unseen, 0, '확인 후 미확인 0');
+  assert.equal(after.me.sales.history.length, 1, '내역은 남는다');
+});
+
+test('성능 지표 — 모든 장신구 카드가 초당·명성·수수료·파워를 갖는다', () => {
+  const w = makeWorld();
+  const p = guy(w, 'statman');
+  const a = addItem(w, p, { type: 'seraph_wings', quality: 92, enh: 4, passive: 'trade' });
+  const v = w.viewItem(a, p);
+  assert.ok(v.income > 0, '초당 골드');
+  assert.ok(v.reputation > 0, '명성');
+  assert.ok(v.feeReduction > 0, '수수료 감소');
+  assert.ok(v.power > 0, '파워 점수');
+
+  // 오픈마켓 경량 매물에도 같은 수치가 실린다
+  w.listItem(p.id, a.uid, 500000);
+  const lv = w.listingView([...w.listings.values()][0], true);
+  for (const k of ['income', 'reputation', 'feeReduction', 'power']) {
+    assert.ok(lv.item[k] > 0, `listingView.item.${k}`);
+  }
+
+  // 파워는 성능이 좋을수록 크다
+  const low = { type: 'ring', quality: 40, enh: 0, passive: { key: 'income' } };
+  const high = { type: 'ring', quality: 100, enh: 10, passive: { key: 'income' } };
+  assert.ok(U.itemPower(high) > U.itemPower(low));
+});
+
+test('강화 — 1강당 기본 성능의 6%만 오르고, 수치는 단조 증가한다', () => {
+  const base = { type: 'world_seed', quality: 100, enh: 0, passive: { key: 'income' } };
+  const i0 = U.itemIncome(base);
+  const i1 = U.itemIncome({ ...base, enh: 1 });
+  const i5 = U.itemIncome({ ...base, enh: 5 });
+  assert.ok(i1 > i0, '강화하면 좋아진다');
+  const step = (i1 - i0) / i0;
+  assert.ok(step > 0.055 && step < 0.065, `1강 상승폭 ${(step * 100).toFixed(1)}%`);
+  assert.ok(i5 < i0 * 1.35, `+5에서 과하게 세지지 않는다 (${(i5 / i0).toFixed(2)}배)`);
+  // 이전 공식(강화당 +2.2 고정)보다 확실히 완만하다
+  const mul = 1 + 0.9 + 100 / 90; // income 패시브 배율
+  const oldAt10 = ((100 / 100) * 12.5 + 10 * 2.2) * mul * 2.4;
+  const newAt10 = U.itemIncome({ ...base, enh: 10 });
+  assert.ok(newAt10 < oldAt10 * 0.65, `+10에서 이전의 ${(newAt10 / oldAt10).toFixed(2)}배`);
+  const rep0 = U.itemReputation(base);
+  const rep3 = U.itemReputation({ ...base, enh: 3 });
+  assert.ok(rep3 > rep0 && rep3 < rep0 * 1.25, `명성 +3에서 ${(rep3 / rep0).toFixed(2)}배`);
+});
+
+test('제작 — 궁극 유물은 32종 재료가 티어별로 여러 개씩 들어간다', () => {
+  const ult = C.ITEM_TYPES.aurelia_relic;
+  assert.ok(ult, '궁극 유물 존재');
+  const mats = Object.keys(ult.recipe);
+  assert.equal(mats.length, C.MATERIAL_KEYS.length, '모든 재료 32종 사용');
+  for (const k of C.MATERIAL_KEYS) assert.ok(ult.recipe[k], `${C.MATERIALS[k].name} 필요`);
+  const byTier = (t) => mats.filter((k) => C.MATERIALS[k].tier === t).map((k) => ult.recipe[k]);
+  const avg = (a) => a.reduce((x, y) => x + y, 0) / a.length;
+  assert.ok(Math.min(...byTier(1)) >= 25, `T1 최소 ${Math.min(...byTier(1))}개`);
+  assert.ok(Math.min(...byTier(2)) >= 10, `T2 최소 ${Math.min(...byTier(2))}개`);
+  assert.ok(Math.max(...byTier(4)) <= 6, `T4 최대 ${Math.max(...byTier(4))}개`);
+  assert.ok(Math.max(...byTier(5)) <= 3, `T5 최대 ${Math.max(...byTier(5))}개`);
+  assert.ok(avg(byTier(1)) > avg(byTier(2)) && avg(byTier(2)) > avg(byTier(4)), '싼 재료를 더 많이');
+
+  // 기존 레시피도 저티어 재료 수량이 늘었다
+  const ring = C.ITEM_TYPES.ring.recipe;
+  assert.ok(ring.iron_ore >= 80, `반지 철광석 ${ring.iron_ore}`);
+  assert.ok(C.ITEM_TYPES.world_seed.recipe.titan_bone <= 12, '고티어는 조금');
+  assert.ok(ult.base > C.ITEM_TYPES.world_seed.base * 1.8, '최상위 기본가');
+});
+
+test('AI — 40명 세계를 불러오면 100명으로 보충되고 성향이 고르다', () => {
+  const w = new World({ seed: 77 });
+  const before = [...w.players.values()].filter((p) => p.kind === 'ai');
+  for (const [name] of C.AI_ROSTER) assert.ok(before.some((p) => p.name === name), `창세기 AI ${name}`);
+
+  // 구버전(40명) 세계를 흉내: AI 60명 제거 후 복원
+  const ids = before.slice(0, 60).map((p) => p.id);
+  for (const id of ids) w.players.delete(id);
+  assert.equal([...w.players.values()].filter((p) => p.kind === 'ai').length, 40);
+
+  const added = w.topUpAI();
+  assert.ok(added > 0, `보충 ${added}명`);
+  const ais = [...w.players.values()].filter((p) => p.kind === 'ai');
+  assert.equal(ais.length, C.AI_TARGET_COUNT, 'AI 100명');
+  const byDisp = {};
+  for (const p of ais) byDisp[p.disposition] = (byDisp[p.disposition] || 0) + 1;
+  for (const k of C.PASSIVE_KEYS.length ? Object.keys(C.DISPOSITIONS) : []) {
+    assert.ok(byDisp[k] >= 15, `${C.DISPOSITIONS[k].name} ${byDisp[k]}명`);
+  }
+  // 사람 계정은 건드리지 않는다
+  const h = w.createHuman('tok_human', '나');
+  w.topUpAI();
+  assert.ok(w.players.get(h.id), '사람 유지');
+});
+
+test('AI 100명 경제 — 10분 시뮬레이션이 1초 틱에서 감당 가능한 시간에 끝난다', () => {
+  const w = new World({ seed: 91 });
+  assert.equal([...w.players.values()].filter((p) => p.kind === 'ai').length, 100);
+  const t0 = Date.now();
+  for (let i = 0; i < 300; i++) w.advance(AI);
+  const ms = Date.now() - t0;
+  assert.ok(ms < 12000, `300틱 ${ms}ms`);
+  assert.ok(w.stats.exchangeTrades > 50, `체결 ${w.stats.exchangeTrades}건`);
+  const snap = w.snapshot(null);
+  assert.ok(JSON.stringify(snap).length < 3_500_000, `스냅샷 ${JSON.stringify(snap).length} bytes`);
 });

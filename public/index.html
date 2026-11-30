@@ -155,19 +155,26 @@
       <div class="row-between">
         <div class="section-title">완제품 매물</div>
         <select id="market-sort" class="select">
+          <option value="power">성능 높은순</option>
           <option value="value">가성비순</option>
+          <option value="new">최신순</option>
           <option value="priceAsc">가격 낮은순</option>
           <option value="quality">품질 높은순</option>
           <option value="enh">강화 높은순</option>
-          <option value="new">최신순</option>
         </select>
       </div>
+      <button class="better-toggle" id="market-better"><span class="bt-dot"></span>내 장비보다 좋은 매물만</button>
       <div id="market-list" class="market-list"></div>
       <button class="btn ghost hidden" id="market-more">매물 더 보기</button>
 
       <div class="card">
         <div class="card-title">내 매물 <span class="hint" id="my-listing-count"></span></div>
         <div id="my-listings" class="list"></div>
+      </div>
+
+      <div class="card" id="my-sold-card">
+        <div class="card-title">판매 완료 내역 <span class="hint" id="my-sold-count"></span></div>
+        <div id="my-sold" class="sold-list"></div>
       </div>
     </section>
 
@@ -197,6 +204,11 @@
       <div class="card hidden" id="inbound-card">
         <div class="card-title">입고 현황</div>
         <div id="inbound-panel"></div>
+      </div>
+
+      <div class="card" id="asset-sales-card">
+        <div class="card-title">판매 현황</div>
+        <div id="asset-sales"></div>
       </div>
 
       <div class="card">
@@ -286,6 +298,8 @@
       <div class="sym-grid" id="symbol-chips"></div>
     </div>
   </div>
+
+  <div id="sale-banner" class="sale-banner hidden" role="status" aria-live="polite"></div>
 
   <div id="toast" class="toast"></div>
 

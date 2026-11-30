@@ -14,7 +14,7 @@ const state = {
   side: 'buy',
   type: 'limit',
   marketType: 'all',
-  sort: 'value',
+  sort: 'power',
   tier: 0,            // 거래소 티어 필터 (0 = 전체)
   assetTier: 0,       // 내 자산 재료 티어 필터
   craftGroup: 'all',  // 제작 카테고리
@@ -27,6 +27,10 @@ const state = {
   marketRows: null,
   marketTotal: 0,
   marketPage: 0,
+  marketBetter: false, // 내 장비보다 좋은 매물만
+  salesSeen: {},      // 이미 알린 판매 완료 기록
+  salesBaseline: false,
+  salesAcked: 0,      // 서버에 확인 처리한 판매 건수
   bookView: 'book',   // 호가 / 최근 체결 세그먼트
   sheetOpen: false,   // 종목 선택 바텀시트
   trkOpen: false,     // 입고 트래커 상세 펼침
@@ -97,6 +101,45 @@ function passiveName(s, key) {
   return (s.catalog && s.catalog.passives && s.catalog.passives[key] ? s.catalog.passives[key].name : '—');
 }
 
+// ── 장신구 성능 표시 · 비교 ─────────────────────────────────
+// 아이템 카드에는 항상 '초당 골드 · 명성 · 수수료' 세 줄과 종합 파워를 같이 보여준다.
+function incomeTxt(v) { return (Math.round((v || 0) * 100) / 100).toFixed(2); }
+function feeTxt(it) {
+  const f = (it && it.feeReduction) || 0;
+  return f > 0 ? `-${(f * 100).toFixed(1)}%` : '—';
+}
+function powerOf(it) {
+  if (!it) return 0;
+  if (it.power != null) return it.power;
+  return Math.round((it.income || 0) * 40 + (it.reputation || 0) * 1.2 + ((it.feeReduction || 0) * 100) * 110);
+}
+// 내 장착 상태와 비교한 배지 — 빈 슬롯이면 ★, 다 찾으면 초당 골드 기준 ▲/▼/=
+function compareBadge(it, s) {
+  if (!s || !s.me) return '';
+  if (it.equipped) return '';
+  const eq = (s.me.equipped || []).filter((x) => x.uid !== it.uid);
+  const slots = s.me.slots || 3;
+  const gain = (it.income || 0);
+  if (eq.length < slots) {
+    return `<span class="cmp-badge cmp-empty">★ 빈 슬롯 장착 가능 (+${incomeTxt(gain)}/s)</span>`;
+  }
+  const worst = eq.reduce((lo, x) => ((x.income || 0) < (lo.income || 0) ? x : lo), eq[0]);
+  const d = Math.round((gain - (worst.income || 0)) * 100) / 100;
+  if (Math.abs(d) < 0.01) return '<span class="cmp-badge cmp-eq">= 동일</span>';
+  if (d > 0) return `<span class="cmp-badge cmp-up">▲ +${incomeTxt(d)}/s 더 좋음</span>`;
+  return `<span class="cmp-badge cmp-down">▼ ${incomeTxt(Math.abs(d))}/s 낮음</span>`;
+}
+// 카드 공통 성능 줄
+function statLine(it, cls = 'statline') {
+  const fee = (it.feeReduction || 0) > 0;
+  return `<div class="${cls}">
+    <span class="st inc">+${incomeTxt(it.income)}/s</span>
+    <span class="st rep">명성 +${num(it.reputation || 0)}</span>
+    <span class="st fee ${fee ? 'on' : ''}">수수료 ${feeTxt(it)}</span>
+    <span class="st pw">⚡ ${compact(powerOf(it))}</span>
+  </div>`;
+}
+
 // ── 토스트 ───────────────────────────────────────────────────
 function toast(msg, err = false, kind = null) {
   const el = $('#toast');
@@ -126,7 +169,8 @@ function connect() {
     } else if (msg.type === 'result') {
       const r = msg.result || {};
       if (r.ok) {
-        toast(resultMessage(msg.action, r));
+        const m = resultMessage(msg.action, r);
+        if (m) toast(m);
         if (msg.action === 'craft') openCraftResult(r.item);
         else if (msg.action === 'enhance') openEnhanceResult(r);
         else if (msg.action === 'upgrade') openUpgradeResult(r);
@@ -195,7 +239,8 @@ function resultMessage(action, r) {
     }
     case 'cancelOrder': return '주문을 취소하고 잠금을 돌려받았습니다';
     case 'craft': return `${r.item.typeName} ${r.item.quality}% 제작 완료!`;
-    case 'enhance': return `강화 성공 · +${r.item.enh}`;
+    case 'enhance': return `강화 성공 · +${r.item.enh} (초당 +${(r.preview ? Math.round((r.preview.after.itemIncome - r.preview.before.itemIncome) * 100) / 100 : 0)}/s)`;
+    case 'ackSales': return '';
     case 'upgrade': return `품질 +${r.gain}% → ${r.item.quality}%`;
     case 'equip': return '장착했습니다';
     case 'unequip': return '장착을 해제했습니다';
@@ -215,9 +260,60 @@ function applyState(s) {
   // 가격 변동 화살표용 이전 값
   for (const m of s.market) state.lastPrices[m.key] = m.last;
   trackDeliveries(s);
+  trackSales(s);
   renderHeader();
   renderTracker();
   renderActive();
+}
+
+// ── 판매 완료 알림 ──────────────────────────────────
+// 내 물건이 팔리면 접속 중에는 토스트+골드 스파크+효과음, 오프라인이었으면
+// 다음 접속에 "부재중 판매 완료 N건 (+OOO G)" 배너를 띄운다.
+function showSaleBanner(count, gold, offline, last) {
+  const el = $('#sale-banner');
+  if (!el) return;
+  const title = offline ? `부재중 판매 완료 ${num(count)}건` : `판매 완료! ${num(count)}건`;
+  el.innerHTML = `<span class="sb-spark">💎</span>
+    <span class="sb-main"><b>${title}</b><span class="sb-sub">+${compact(gold)}G 실수령${last ? ` · ${esc(last.typeName)}` : ''}</span></span>
+    <button class="sb-x" data-sale-close aria-label="닫기">✕</button>`;
+  el.classList.remove('hidden');
+  el.classList.add('show');
+  clearTimeout(state.saleBannerTimer);
+  state.saleBannerTimer = setTimeout(() => { el.classList.remove('show'); setTimeout(() => el.classList.add('hidden'), 260); }, offline ? 12000 : 8000);
+}
+
+function trackSales(s) {
+  const sales = s.me && s.me.sales;
+  if (!sales) return;
+  const seen = state.salesSeen;
+  const hist = sales.history || [];
+  if (!state.salesBaseline) {
+    state.salesBaseline = true;
+    for (const h of hist) seen[h.listingId] = true;
+    if (sales.unseen > 0) {
+      showSaleBanner(sales.unseen, sales.unseenGold, true, hist[0]);
+      toast(`부재중 판매 완료 ${num(sales.unseen)}건 · +${compact(sales.unseenGold)}G`, false, 'ok');
+      SFX.play('sell');
+      ackSales(sales.unseen);
+    }
+    return;
+  }
+  const fresh = hist.filter((h) => !seen[h.listingId]);
+  for (const h of fresh) seen[h.listingId] = true;
+  if (!fresh.length) return;
+  const gain = fresh.reduce((a, b) => a + (b.net || 0), 0);
+  showSaleBanner(fresh.length, gain, false, fresh[0]);
+  toast(`💎 판매 완료 · ${esc(fresh[0].typeName)} +${compact(gain)}G`, false, 'ok');
+  SFX.play('sell');
+  FX.init();
+  celebrate('normal', document.querySelector('#sale-banner'));
+  ackSales(sales.unseen);
+}
+
+function ackSales(unseen) {
+  if (!unseen || state.salesAcked === unseen) return;
+  state.salesAcked = unseen;
+  sendAction('ackSales');
 }
 
 // ── 입고 추적 (매수 → 인벤토리) ─────────────────────────────
@@ -1349,6 +1445,7 @@ const TYPE_GROUPS = [
   { key: 'royal', label: '왕관·성배·모래시계', types: ['crown', 'goblet', 'hourglass'] },
   { key: 'relic', label: '유물·석판·등불', types: ['relic', 'rune_tablet', 'lantern', 'obelisk'] },
   { key: 'myth', label: '신화·최상급', types: ['compass', 'undying_heart', 'celestial_scepter', 'seraph_wings', 'world_seed'] },
+  { key: 'ultimate', label: '궁극 유물', types: ['aurelia_relic'] },
 ];
 function groupOf(key) { return TYPE_GROUPS.find((g) => g.key === key) || TYPE_GROUPS[0]; }
 function marketTypesFor(key) { return groupOf(key).types; }
@@ -1361,6 +1458,7 @@ async function loadMarket(page = 0) {
     const types = marketTypesFor(state.marketType);
     const qs = new URLSearchParams({
       token, type: types ? types.join(',') : 'all', sort: state.sort, page: String(page),
+      better: state.marketBetter ? '1' : '0',
     });
     const r = await fetch('/api/market?' + qs.toString());
     const j = await r.json();
@@ -1374,9 +1472,12 @@ async function loadMarket(page = 0) {
 
 function renderMarket(s) {
   const items = state.marketRows || s.listings || [];
-  const msig = (state.marketRows ? 'R' : 'S') + items.length + ':' + items.slice(0, 40).map((l) => l.id + '/' + l.price + '/' + (l.item ? l.item.quality + '.' + l.item.enh : '')).join(',')
+  const sales = s.me.sales || { history: [], unseen: 0 };
+  const msig = (state.marketRows ? 'R' : 'S') + items.length + ':' + items.slice(0, 40).map((l) => l.id + '/' + l.price + '/' + (l.item ? l.item.quality + '.' + l.item.enh + '.' + (l.item.power || 0) : '')).join(',')
     + '|' + (s.me.listings || []).map((l) => l.id + '/' + l.price).join(',')
-    + '|' + state.marketType + state.sort + state.marketTotal + '|' + Math.floor(s.me.gold / 8000);
+    + '|' + sales.history.map((h) => h.listingId).join(',')
+    + '|' + state.marketType + state.sort + state.marketTotal + (state.marketBetter ? 'B' : '') + '|' + Math.floor(s.me.gold / 8000)
+    + '|' + (s.me.equipped || []).map((i) => i.uid + i.income).join(',');
   if (unchanged('market', msig)) return;
   const avg = items.length ? Math.round(items.reduce((a, b) => a + b.price, 0) / items.length) : 0;
   const recent = s.itemTrades || [];
@@ -1389,6 +1490,8 @@ function renderMarket(s) {
     <span><b>${compact(avgRecent || avg)}</b>G 체결</span>`;
 
   $('#market-filters').innerHTML = groupChips(state.marketType, 'mfilter');
+  const selSort = $('#market-sort');
+  if (selSort && selSort.value !== state.sort) selSort.value = state.sort;
 
   const types = marketTypesFor(state.marketType);
   let rows = items.filter((l) => l.item && (!types || types.includes(l.item.type)));
@@ -1397,6 +1500,7 @@ function renderMarket(s) {
     if (sort === 'priceAsc') return a.price - b.price;
     if (sort === 'quality') return b.item.quality - a.item.quality;
     if (sort === 'enh') return b.item.enh - a.item.enh;
+    if (sort === 'power') return powerOf(b.item) - powerOf(a.item);
     if (sort === 'new') return b.createdAt - a.createdAt;
     const av = a.item.value ? a.price / a.item.value : 9;
     const bv = b.item.value ? b.price / b.item.value : 9;
@@ -1404,12 +1508,15 @@ function renderMarket(s) {
   });
 
   $('#market-list').innerHTML = rows.length ? rows.map((l) => listingCard(l, s)).join('')
-    : '<div class="empty">조건에 맞는 매물이 없습니다</div>';
+    : `<div class="empty">${state.marketBetter ? '내 장비보다 좋은 매물이 없습니다' : '조건에 맞는 매물이 없습니다'}</div>`;
   const shown = (state.marketPage * 40) + rows.length;
   $('#market-more').classList.toggle('hidden', !state.marketRows || shown >= state.marketTotal);
+  const bt = $('#market-better');
+  if (bt) bt.classList.toggle('on', !!state.marketBetter);
 
+  // ── 내 매물: 판매 대기 중 / 판매 완료 내역을 나눠 보여준다 ──
   const mine = s.me.listings || [];
-  $('#my-listing-count').textContent = mine.length ? `${mine.length}건` : '';
+  $('#my-listing-count').textContent = mine.length ? `${mine.length}건 판매 대기` : '';
   $('#my-listings').innerHTML = mine.length ? mine.map((l) => {
     if (!l.item) return '';
     const def = itemMeta(s, l.item.type);
@@ -1418,12 +1525,32 @@ function renderMarket(s) {
     <div class="item-row ${gradeCls(gr.name)}" data-grade="${gr.name}" style="${gradeStyle(gr.color)}">
       <div class="ico">${ico('item', l.item.type, def.icon)}</div>
       <div class="imain">
-        <div class="iname">${esc(def.name)} <span class="grade-badge" style="color:${gr.color}">${gr.name}</span> ${l.item.quality}% <span class="enh">+${l.item.enh}</span> <span class="listing-state">판매중</span></div>
-        <div class="isub">${esc(passiveName(s, l.item.passive))} · ${priceFmt(l.price)}G · 등록 ${timeAgo(l.createdAt)}</div>
+        <div class="iname">${esc(def.name)} <span class="grade-badge" style="color:${gr.color}">${gr.name}</span> ${l.item.quality}% <span class="enh">+${l.item.enh}</span> <span class="listing-state wait">판매 대기 중</span></div>
+        <div class="isub">${esc(passiveName(s, l.item.passive))} · 희망가 ${priceFmt(l.price)}G · ${timeAgo(l.createdAt)} 등록</div>
+        ${statLine(l.item)}
       </div>
       <div class="item-actions"><button class="mini-btn danger" data-act="cancelListing" data-id="${l.id}">회수</button></div>
     </div>`;
-  }).join('') : '<div class="empty">등록한 매물이 없습니다</div>';
+  }).join('') : '<div class="empty">판매 대기 중인 매물이 없습니다</div>';
+
+  const hist = sales.history || [];
+  const soldBox = $('#my-sold');
+  if (soldBox) {
+    $('#my-sold-count').textContent = sales.total ? `누적 ${num(sales.total)}건 · ${compact(sales.totalGold)}G` : '';
+    soldBox.innerHTML = hist.length ? hist.map((h) => `
+      <div class="sold-row">
+        <div class="sold-badge">판매 완료</div>
+        <div class="sold-main">
+          <div class="sold-name">${esc(h.typeName)} <span class="enh">+${h.enh}</span> <span class="qhint">${h.quality}%</span></div>
+          <div class="sold-sub">구매자 ${esc(h.buyerName)} · ${timeAgo(h.t)}</div>
+        </div>
+        <div class="sold-right">
+          <div class="sold-price">${priceFmt(h.price)}G</div>
+          <div class="sold-net">실수령 ${compact(h.net)}G</div>
+        </div>
+      </div>`).join('')
+      : '<div class="empty">아직 판매 완료 내역이 없습니다</div>';
+  }
 }
 
 function listingCard(l, s) {
@@ -1446,11 +1573,14 @@ function listingCard(l, s) {
       <div class="mname">${esc(def.name)}
         <span class="grade-badge ${gradeCls(gr.name)}" style="color:${gr.color}">${gr.name}</span>
         <span class="enh">+${it.enh}</span>
+        <span class="pw-badge">⚡ ${compact(powerOf(it))}</span>
       </div>
       <div class="mmeta">
         <span>품질 <b style="color:${gr.color}">${it.quality}%</b></span>
         <span class="passive">${esc(passiveName(s, it.passive))}</span>
       </div>
+      ${statLine(it)}
+      ${compareBadge(it, s)}
       <div class="mmeta">
         <span class="deal-tag ${deal.cls}">${deal.text}</span>
         <span class="value-tag">적정 ${compact(it.value)}G</span>
@@ -1569,10 +1699,11 @@ function renderCraft(s) {
       return `<span class="mat-chip ${have >= m.qty ? 'ok' : 'lack'}"><span class="mc-ico">${ico('mat', m.key, m.icon)}</span>${m.name} ${num(have)}/${num(m.qty)}</span>`;
     }).join('');
     const can = r.recipe.every((m) => (s.me.inv[m.key] || 0) >= m.qty);
-    return `<div class="recipe${can ? ' can' : ''}">
+    const ult = key === 'aurelia_relic';
+    return `<div class="recipe${can ? ' can' : ''}${ult ? ' ultimate' : ''}">
       <div class="recipe-top">
         <span class="ico">${ico('item', key, r.icon)}</span>
-        <span class="rname">${r.name}${r.tier ? `<span class="rtier">T${r.tier}</span>` : ''}</span>
+        <span class="rname">${r.name}${r.tier ? `<span class="rtier">T${r.tier}</span>` : ''}${ult ? `<span class="rtier" style="color:var(--gold)">재료 ${r.recipe.length}종</span>` : ''}</span>
         <span class="rval">${compact(r.base)}G</span>
         <button class="mini-btn ${can ? 'buy' : ''}" data-craft="${key}" ${can ? '' : 'disabled'}>제작</button>
       </div>
@@ -1602,22 +1733,22 @@ function itemCalc(s, it, enh, quality) {
   const rar = def.rarity || 1;
   const e = enh == null ? it.enh : enh;
   const q = quality == null ? it.quality : quality;
-  const base = (q / 100) * 12.5 + e * 2.2;
   const pk = it.passive && it.passive.key;
   let mul = 1;
-  if (pk === 'income') mul += 0.9 + q / 90 + e * 0.05;
+  if (pk === 'income') mul += 0.9 + q / 90;
   if (pk === 'harvest') mul += 0.10 + q / 700;
-  const income = Math.round(base * mul * rar * 100) / 100;
-  let rep = (q * 0.6 + e * 12) * rar;
-  if (pk === 'reputation') rep += q * 0.35 + e * 9;
-  return { income, rep: Math.round(rep) };
+  const enhMul = 1 + 0.06 * e; // 강화 +1당 기본 성능의 6%
+  const income = Math.round((q / 100) * 12.5 * enhMul * mul * rar * 100) / 100;
+  let rep = q * 0.9 * rar;
+  if (pk === 'reputation') rep += q * 0.52;
+  return { income, rep: Math.round(rep * enhMul) };
 }
 
 function enhanceCostOf(s, it) {
   const def = itemMeta(s, it.type) || {};
   return {
-    gold: Math.max(40, Math.round((def.base || 0) * 0.045 * Math.pow(it.enh + 1, 1.52))),
-    stones: 1 + Math.floor(it.enh / 4),
+    gold: Math.max(40, Math.round((def.base || 0) * 0.045 * Math.pow(it.enh + 1, 1.3))),
+    stones: 1 + Math.floor(it.enh / 5),
   };
 }
 
@@ -1639,6 +1770,8 @@ function itemRow(it, s, showCraft) {
         ${isEquipped ? '<span class="kind-human">착용</span>' : ''}
       </div>
       <div class="isub">${esc(it.passive.label)} · 적정가 ${compact(it.value)}G · 명성 +${it.reputation}</div>
+      ${statLine(it)}
+      ${compareBadge(it, s)}
       ${showCraft ? `<div class="enh-next">다음 +${it.enh + 1} <b>${compact(cost.gold)}G</b> · 강화석 ${cost.stones}개 · 명성 +${now.rep}→+${nxt.rep} · 초당 ${now.income}→${nxt.income}</div>` : ''}
     </div>
     <div class="item-actions">
@@ -1659,7 +1792,9 @@ function renderAssets(s) {
     + '|' + (s.me.equipped || []).map((i) => i.uid).join(',')
     + '|' + (s.me.pending || []).map((p) => p.symbol + p.filled + '/' + p.remaining).join(',')
     + '|' + state.assetTier + '|' + s.me.reputation + '|' + s.me.slots + '|' + s.me.guildId
-    + '|' + (s.me.inbound || []).length;
+    + '|' + (s.me.inbound || []).length
+    + '|' + ((s.me.sales && s.me.sales.history) || []).map((h) => h.listingId).join(',')
+    + '|' + ((s.me.sales && s.me.sales.unseen) || 0);
   if (unchanged('assets', asig)) return;
   const guild = s.guilds.find((g) => g.id === s.me.guildId);
   const equippedInc = (s.me.equipped || []).reduce((a, b) => a + b.income, 0);
@@ -1691,6 +1826,7 @@ function renderAssets(s) {
     : '<div class="empty">인벤토리가 비어 있습니다</div>';
 
   renderInboundPanel(s);
+  renderAssetSales(s);
 
   const pendingBy = {};
   for (const p of s.me.pending || []) pendingBy[p.symbol] = (pendingBy[p.symbol] || 0) + p.remaining;
@@ -1722,6 +1858,27 @@ function renderAssets(s) {
     <div class="rep-bar"><i style="width:${progress}%"></i></div>
     <div class="rep-line"><span>${next ? `${next.name}까지` : '최상위 길드 달성'}</span>
       <b>${next ? num(next.minRep - rep) + ' 남음' : 'MAX'}</b></div>`;
+}
+
+// ── 내 자산 · 판매 완료 현황 ──────────────────────
+function renderAssetSales(s) {
+  const box = $('#asset-sales');
+  if (!box) return;
+  const sales = s.me.sales || { history: [], unseen: 0, unseenGold: 0 };
+  const hist = (sales.history || []).slice(0, 4);
+  const pending = (s.me.listings || []).length;
+  box.innerHTML = `
+    <div class="asset-sales-head">
+      <span class="as-pending">판매 대기 <b>${num(pending)}</b>건</span>
+      <span class="as-sold">판매 완료 <b>${num(sales.total || 0)}</b>건</span>
+      ${sales.unseen ? `<span class="as-unseen">미확인 ${num(sales.unseen)}건 +${compact(sales.unseenGold)}G</span>` : ''}
+    </div>
+    ${hist.length ? `<div class="sold-list">${hist.map((h) => `<div class="sold-row compact">
+      <div class="sold-badge">판매 완료</div>
+      <div class="sold-main"><div class="sold-name">${esc(h.typeName)} <span class="enh">+${h.enh}</span></div>
+        <div class="sold-sub">구매자 ${esc(h.buyerName)} · ${timeAgo(h.t)}</div></div>
+      <div class="sold-right"><div class="sold-price">${priceFmt(h.price)}G</div><div class="sold-net">실수령 ${compact(h.net)}G</div></div>
+    </div>`).join('')}</div>` : '<div class="empty small">아직 판매 완료 내역이 없습니다</div>'}`;
 }
 
 // ── 내 자산 · 입고 현황 ─────────────────────────────────────
@@ -1843,6 +2000,13 @@ function renderGuild(s) {
 // ── 이벤트 ──────────────────────────────────────────────────
 document.addEventListener('click', (e) => {
   if (e.target.closest('[data-sheet-close]')) return closeSymbolSheet();
+  if (e.target.closest('[data-sale-close]')) { $('#sale-banner').classList.add('hidden'); return; }
+  if (e.target.closest('#market-better')) {
+    state.marketBetter = !state.marketBetter;
+    state.marketRows = null;
+    loadMarket(0);
+    return renderMarket(state.data);
+  }
   const t = e.target.closest('[data-act], [data-symbol], [data-tab], [data-mfilter], [data-side], [data-type], [data-pct], [data-craft], [data-price], [data-slot], [data-mtype], [data-tier], [data-atier], [data-cgroup], [data-bk], [data-trk-toggle]');
   if (!t) return;
 

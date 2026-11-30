@@ -101,11 +101,12 @@ AI는 **100명**(성향별 20명)이고, 1초에 최대 16명이 **라운드로�
 ```bash
 npm install
 npm start            # http://localhost:8080
-npm test             # 엔진 20종 + 캐시 + 영구저장(persist) 테스트
+npm test             # 엔진 21종 + 캐시 + 영구저장(persist 15) 테스트
 npm run test:mobile  # 390×844 실브라우저 E2E (96 checks)
 npm run test:live    # 라이브 배포 스모크 테스트 (16 checks)
 npm run test:live2   # 라이브 1.1 기능 검증 — 성능/비교·판매 배너·궁극 유물·하단 흰 줄 45 checks
-npm run test:persist # DATA_DIR · 재시작 유지 · seed.json 복원
+npm run test:persist # DATA_DIR · 재시작 유지 · seed.json 복원 (15 checks)
+node test/shot-sales.js # 판매 완료 흐름 실데이터 캡처 (10 checks)
 ```
 
 `DATA_DIR/world.json`이 없으면 AI 100명과 유동성 풀의 초기 유동성을 갖춘 새 세계를 생성한다. 구버전 저장 파일은 새 재료·모자란 AI 인원을 자동으로 보급해 이어서 쓴다.

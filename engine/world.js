@@ -261,8 +261,8 @@ class World {
         if (q <= 0) break;
       }
       const price = maker.price;
-      if (taker.side === 'buy') this.applyFill(taker, maker, price, q);
-      else this.applyFill(maker, taker, price, q);
+      if (taker.side === 'buy') this.applyFill(taker, maker, price, q, 'buy');
+      else this.applyFill(maker, taker, price, q, 'sell');
       fills.push({ price, qty: q, symbol: taker.symbol, makerId: maker.ownerId });
       if (maker.remaining <= 0) {
         maker.status = 'filled';
@@ -273,7 +273,7 @@ class World {
     return fills;
   }
 
-  applyFill(buyOrder, sellOrder, price, qty) {
+  applyFill(buyOrder, sellOrder, price, qty, takerSide = 'buy') {
     const buyer = this.players.get(buyOrder.ownerId);
     const seller = this.players.get(sellOrder.ownerId);
     const gross = price * qty;
@@ -328,6 +328,7 @@ class World {
       id: 'tr_' + (this.seq++).toString(36), symbol, price, qty, gross,
       buyerId: buyer.id, sellerId: seller.id,
       buyerName: buyer.name, sellerName: seller.name,
+      side: takerSide,
       t: now(), buyOrderId: buyOrder.id, sellOrderId: sellOrder.id,
     };
     this.trades.push(trade);
@@ -430,13 +431,24 @@ class World {
     const cost = this.enhanceCost(item);
     if (p.gold < cost.gold) return { ok: false, error: '강화 골드가 부족합니다' };
     if ((p.inv.enhance_stone || 0) < cost.stones) return { ok: false, error: `강화석이 부족합니다 (${cost.stones}개 필요)` };
+    const before = {
+      reputation: this.reputationOf(p), income: this.incomeOf(p),
+      itemRep: U.itemReputation(item), itemIncome: U.itemIncome(item),
+    };
     p.gold -= cost.gold;
     p.inv.enhance_stone -= cost.stones;
     this.consume('enhance_stone', cost.stones);
     item.enh += 1;
     this.stats.enhances += 1;
     this.dirty = true;
-    return { ok: true, item: this.viewItem(item, p), cost, next: this.enhanceCost(item) };
+    const after = {
+      reputation: this.reputationOf(p), income: this.incomeOf(p),
+      itemRep: U.itemReputation(item), itemIncome: U.itemIncome(item),
+    };
+    return {
+      ok: true, item: this.viewItem(item, p), cost, next: this.enhanceCost(item),
+      preview: { before, after },
+    };
   }
 
   upgradeQuality(playerId, uid) {
@@ -447,13 +459,17 @@ class World {
     if (item.listed) return { ok: false, error: '판매 등록 중인 아이템은 상향할 수 없습니다' };
     if (item.quality >= 100) return { ok: false, error: '이미 최고 품질(100%)입니다' };
     if ((p.inv.quality_ticket || 0) < 1) return { ok: false, error: '품질 상향권이 필요합니다' };
+    const before = { reputation: this.reputationOf(p), income: this.incomeOf(p), quality: item.quality };
     p.inv.quality_ticket -= 1;
     this.consume('quality_ticket', 1);
     const gain = 4 + Math.floor(this.rng() * 9);
     item.quality = Math.min(100, item.quality + gain);
     this.stats.qualityUps += 1;
     this.dirty = true;
-    return { ok: true, item: this.viewItem(item, p), gain };
+    return {
+      ok: true, item: this.viewItem(item, p), gain,
+      preview: { before, after: { reputation: this.reputationOf(p), income: this.incomeOf(p), quality: item.quality } },
+    };
   }
 
   // ── 착용 ─────────────────────────────────────────────────
@@ -785,7 +801,7 @@ class World {
       if (per <= 0) continue;
       for (const id of state.members) {
         const p = this.players.get(id);
-        if (p) { p.gold += per; p.totalEarned += per; }
+        if (p) { p.gold += per; p.totalEarned += per; p.dividendEarned = (p.dividendEarned || 0) + per; }
       }
       this.feePool -= per * state.members.length;
       state.dividendsPaid += per * state.members.length;
@@ -914,6 +930,10 @@ class World {
 
     return {
       type: 'state', t, tick: this.tick, uptime: Math.floor((t - this.startedAt) / 1000),
+      timers: {
+        dividendIn: C.DIVIDEND_EVERY - (this.tick % C.DIVIDEND_EVERY),
+        blockIn: C.BLOCK_REFRESH_EVERY - (this.tick % C.BLOCK_REFRESH_EVERY),
+      },
       me: me ? {
         id: me.id, name: me.name, gold: Math.round(me.gold * 100) / 100,
         incomePerSec: this.incomeOf(me), baseIncome: C.BASE_SALARY,
@@ -925,6 +945,7 @@ class World {
         inbound: (me.inbound || []).slice(-8),
         totalEarned: Math.round(me.totalEarned), totalSpent: Math.round(me.totalSpent),
         sells: me.sells, buys: me.buys,
+        dividendEarned: Math.round(me.dividendEarned || 0),
       } : null,
       market,
       catalog: {
@@ -939,12 +960,12 @@ class World {
         })),
       }])),
       listings,
-      itemTrades: this.itemTrades.slice(-18).reverse().map((tr) => ({
-        t: tr.t, price: tr.price, quality: tr.quality, enh: tr.enh,
+      itemTrades: this.itemTrades.slice(-40).reverse().map((tr) => ({
+        t: tr.t, price: tr.price, quality: tr.quality, enh: tr.enh, type: tr.type,
         typeName: C.ITEM_TYPES[tr.type] ? C.ITEM_TYPES[tr.type].name : tr.type,
       })),
-      trades: this.trades.slice(-26).reverse().map((tr) => ({
-        t: tr.t, price: tr.price, qty: tr.qty,
+      trades: this.trades.slice(-30).reverse().map((tr) => ({
+        t: tr.t, price: tr.price, qty: tr.qty, side: tr.side || 'buy', symbol: tr.symbol,
         symbolName: C.MATERIALS[tr.symbol] ? C.MATERIALS[tr.symbol].name : tr.symbol,
       })),
       aiLog: this.aiLog.slice(-30).reverse(),

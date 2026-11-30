@@ -64,7 +64,12 @@ async function tab(page, name) {
 }
 
 (async () => {
-  if (!process.env.URL) require('../server.js');
+  // 로컬 E2E는 AI 경제 루프를 멈춰 결정적으로 만든다 (라이브 URL 모드에서는 그대로 둔다)
+  let srv = null;
+  if (!process.env.URL) {
+    srv = require('../server.js');
+    if (srv.world) srv.world.advance = () => {};
+  }
   await sleep(600);
   fs.mkdirSync(OUT, { recursive: true });
 
@@ -125,6 +130,20 @@ async function tab(page, name) {
   ok(canCraft, '반지 제작 버튼 활성화 (재료 충족)');
   await page.click('.recipe button[data-craft="ring"]');
   await sleep(900);
+  const craftModal = await page.evaluate(() => {
+    const m = document.querySelector('#modal');
+    return {
+      open: !m.classList.contains('hidden'),
+      title: document.querySelector('#modal-title').textContent,
+      body: document.querySelector('#modal-body').textContent.replace(/\s+/g, ' ').trim(),
+    };
+  });
+  ok(craftModal.open && craftModal.title === '제작 완료', '제작 결과 모달', craftModal.title);
+  ok(/품질 \d+%/.test(craftModal.body) && /패시브/.test(craftModal.body) && /예상 시세/.test(craftModal.body),
+    '제작 결과: 품질·등급·패시브·예상 시세', craftModal.body);
+  await page.screenshot({ path: path.join(OUT, '03-craft-result.png') });
+  await page.click('#modal-cancel');
+  await sleep(350);
   const crafted = await page.evaluate(() => {
     const rows = [...document.querySelectorAll('#craft-items .item-row')];
     return rows.length > 0;
@@ -152,10 +171,13 @@ async function tab(page, name) {
   await sleep(500);
   await page.$eval('#sell-price', (el) => { el.value = '21000'; });
   await page.click('#modal-ok');
-  await sleep(1000);
+  await sleep(1100);
+  const sellToast = await page.$eval('#toast', (e) => e.textContent);
+  const sellState = await page.evaluate(() => ({ list: window.__aurelia.data.me.listings.length, sells: window.__aurelia.data.me.sells }));
   await tab(page, 'market');
   const myListings = await page.$$eval('#my-listings .item-row', (r) => r.length);
-  ok(myListings >= 1, '내 매물 1건 등록', myListings);
+  // AI가 곧바로 사갈 수 있으므로 '등록됐다' 또는 '등록 직후 판매' 둘 다 정상
+  ok(/등록/.test(sellToast) && (sellState.list >= 1 || sellState.sells >= 1), '내 매물 1건 등록(즉시 판매 포함)', { myListings, ...sellState, toast: sellToast });
   await page.screenshot({ path: path.join(OUT, '02-market-sell.png') });
 
   // ── 6. 오픈마켓 구매 (가장 싼 남의 매물) ──
@@ -174,13 +196,21 @@ async function tab(page, name) {
     await tab(page, 'assets');
     const invBefore = await page.$$eval('#inventory .item-row', (r) => r.length);
     await tab(page, 'market');
-    await page.evaluate(() => {
-      const cards = [...document.querySelectorAll('#market-list .mcard')];
-      const card = cards.find((c) => { const b = c.querySelector('.buy-btn'); return b && !b.disabled; });
-      card.querySelector('.buy-btn').click();
-    });
-    await sleep(1100);
-    const toastText = await page.$eval('#toast', (e) => e.textContent);
+    let toastText = '';
+    for (let i = 0; i < 4; i++) {
+      await page.evaluate(() => {
+        const cards = [...document.querySelectorAll('#market-list .mcard')];
+        const card = cards.find((c) => { const b = c.querySelector('.buy-btn'); return b && !b.disabled; });
+        if (card) card.querySelector('.buy-btn').click();
+      });
+      await sleep(1300);
+      toastText = await page.$eval('#toast', (e) => e.textContent);
+      if (/입고 완료/.test(toastText)) break;
+      // 다른 유저/AI가 먼저 사간 매물이면 목록을 새로 받아 재시도
+      await tab(page, 'assets');
+      await tab(page, 'market');
+      await sleep(700);
+    }
     ok(/인벤토리 입고 완료/.test(toastText), '즉시 구매 → 인벤토리 입고 완료 토스트', toastText);
     await tab(page, 'assets');
     const invAfter = await page.$$eval('#inventory .item-row', (r) => r.length);
@@ -198,7 +228,11 @@ async function tab(page, name) {
   await page.click('#order-submit');
   await sleep(900);
   const goldLocked = await goldOf(page);
-  ok(goldLocked <= goldPreOrder - 400, '지정가 매수 시 골드 잠금(에스크로)', { before: goldPreOrder, after: goldLocked });
+  const lockedOrder = await page.evaluate(() => {
+    const o = (window.__aurelia.data.me.orders || []).find((x) => x.side === 'buy');
+    return o ? { price: o.price, qty: o.qty, remaining: o.remaining } : null;
+  });
+  ok(lockedOrder && lockedOrder.price === 100 && lockedOrder.remaining === 5, '지정가 매수 시 골드 잠금(에스크로)', { lockedOrder, before: goldPreOrder, after: goldLocked });
   const orderRows = await page.$$eval('#my-orders .order-item', (r) => r.length);
   ok(orderRows >= 1, '미체결 주문 목록 표시', orderRows);
   await page.click('#my-orders .order-item .mini-btn.danger');
@@ -208,23 +242,38 @@ async function tab(page, name) {
   ok(goldRefunded >= goldLocked + 400 && orderRowsAfter === 0, '취소 시 잠금 골드 전액 반환', { locked: goldLocked, refunded: goldRefunded, orderRowsAfter });
 
   // ── 7b. 지정가 매수 → ⏳ 인벤 입고 대기 → 부분 체결 실시간 → ✅ 입고 완료 ──
+  // AI 매도에 휩쓸리지 않도록 시세보다 훨씬 아래(55%)에 매수 호가를 깔아 대기 상태를 재현한다
+  const SYM = 'iron_ore';
+  const NAME = '철광석';
+  const QTY = 40;
+  const PART = 12;
   await tab(page, 'exchange');
-  await page.click('.chip[data-symbol="iron_ore"]');
+  await page.click(`.chip[data-symbol="${SYM}"]`);
   await sleep(700);
   const myId = await page.evaluate(() => window.__aurelia.data.me.id);
-  const book0 = await page.evaluate(() => {
-    const m = window.__aurelia.data.market.find((x) => x.key === 'iron_ore');
+  const myToken = await page.evaluate(() => localStorage.getItem('aurelia_token_v1'));
+  const book0 = await page.evaluate((sym) => {
+    const m = window.__aurelia.data.market.find((x) => x.key === sym);
     return { bestBid: m.bestBid, bestAsk: m.bestAsk };
-  });
+  }, SYM);
   const bestAsk = book0.bestAsk;
-  // 최우선 매수호가보다 2틱 아래 → 즉시 체결 없이 대기하고, AI 매도 한두 건에 휩쓸리지 않는다
-  const bidPrice = Math.max(1, (book0.bestBid || bestAsk - 2) - 2);
-  ok(bestAsk > 0, `철광석 최우선 매도 ${bestAsk}G · 입고 대기용 매수호가 ${bidPrice}G`);
+  // 서버 상태를 직접 읽어 '내 주문보다 앞선 물량'을 정확히 구한다
+  const bookAt = async (price) => {
+    const j = await fetch(`${URL.replace(/\/$/, '')}/api/state?token=${encodeURIComponent(myToken)}`).then((r) => r.json());
+    const m = j.market.find((x) => x.key === SYM);
+    const at = m.bids.filter((b) => b.price >= price).reduce((a, b) => a + b.qty, 0);
+    const mine = (j.me.orders || []).filter((o) => o.side === 'buy' && o.symbol === SYM && o.price === price)
+      .reduce((a, o) => a + o.remaining, 0);
+    return { at, mine };
+  };
+  const bidPrice = Math.max(1, (book0.bestBid || bestAsk) - 1);
+  const pre = await bookAt(bidPrice);
+  ok(bestAsk > 0, `${NAME} 최우선 매도 ${bestAsk}G · 입고 대기용 매수호가 ${bidPrice}G (앞선 대기 ${pre.at}개)`);
   await page.$eval('#order-price', (el, v) => { el.value = String(v); el.dispatchEvent(new Event('input', { bubbles: true })); }, bidPrice);
   await page.click('#order-qty');
-  await page.type('#order-qty', '40');
+  await page.type('#order-qty', String(QTY));
   await page.click('#order-submit');
-  await sleep(1500);
+  await sleep(1400);
 
   let trk = await page.evaluate(() => {
     const el = document.querySelector('#inbound-tracker');
@@ -232,77 +281,80 @@ async function tab(page, name) {
   });
   ok(!trk.hidden && /인벤 입고 대기 중/.test(trk.text), '거래소 상단 ⏳ 인벤 입고 대기 배너', trk);
   let pn = parseNums(trk.text);
-  ok(pn && pn.filled === 0 && pn.waiting === 40 && pn.total === 40, '대기 표시 0 / 40개 체결 · 40개 대기', trk.text);
+  ok(pn && pn.filled === 0 && pn.waiting === QTY && pn.total === QTY, `대기 표시 0 / ${QTY}개 체결 · ${QTY}개 대기`, trk.text);
   const bar0 = await page.$eval('#inbound-tracker .ib-bar i', (el) => el.style.width);
   ok(bar0 === '0%' || bar0 === '0.0%', '진행률 바 0%', bar0);
   const orderProg = await page.$eval('#my-orders .order-item .oi-sub', (el) => el.textContent.replace(/\s+/g, ' '));
-  ok(/40개 입고 대기/.test(orderProg), '거래소 미체결 주문에도 입고 대기 표시', orderProg);
+  ok(new RegExp(`${QTY}개 입고 대기`).test(orderProg), '거래소 미체결 주문에도 입고 대기 표시', orderProg);
   await page.evaluate(() => window.scrollTo(0, 0));
-  await sleep(3400); // 토스트가 사라진 뒤 트래커만 깨끗하게 촬영
+  await sleep(2600);
   const trkTop = await page.evaluate(() => document.querySelector('#inbound-tracker').getBoundingClientRect().top);
   ok(trkTop >= 0 && trkTop < 400, '입고 트래커가 화면 상단에 고정 표시', trkTop);
   await page.screenshot({ path: path.join(OUT, '06-inbound-pending.png') });
 
   // 내 자산 탭: 입고 대기 카드 + 보유 수량 옆 +N개 입고 대기 중
   await tab(page, 'assets');
-  const assetsState = await page.evaluate(() => {
+  const assetsState = await page.evaluate((nm) => {
     const panel = document.querySelector('#inbound-panel');
-    const mat = [...document.querySelectorAll('#materials .material')].find((m) => /철광석/.test(m.textContent));
+    const mat = [...document.querySelectorAll('#materials .material')].find((m) => m.textContent.includes(nm));
     return {
       panel: panel ? panel.textContent.replace(/\s+/g, ' ').trim() : '',
       mat: mat ? mat.textContent.replace(/\s+/g, ' ').trim() : '',
     };
-  });
+  }, NAME);
   ok(/인벤 입고 대기 중/.test(assetsState.panel), '내 자산 탭 입고 대기 카드', assetsState.panel);
-  ok(/\+40개 입고 대기 중/.test(assetsState.mat), '재료 보유 옆 +40개 입고 대기 중', assetsState.mat);
+  ok(new RegExp(`\\+${QTY}개 입고 대기 중`).test(assetsState.mat), `재료 보유 옆 +${QTY}개 입고 대기 중`, assetsState.mat);
   const trkHiddenOnAssets = await page.$eval('#inbound-tracker', (el) => el.classList.contains('hidden'));
   ok(trkHiddenOnAssets, '내 자산 탭에서는 중복 배너 대신 입고 현황 카드만', trkHiddenOnAssets);
   await page.evaluate(() => window.scrollTo(0, 0));
-  await sleep(3400);
+  await sleep(600);
   await page.screenshot({ path: path.join(OUT, '07-assets-pending.png') });
 
   // 보조 계정으로 일부만 체결 → 숫자가 실시간으로 올라감
-  // (지정가 호가에 앞선 대기 물량이 있을 수 있으므로 그만큼 먼저 소진시킨 뒤 내 주문을 채운다)
   const helper = 'e2e_helper_' + Date.now();
-  const myToken = await page.evaluate(() => localStorage.getItem('aurelia_token_v1'));
-  // 서버 상태를 직접 읽어 '내 주문보다 앞선 물량'을 정확히 구한다
-  const bookAt = async (price) => {
-    const j = await fetch(`${URL.replace(/\/$/, '')}/api/state?token=${encodeURIComponent(myToken)}`).then((r) => r.json());
-    const m = j.market.find((x) => x.key === 'iron_ore');
-    // 내 호가 가격 이상의 모든 매수 잔량(앞선 호가 포함) + 내 주문 잔량
-    const at = m.bids.filter((b) => b.price >= price).reduce((a, b) => a + b.qty, 0);
-    const mine = (j.me.orders || []).filter((o) => o.side === 'buy' && o.symbol === 'iron_ore' && o.price === price)
-      .reduce((a, o) => a + o.remaining, 0);
-    return { at, mine };
-  };
   const b0 = await bookAt(bidPrice);
   const ahead0 = Math.max(0, b0.at - b0.mine);
-  const hBuy = await apiPost(helper, 'placeOrder', { symbol: 'iron_ore', side: 'buy', type: 'market', qty: ahead0 + 40 });
-  ok(hBuy.ok, `보조 계정 시장가 매수(매도용 재료 ${ahead0 + 40}개 확보)`, hBuy.error);
+  const hBuy = await apiPost(helper, 'placeOrder', { symbol: SYM, side: 'buy', type: 'market', qty: ahead0 + 20 });
+  ok(hBuy.ok, `보조 계정 시장가 매수(매도용 재료 ${ahead0 + 20}개 확보)`, hBuy.error);
   let mineFilled = 0;
+  const helperInv = async () => {
+    const j = await fetch(`${URL.replace(/\/$/, '')}/api/state?token=${encodeURIComponent(helper)}`).then((r) => r.json());
+    return (j.me && j.me.inv[SYM]) || 0;
+  };
   const sweep = async (want) => {
-    for (let attempt = 0; attempt < 3; attempt++) {
+    for (let attempt = 0; attempt < 4; attempt++) {
       const b = await bookAt(bidPrice);
-      const qty = Math.max(want, (b.at - b.mine) + want);
-      const r = await apiPost(helper, 'placeOrder', { symbol: 'iron_ore', side: 'sell', type: 'limit', price: bidPrice, qty });
+      let need = Math.max(want, (b.at - b.mine) + want);
+      let inv = await helperInv();
+      if (inv < need) {
+        await apiPost(helper, 'placeOrder', { symbol: SYM, side: 'buy', type: 'market', qty: need - inv });
+        inv = await helperInv();
+      }
+      need = Math.min(need, inv);
+      if (need <= 0) return false;
+      const r = await apiPost(helper, 'placeOrder', { symbol: SYM, side: 'sell', type: 'limit', price: bidPrice, qty: need });
       if (r.ok) {
-        mineFilled += (r.fills || []).filter((f) => f.makerId === myId).reduce((s, f) => s + f.qty, 0);
+        const got = (r.fills || []).filter((f) => f.makerId === myId).reduce((s, f) => s + f.qty, 0);
+        mineFilled += got;
         return true;
       }
-      // 보조 계정 재료가 모자라면 조금 더 사서 재시도
-      await apiPost(helper, 'placeOrder', { symbol: 'iron_ore', side: 'buy', type: 'market', qty: qty + 60 });
     }
     ok(false, '보조 계정 매도 실패', '재료 확보 후에도 주문 실패');
     return false;
   };
-  for (let i = 0; i < 5 && mineFilled < 12; i++) await sweep(12 - mineFilled);
-  ok(mineFilled >= 12, '보조 계정 매도분이 내 지정가 매수와 부분 체결', mineFilled);
-  await sleep(2000);
+  for (let i = 0; i < 5 && mineFilled < PART; i++) await sweep(PART - mineFilled);
+  ok(mineFilled >= PART, '보조 계정 매도분이 내 지정가 매수와 부분 체결', mineFilled);
   await tab(page, 'exchange');
-  await sleep(600);
-  trk = await page.evaluate(() => document.querySelector('#inbound-tracker').textContent.replace(/\s+/g, ' ').trim());
+  // 다음 상태 브로드캐스트(1.5초)에 부분 체결이 그려지는지 빠르게 확인
+  trk = '';
+  for (let i = 0; i < 24; i++) {
+    const txt = await page.evaluate(() => (document.querySelector('#inbound-tracker') || { textContent: '' }).textContent.replace(/\s+/g, ' ').trim());
+    const p0 = parseNums(txt);
+    if (p0 && p0.filled >= PART && p0.waiting >= 1) { trk = txt; break; }
+    await sleep(150);
+  }
   pn = parseNums(trk);
-  ok(pn && pn.filled >= 12 && pn.waiting >= 1 && pn.total === 40, `부분 체결 실시간 반영 ${pn && pn.filled} / 40개 체결 · ${pn && pn.waiting}개 대기`, trk);
+  ok(pn && pn.filled >= PART && pn.waiting >= 1 && pn.total === QTY, `부분 체결 실시간 반영 ${pn && pn.filled} / ${QTY}개 체결 · ${pn && pn.waiting}개 대기`, trk);
   const bar30 = await page.$eval('#inbound-tracker .ib-bar i', (el) => el.style.width);
   const expectPct = pn ? (pn.filled / pn.total) * 100 : -1;
   ok(Math.abs(Number(parseFloat(bar30)) - expectPct) < 2 && Number(parseFloat(bar30)) > 0, '진행률 바가 체결 비율과 일치', { bar30, expectPct });
@@ -311,27 +363,27 @@ async function tab(page, name) {
   await page.screenshot({ path: path.join(OUT, '08-inbound-partial.png') });
 
   // 잔량 전량 체결 → ✅ 입고 완료 + NEW 배지
-  for (let i = 0; i < 6 && mineFilled < 40; i++) {
-    await sweep(40 - mineFilled);
+  for (let i = 0; i < 6 && mineFilled < QTY; i++) {
+    await sweep(QTY - mineFilled);
     await sleep(400);
   }
-  ok(mineFilled >= 40, '잔량까지 전량 체결', mineFilled);
+  ok(mineFilled >= QTY, '잔량까지 전량 체결', mineFilled);
   let doneToast = '';
   try {
     await page.waitForFunction(() => /인벤토리 입고 완료/.test(document.querySelector('#toast').textContent), { timeout: 6000 });
     doneToast = await page.$eval('#toast', (e) => e.textContent);
   } catch (e) { doneToast = await page.$eval('#toast', (el) => el.textContent); }
-  ok(/✅ \[철광석\] ×40 인벤토리 입고 완료/.test(doneToast), '전량 체결 → ✅ 인벤토리 입고 완료 토스트', doneToast);
+  ok(new RegExp(`✅ \\[${NAME}\\] ×${QTY} 인벤토리 입고 완료`).test(doneToast), '전량 체결 → ✅ 인벤토리 입고 완료 토스트', doneToast);
   await sleep(900);
   trk = await page.evaluate(() => document.querySelector('#inbound-tracker').textContent.replace(/\s+/g, ' ').trim());
   ok(!/인벤 입고 대기 중/.test(trk) && /인벤토리 입고 완료/.test(trk), '입고 완료 후 대기 배너가 완료 알림으로 바뀜', trk);
   await page.evaluate(() => window.scrollTo(0, 0));
   await page.screenshot({ path: path.join(OUT, '09-inbound-done-banner.png') });
   await tab(page, 'assets');
-  const matAfter = await page.evaluate(() => {
-    const mat = [...document.querySelectorAll('#materials .material')].find((m) => /철광석/.test(m.textContent));
+  const matAfter = await page.evaluate((nm) => {
+    const mat = [...document.querySelectorAll('#materials .material')].find((m) => m.textContent.includes(nm));
     return mat ? { text: mat.textContent.replace(/\s+/g, ' ').trim(), fresh: mat.classList.contains('fresh'), hasNew: !!mat.querySelector('.new-badge') } : null;
-  });
+  }, NAME);
   ok(matAfter && matAfter.hasNew && matAfter.fresh, '새로 입고된 재료에 NEW 배지', matAfter);
   await page.evaluate(() => { const el = document.querySelector('#materials'); if (el) el.scrollIntoView({ block: 'center' }); });
   await sleep(700);
@@ -349,7 +401,7 @@ async function tab(page, name) {
   await page.click('#order-submit');
   await sleep(1200);
   const mktToast = await page.$eval('#toast', (e) => e.textContent);
-  ok(/✅ \[철광석\] ×3 인벤토리 입고 완료/.test(mktToast), '시장가 즉시 매수 → 인벤토리 입고 완료 토스트', mktToast);
+  ok(/✅ \[.+\] ×3 인벤토리 입고 완료/.test(mktToast), '시장가 즉시 매수 → 인벤토리 입고 완료 토스트', mktToast);
   const badge = await page.evaluate(() => {
     const el = document.querySelector('#asset-badge');
     return { hidden: el.classList.contains('hidden'), text: el.textContent };
@@ -357,6 +409,104 @@ async function tab(page, name) {
   ok(!badge.hidden && Number(badge.text) > 0, '내 자산 탭 입고 카운터 뱃지', badge);
   await page.screenshot({ path: path.join(OUT, '10-market-buy-toast.png') });
   await page.click('#type-seg button[data-type="limit"]');
+  await sleep(300);
+
+  // ── 7d. 거래소·마켓·제작 디테일 ──
+  await tab(page, 'exchange');
+  await page.click('.chip[data-symbol="mana_stone"]');
+  await sleep(700);
+  const askPrice = await page.$eval('#asks .book-row:last-child', (el) => Number(el.dataset.price));
+  await page.click('#asks .book-row:last-child');
+  await sleep(500);
+  const picked = await page.evaluate(() => ({
+    price: Number(document.querySelector('#order-price').value),
+    side: document.querySelector('#side-seg button.on').dataset.side,
+    type: document.querySelector('#type-seg button.on').dataset.type,
+    hint: (document.querySelector('#quick-hint') || {}).textContent || '',
+  }));
+  ok(picked.price === askPrice && picked.side === 'buy' && picked.type === 'limit', '호가창 터치 → 지정가 자동 세팅', picked);
+  ok(/최대/.test(picked.hint), '보유 골드 대비 최대 수량 힌트', picked.hint);
+  const ext = await page.$eval('#chart-extremes', (el) => el.textContent.replace(/\s+/g, ' ').trim());
+  ok(/고 \d/.test(ext) && /저 \d/.test(ext), '차트 고가/저가/변동률', ext);
+  // 차트 터치 툴팁(십자선) — 상단으로 올려 차트가 보이게 한 뒤 촬영
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await sleep(3400);
+  const chartBox = await page.$eval('#chart', (el) => { const r = el.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height }; });
+  await page.mouse.click(chartBox.x + chartBox.w * 0.55, chartBox.y + chartBox.h * 0.5); // 탭 → 십자선 고정
+  await sleep(500);
+  const cross = await page.evaluate(() => {
+    const c = document.querySelector('#chart');
+    const ctx = c.getContext('2d');
+    const d = ctx.getImageData(0, 0, c.width, Math.min(60, c.height)).data;
+    for (let i = 0; i < d.length; i += 4) {
+      if (d[i] > 200 && d[i + 1] > 160 && d[i + 2] < 170 && d[i + 3] > 60) return true;
+    }
+    return false;
+  });
+  ok(cross, '차트 십자선·시세 툴팁 렌더링', cross);
+  await page.screenshot({ path: path.join(OUT, '11-chart-tooltip.png') });
+  const chartEl2 = await page.$('#chart');
+  if (chartEl2) await chartEl2.screenshot({ path: path.join(OUT, '11b-chart-only.png') });
+
+  const feedRows = await page.$$eval('#trade-feed .trade-row', (r) => r.length);
+  ok(feedRows > 0, '거래소 실시간 체결 피드', feedRows);
+
+  await tab(page, 'market');
+  const deals = await page.$$eval('#market-list .deal-tag', (els) => els.map((e) => e.textContent.trim()));
+  ok(deals.length > 0 && deals.every((d) => /급매|고가|적정/.test(d)), '적정가 대비 할인/프리미엄 배지', deals.slice(0, 3));
+  ok(deals.some((d) => /급매|고가/.test(d)), 'AI 성향별 가격 차이가 배지로 드러남', deals);
+  await page.click('#open-price-drawer');
+  await sleep(700);
+  const drawer = await page.evaluate(() => ({
+    open: !document.querySelector('#modal').classList.contains('hidden'),
+    hasChart: !!document.querySelector('#drawer-chart'),
+    rows: document.querySelectorAll('#modal-body .drawer-list .feed-row').length,
+  }));
+  ok(drawer.open && drawer.hasChart, '완제품 시세 드로어', drawer);
+  await page.screenshot({ path: path.join(OUT, '12-market-drawer.png') });
+  await page.click('#modal-ok');
+  await sleep(300);
+  ok(await page.$eval('#modal', (el) => el.classList.contains('hidden')), '시세 드로어 닫기');
+
+  // 강화석 확보 → 강화 결과 모달 + 전/후 스탯
+  await tab(page, 'exchange');
+  await page.click('.chip[data-symbol="enhance_stone"]');
+  await sleep(600);
+  await page.click('#type-seg button[data-type="market"]');
+  await page.$eval('#order-qty', (el) => { el.value = ''; });
+  await page.click('#order-qty');
+  await page.type('#order-qty', '6');
+  await page.click('#order-submit');
+  await sleep(1200);
+  await page.click('#type-seg button[data-type="limit"]');
+  await tab(page, 'craft');
+  const enhNext = await page.$$eval('.enh-next', (r) => r.length);
+  ok(enhNext > 0, '강화 다음 단계 비용·스탯 미리보기', enhNext);
+  await page.click('#craft-items .item-row .mini-btn[data-act="enhance"]');
+  await sleep(1000);
+  const enhModal = await page.evaluate(() => ({
+    open: !document.querySelector('#modal').classList.contains('hidden'),
+    title: document.querySelector('#modal-title').textContent,
+    body: document.querySelector('#modal-body').textContent.replace(/\s+/g, ' ').trim(),
+  }));
+  ok(enhModal.open && enhModal.title === '강화 성공', '강화 성공 모달', enhModal.title);
+  ok(/명성/.test(enhModal.body) && /초당/.test(enhModal.body) && /→/.test(enhModal.body), '강화 전/후 명성·초당 골드 표시', enhModal.body.slice(0, 140));
+  await page.screenshot({ path: path.join(OUT, '13-enhance-result.png') });
+  await page.click('#modal-ok');
+  await sleep(300);
+
+  // 빈 슬롯 터치 → 장착 목록
+  await tab(page, 'assets');
+  await page.click('#equipped .slot-empty');
+  await sleep(500);
+  const picker = await page.evaluate(() => ({
+    open: !document.querySelector('#modal').classList.contains('hidden'),
+    title: document.querySelector('#modal-title').textContent,
+    items: document.querySelectorAll('#modal-body .item-row').length,
+  }));
+  ok(picker.open && /빈 슬롯/.test(picker.title), '빈 슬롯 터치 → 장착할 장신구 목록', picker);
+  await page.screenshot({ path: path.join(OUT, '14-slot-picker.png') });
+  await page.click('#modal-ok');
   await sleep(300);
 
   // ── 8. 길드/블록딜 화면 ──

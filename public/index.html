@@ -59,7 +59,7 @@
           <span id="sym-supply">잔여 0</span>
         </div>
         <canvas id="chart" height="132"></canvas>
-        <div class="chart-legend"><span>최근 20분</span><span id="chart-range">—</span></div>
+        <div class="chart-legend"><span>최근 20분</span><span id="chart-extremes"></span><span id="chart-range">—</span></div>
       </div>
 
       <div class="card book-card">
@@ -92,6 +92,7 @@
         <div class="quick-qty" id="quick-qty">
           <button data-pct="10">10%</button><button data-pct="25">25%</button><button data-pct="50">50%</button><button data-pct="100">최대</button>
         </div>
+        <div class="quick-hint" id="quick-hint"></div>
         <div class="order-total">주문 금액 <b id="order-total">0</b> G <span id="order-note"></span></div>
         <button class="btn primary" id="order-submit">매수 주문</button>
         <div class="fee-note">수수료 1.5% · 주문 시 골드/수량 에스크로 잠금 · 언제든 취소 가능</div>
@@ -111,6 +112,7 @@
     <!-- 오픈마켓 -->
     <section class="tab-panel" id="panel-market">
       <div class="market-stats" id="market-stats"></div>
+      <button class="btn ghost slim" id="open-price-drawer">📊 완제품 시세 · 실거래 내역</button>
       <div class="chips" id="market-filters"></div>
       <div class="row-between">
         <div class="section-title">완제품 매물</div>
@@ -144,7 +146,7 @@
       </div>
 
       <div class="card">
-        <div class="card-title">강화 · 품질 상향 <span class="hint">강화는 무제한</span></div>
+        <div class="card-title">강화 · 품질 상향 <span class="hint" id="ticket-hint">강화는 무제한</span></div>
         <div id="craft-items" class="list"></div>
       </div>
 
@@ -197,7 +199,7 @@
       </div>
 
       <div class="card">
-        <div class="card-title">길드 블록딜 <span class="hint">멤버 전용 대량 거래</span></div>
+        <div class="card-title">길드 블록딜 <span class="hint" id="block-timer">멤버 전용 대량 거래</span></div>
         <div id="block-offers" class="list"></div>
       </div>
 

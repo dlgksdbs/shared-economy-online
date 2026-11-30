@@ -37,6 +37,7 @@
       <span class="logo">AURELIA<span class="logo-mark">◈</span></span>
       <span class="spacer"></span>
       <span class="live" id="live"><span class="dot"></span><span id="live-text">연결 중</span></span>
+      <button class="icon-top" id="sound-btn" aria-label="효과음 끄기" title="효과음"></button>
       <button class="fs-btn" id="fs-btn" aria-label="전체화면" title="전체화면">⛶</button>
     </div>
     <div class="tb-row tb-stats">
@@ -67,12 +68,26 @@
       </button>
 
       <div class="card chart-card">
-        <div class="chart-meta">
-          <span id="sym-volume">거래량 0</span>
-          <span id="sym-supply">잔여 0</span>
+        <div class="chart-head">
+          <div class="chart-meta">
+            <span id="sym-volume">거래량 0</span>
+            <span id="sym-supply">잔여 0</span>
+          </div>
+          <div class="cmode" id="chart-mode" role="group" aria-label="차트 종류">
+            <button data-cmode="line" class="on">라인</button>
+            <button data-cmode="candle">캔들</button>
+          </div>
         </div>
-        <canvas id="chart" height="112"></canvas>
-        <div class="chart-legend"><span id="chart-window">최근 6분</span><span id="chart-extremes"></span><span id="chart-range">—</span></div>
+        <div class="chart-ind" id="chart-ind">
+          <button data-ind="ma" class="on">MA 7·21</button>
+          <button data-ind="boll">볼린저</button>
+          <button data-ind="vol" class="on">거래량</button>
+        </div>
+        <div class="chart-wrap">
+          <canvas id="chart" height="132"></canvas>
+          <i class="chart-pulse" id="chart-pulse" aria-hidden="true"></i>
+        </div>
+        <div class="chart-legend"><span id="chart-window">최근 6분 · 5초봉</span><span id="chart-extremes"></span><span id="chart-range">—</span></div>
       </div>
 
       <div class="card book-card">
@@ -134,7 +149,7 @@
     <section class="tab-panel" id="panel-market">
       <div class="market-bar">
         <div class="market-stats" id="market-stats"></div>
-        <button class="icon-btn" id="open-price-drawer" aria-label="완제품 시세">📊</button>
+        <button class="icon-btn" id="open-price-drawer" aria-label="완제품 시세" data-ui="chartBar"></button>
       </div>
       <div class="chips tight" id="market-filters"></div>
       <div class="row-between">
@@ -172,7 +187,7 @@
       <div id="craft-items" class="list"></div>
 
       <details class="fold">
-        <summary>ℹ️ 세계 자원 총량</summary>
+        <summary><span class="fold-ico">i</span>세계 자원 총량</summary>
         <div id="supply-list" class="supply-list"></div>
       </details>
     </section>
@@ -234,7 +249,7 @@
       <div class="card">
         <div class="card-title">AI 동향 <span class="hint">24시간 시뮬레이션</span></div>
         <details class="fold inline">
-          <summary>ℹ️ AI 5성향 범례</summary>
+          <summary><span class="fold-ico">i</span>AI 5성향 범례</summary>
           <div id="ai-legend" class="legend"></div>
         </details>
         <div id="ai-log" class="feed"></div>
@@ -248,11 +263,11 @@
   </main>
 
   <nav class="tabbar" id="tabbar">
-    <button data-tab="exchange" class="on"><span class="tab-ico">📈</span><span>거래소</span></button>
-    <button data-tab="market"><span class="tab-ico">🛍️</span><span>오픈마켓</span></button>
-    <button data-tab="craft"><span class="tab-ico">⚒️</span><span>제작·강화</span></button>
-    <button data-tab="assets"><span class="tab-ico">💎</span><span>내 자산</span><span class="tab-badge hidden" id="asset-badge">0</span></button>
-    <button data-tab="guild"><span class="tab-ico">🏛️</span><span>길드</span></button>
+    <button data-tab="exchange" class="on"><span class="tab-ico" data-ico="exchange"></span><span>거래소</span></button>
+    <button data-tab="market"><span class="tab-ico" data-ico="market"></span><span>오픈마켓</span></button>
+    <button data-tab="craft"><span class="tab-ico" data-ico="craft"></span><span>제작·강화</span></button>
+    <button data-tab="assets"><span class="tab-ico" data-ico="assets"></span><span>내 자산</span><span class="tab-badge hidden" id="asset-badge">0</span></button>
+    <button data-tab="guild"><span class="tab-ico" data-ico="guild"></span><span>길드</span></button>
   </nav>
 
   <!-- 종목 선택 바텀시트 -->
@@ -263,7 +278,10 @@
         <b>종목 선택</b>
         <button class="sheet-x" data-sheet-close aria-label="닫기">✕</button>
       </div>
-      <input id="sym-search" class="search" placeholder="🔍 재료 이름 검색 (예: 미스릴)" autocomplete="off" />
+      <div class="search-wrap">
+        <span class="search-ico" data-ui="search"></span>
+        <input id="sym-search" class="search" placeholder="재료 이름 검색 (예: 미스릴)" autocomplete="off" />
+      </div>
       <div class="chips tight" id="tier-filters"></div>
       <div class="sym-grid" id="symbol-chips"></div>
     </div>
@@ -282,6 +300,7 @@
     </div>
   </div>
 </div>
+<script src="icons.js?v=__ASSET_VERSION__"></script>
 <script src="app.js?v=__ASSET_VERSION__"></script>
 </body>
 </html>

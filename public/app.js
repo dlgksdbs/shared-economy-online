@@ -34,6 +34,10 @@ const state = {
   seenInbound: {},
   baseline: false,
   prevItems: new Set(),
+  bookPrev: {},
+  tradeSeen: {},
+  tradeBase: false,
+  chartSym: null,
   newMats: {},
   newItems: {},
   freshCount: 0,
@@ -126,7 +130,17 @@ function connect() {
         if (msg.action === 'craft') openCraftResult(r.item);
         else if (msg.action === 'enhance') openEnhanceResult(r);
         else if (msg.action === 'upgrade') openUpgradeResult(r);
-      } else toast(r.error || '처리할 수 없습니다', true);
+        else if (msg.action === 'buyListing' || msg.action === 'buyBlock') {
+          SFX.play('buy');
+          FX.init();
+          celebrate('normal', document.querySelector('#toast'));
+        } else if (msg.action === 'placeOrder') {
+          const filled = (r.fills || []).reduce((a, f) => a + f.qty, 0);
+          if (filled) { SFX.play(r.order && r.order.side === 'sell' ? 'sell' : 'buy'); FX.init(); FX.burst(document.querySelector('#order-submit'), { n: 18, speed: 2.4 }); }
+        } else if (msg.action === 'list') {
+          SFX.play('sell');
+        }
+      } else { toast(r.error || '처리할 수 없습니다', true); SFX.play('error'); }
       if (!r.ok && /이미 살아|이미 판매|찾을 수 없/.test(r.error || '') && ['buyListing', 'cancelListing', 'buyBlock'].includes(msg.action)) {
         // 다른 유저가 먼저 가져간 매물 → 목록·상태 즉시 새로고침
         loadMarket(0);
@@ -332,7 +346,7 @@ function renderTracker() {
 function renderHeader() {
   const s = state.data;
   if (!s || !s.me) return;
-  $('#gold').innerHTML = `${num(s.me.gold)}<small> G</small>`;
+  rollGold(s.me.gold);
   $('#income').textContent = '+' + (Math.round(s.me.incomePerSec * 10) / 10).toLocaleString('ko-KR');
   $('#rep-pill').textContent = `명성 ${num(s.me.reputation)}`;
   $('#rep-pill').classList.toggle('gold', s.me.reputation >= 120);
@@ -392,7 +406,7 @@ function renderExchange(s) {
   state.symbol = m.key;
 
   // 종목 선택 바 (탭하면 바텀시트)
-  $('#sb-ico').textContent = m.icon;
+  $('#sb-ico').innerHTML = ico('mat', m.key, m.icon);
   $('#sym-name').textContent = m.name;
   $('#sym-price').innerHTML = `${priceFmt(m.last)}<small> G</small>`;
   const barChg = $('#sym-change');
@@ -400,7 +414,7 @@ function renderExchange(s) {
   barChg.className = 'sb-chg chg ' + chgClass(m.changePct);
 
   const pulse = m.pulse;
-  $('#sym-sub').innerHTML = `T${m.tier} · 기초 재료${pulse ? ` · <span class="${pulse.dir > 0 ? 'up' : 'down'}">${pulse.dir > 0 ? '🔥 수요 급증' : '🧊 투매세'}</span>` : ''}`;
+  $('#sym-sub').innerHTML = `T${m.tier} · 기초 재료${pulse ? ` · <span class="pulse-tag ${pulse.dir > 0 ? 'up' : 'down'}">${pulse.dir > 0 ? '▲ 수요 급증' : '▼ 투매세'}</span>` : ''}`;
   $('#sym-volume').textContent = `24h 거래량 ${compact(m.volume24)}`;
   const pctLeft = m.total ? (m.supply / m.total) * 100 : 0;
   $('#sym-supply').textContent = `세계 잔여 ${compact(m.supply)} (${pctLeft.toFixed(1)}%)`;
@@ -408,6 +422,7 @@ function renderExchange(s) {
   if (state.sheetOpen) renderSymbolSheet(s);
 
   drawChart(m);
+  wakeChart();
   renderBook(m);
   renderBookView();
   renderMyOrders(s);
@@ -422,7 +437,7 @@ function renderSymbolSheet(s) {
   const list = visibleSymbols(s);
   $('#symbol-chips').innerHTML = list.length ? list.map((x) => `
     <button class="sym-item ${x.key === state.symbol ? 'on' : ''}" data-symbol="${x.key}">
-      <span class="si-ico">${x.icon}</span>
+      <span class="si-ico">${ico('mat', x.key, x.icon)}</span>
       <span class="si-main"><span class="si-name">${esc(x.name)}</span><span class="si-sub">T${x.tier}</span></span>
       <span class="si-right"><b>${priceFmt(x.last)}</b><span class="chg ${chgClass(x.changePct)}">${pct(x.changePct)}</span></span>
     </button>`).join('') : '<div class="sym-empty">해당 티어·검색어에 맞는 재료가 없습니다</div>';
@@ -439,15 +454,32 @@ function closeSymbolSheet() {
   $('#sym-sheet').classList.add('hidden');
 }
 
+function bookFlash(side, price, qty) {
+  const key = side + ':' + price;
+  const before = state.bookPrev[key];
+  state.bookPrev[key] = qty;
+  if (before == null || Math.abs(qty - before) < 0.5) return '';
+  return (qty > before ? ' fl-add' : ' fl-hit') + (side === 'ask' ? ' fl-ask' : ' fl-bid');
+}
+const SIG = {};
+function unchanged(key, sig) {
+  if (SIG[key] === sig) return true;
+  SIG[key] = sig;
+  return false;
+}
+
 function renderBook(m) {
+  const bsig = m.key + ':' + m.asks.map((a) => a.price + 'x' + a.qty).join(',') + '|' + m.bids.map((b) => b.price + 'x' + b.qty).join(',');
+  if (unchanged('book', bsig)) return;
+  if (state.chartSym !== m.key) { state.bookPrev = {}; state.chartSym = m.key; }
   const maxQty = Math.max(1, ...m.asks.map((a) => a.qty), ...m.bids.map((b) => b.qty));
   const asks = m.asks.slice(0, 6).reverse();
   $('#asks').innerHTML = asks.length ? asks.map((a) => `
-    <div class="book-row ask" data-price="${a.price}" data-book="ask"><span class="depth" style="width:${(a.qty / maxQty) * 100}%"></span>
+    <div class="book-row ask${bookFlash('ask', a.price, a.qty)}" data-price="${a.price}" data-book="ask"><span class="depth" style="width:${(a.qty / maxQty) * 100}%"></span>
       <span class="bp">${priceFmt(a.price)}</span><span class="bq">${compact(a.qty)}</span></div>`).join('')
     : '<div class="book-empty">매도 호가 없음</div>';
   $('#bids').innerHTML = m.bids.length ? m.bids.slice(0, 6).map((b) => `
-    <div class="book-row bid" data-price="${b.price}" data-book="bid"><span class="depth bid" style="width:${(b.qty / maxQty) * 100}%"></span>
+    <div class="book-row bid${bookFlash('bid', b.price, b.qty)}" data-price="${b.price}" data-book="bid"><span class="depth bid" style="width:${(b.qty / maxQty) * 100}%"></span>
       <span class="bq">${compact(b.qty)}</span><span class="bp">${priceFmt(b.price)}</span></div>`).join('')
     : '<div class="book-empty">매수 호가 없음</div>';
   const spread = (m.bestAsk && m.bestBid) ? m.bestAsk - m.bestBid : null;
@@ -464,15 +496,336 @@ function renderBookView() {
   $('#book-spread').style.visibility = book ? '' : 'hidden';
 }
 
+// ── 아이콘 · 연출 · 사운드 ───────────────────────────────────
+function ico(kind, key, fallback) {
+  const A = window.AURELIA_ICONS;
+  if (A) {
+    const svgStr = kind === 'item' ? A.item(key) : kind === 'mat' ? A.mat(key) : A.any(key);
+    if (svgStr) return svgStr;
+  }
+  const emo = fallback || '◆';
+  return `<span class="ico-emoji">${emo}</span>`;
+}
+function uiIco(name) {
+  const A = window.AURELIA_ICONS;
+  return A ? A.ui(name) : '';
+}
+const GRADE_CLASS = { '신화': 'g-myth', '전설': 'g-legend', '영웅': 'g-hero', '희귀': 'g-rare', '고급': 'g-uncommon', '일반': 'g-common' };
+function gradeCls(name) { return GRADE_CLASS[name] || 'g-common'; }
+
+// ── Web Audio 효과음 (사용자 제스처 이후에만 생성) ────────────
+const SFX = {
+  ctx: null,
+  muted: localStorage.getItem('aurelia_muted') === '1',
+  ensure() {
+    if (!this.ctx) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return null;
+      try { this.ctx = new AC(); } catch (e) { return null; }
+    }
+    if (this.ctx.state === 'suspended') { try { this.ctx.resume(); } catch (e) { /* ignore */ } }
+    return this.ctx;
+  },
+  note(freq, at, dur, type = 'sine', vol = 0.06, slide = null) {
+    const ctx = this.ctx;
+    if (!ctx) return;
+    const t0 = ctx.currentTime + at;
+    const osc = ctx.createOscillator();
+    const g = ctx.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(freq, t0);
+    if (slide) osc.frequency.exponentialRampToValueAtTime(Math.max(40, slide), t0 + dur);
+    g.gain.setValueAtTime(0.0001, t0);
+    g.gain.exponentialRampToValueAtTime(vol, t0 + 0.012);
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+    osc.connect(g); g.connect(ctx.destination);
+    osc.start(t0); osc.stop(t0 + dur + 0.02);
+  },
+  noise(at, dur, vol = 0.03, hp = 2400) {
+    const ctx = this.ctx;
+    if (!ctx) return;
+    const n = Math.floor(ctx.sampleRate * dur);
+    const buf = ctx.createBuffer(1, n, ctx.sampleRate);
+    const d = buf.getChannelData(0);
+    for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / n);
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    const f = ctx.createBiquadFilter();
+    f.type = 'highpass'; f.frequency.value = hp;
+    const g = ctx.createGain();
+    g.gain.value = vol;
+    src.connect(f); f.connect(g); g.connect(ctx.destination);
+    src.start(ctx.currentTime + at);
+  },
+  play(kind) {
+    if (this.muted) return;
+    if (!this.ensure()) return;
+    switch (kind) {
+      case 'buy':
+        [0, 0.07, 0.14].forEach((t, i) => this.note([784, 988, 1319][i], t, 0.22, 'triangle', 0.055));
+        this.note(2637, 0.14, 0.4, 'sine', 0.018);
+        break;
+      case 'sell':
+        [0, 0.08].forEach((t, i) => this.note([880, 660][i], t, 0.2, 'triangle', 0.05));
+        break;
+      case 'craft':
+        [523, 659, 784, 1047, 1319].forEach((f, i) => this.note(f, i * 0.065, 0.34, 'triangle', 0.05));
+        this.noise(0.05, 0.28, 0.02, 3200);
+        break;
+      case 'enhance':
+        [440, 554, 659, 880, 1109, 1319].forEach((f, i) => this.note(f, i * 0.05, 0.3, 'square', 0.026));
+        this.note(1760, 0.3, 0.5, 'sine', 0.03);
+        break;
+      case 'upgrade':
+        [659, 880, 1175].forEach((f, i) => this.note(f, i * 0.08, 0.3, 'sine', 0.045));
+        break;
+      case 'error':
+        this.note(180, 0, 0.18, 'sawtooth', 0.03, 90);
+        break;
+      case 'tick':
+        this.note(1600, 0, 0.05, 'sine', 0.012);
+        break;
+      default: break;
+    }
+  },
+};
+function syncSoundBtn() {
+  const b = $('#sound-btn');
+  if (!b) return;
+  b.innerHTML = uiIco(SFX.muted ? 'soundOff' : 'soundOn');
+  b.classList.toggle('off', SFX.muted);
+  b.setAttribute('aria-label', SFX.muted ? '효과음 켜기' : '효과음 끄기');
+}
+
+// ── 캔버스 파티클 (골드 스파크 · 링 쇼크) ────────────────────
+const FX = {
+  cv: null, ctx: null, parts: [], raf: 0, w: 0, h: 0, last: 0,
+  init() {
+    if (this.cv) return this.cv;
+    const cv = document.createElement('canvas');
+    cv.id = 'fx-canvas';
+    cv.setAttribute('aria-hidden', 'true');
+    document.body.appendChild(cv);
+    this.cv = cv; this.ctx = cv.getContext('2d');
+    this.resize();
+    window.addEventListener('resize', () => this.resize());
+    return cv;
+  },
+  resize() {
+    if (!this.cv) return;
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    this.w = window.innerWidth; this.h = window.innerHeight;
+    this.cv.width = Math.round(this.w * dpr);
+    this.cv.height = Math.round(this.h * dpr);
+    this.cv.style.width = this.w + 'px';
+    this.cv.style.height = this.h + 'px';
+    this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  },
+  spawn(x, y, n, opts = {}) {
+    const colors = opts.colors || ['#ffe9a8', '#f0c96b', '#fff6d8', '#ffb347'];
+    for (let i = 0; i < n; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const sp = (opts.speed || 2.6) * (0.35 + Math.random());
+      this.parts.push({
+        x, y,
+        vx: Math.cos(a) * sp,
+        vy: Math.sin(a) * sp - (opts.lift || 1.2),
+        g: opts.g !== undefined ? opts.g : 0.055,
+        life: 0, max: (opts.life || 900) * (0.55 + Math.random() * 0.7),
+        size: (opts.size || 3) * (0.5 + Math.random()),
+        color: colors[(Math.random() * colors.length) | 0],
+        spin: Math.random() * Math.PI, kind: opts.kind || 'spark',
+      });
+    }
+    this.start();
+  },
+  burst(el, opts = {}) {
+    if (!el) return;
+    const r = el.getBoundingClientRect();
+    this.spawn(r.left + r.width / 2, r.top + Math.min(r.height / 2, 90), opts.n || 34, opts);
+    if (opts.ring !== false) {
+      this.parts.push({ x: r.left + r.width / 2, y: r.top + Math.min(r.height / 2, 90), r: 3, vr: 3.2, life: 0, max: 460, kind: 'ring', color: opts.ringColor || 'rgba(255,228,150,0.55)' });
+      this.start();
+    }
+  },
+  start() {
+    if (this.raf) return;
+    this.last = performance.now();
+    const step = (now) => {
+      const dt = Math.min(34, now - this.last); this.last = now;
+      this.tick(dt);
+      if (this.parts.length) this.raf = requestAnimationFrame(step);
+      else { this.raf = 0; this.ctx.clearRect(0, 0, this.w, this.h); }
+    };
+    this.raf = requestAnimationFrame(step);
+  },
+  tick(dt) {
+    const ctx = this.ctx;
+    if (!ctx) return;
+    const k = dt / 16.67;
+    ctx.clearRect(0, 0, this.w, this.h);
+    ctx.globalCompositeOperation = 'lighter';
+    this.parts = this.parts.filter((p) => {
+      p.life += dt;
+      const t = p.life / p.max;
+      if (t >= 1) return false;
+      if (p.kind === 'ring') {
+        p.r += p.vr * k;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+        ctx.strokeStyle = p.color;
+        ctx.globalAlpha = (1 - t) * 0.85;
+        ctx.lineWidth = 2.4 * (1 - t) + 0.4;
+        ctx.stroke();
+        ctx.globalAlpha = 1;
+        return true;
+      }
+      p.x += p.vx * k; p.y += p.vy * k;
+      p.vy += p.g * k; p.vx *= 0.99;
+      const alpha = t < 0.15 ? t / 0.15 : 1 - (t - 0.15) / 0.85;
+      ctx.globalAlpha = Math.max(0, alpha);
+      if (p.kind === 'star') {
+        const s = p.size * (1 - t * 0.5);
+        ctx.fillStyle = p.color;
+        ctx.beginPath();
+        for (let i = 0; i < 4; i++) {
+          const a = (Math.PI / 2) * i + p.spin;
+          ctx.lineTo(p.x + Math.cos(a) * s * 1.5, p.y + Math.sin(a) * s * 1.5);
+          ctx.lineTo(p.x + Math.cos(a + Math.PI / 4) * s * 0.6, p.y + Math.sin(a + Math.PI / 4) * s * 0.6);
+        }
+        ctx.closePath(); ctx.fill();
+      } else {
+        const g = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, p.size * 2.4);
+        g.addColorStop(0, p.color);
+        g.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.fillStyle = g;
+        ctx.beginPath(); ctx.arc(p.x, p.y, p.size * 2.4, 0, Math.PI * 2); ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+      return true;
+    });
+    ctx.globalCompositeOperation = 'source-over';
+  },
+};
+function celebrate(kind, el) {
+  if (!el) return;
+  if (kind === 'myth') {
+    FX.burst(el, { n: 38, speed: 2.8, size: 2.4, life: 760, ringColor: 'rgba(255,120,170,0.55)', lift: 1.1 });
+    FX.spawn(window.innerWidth / 2, window.innerHeight * 0.4, 14, { colors: ['#ff4d6d', '#ffb347', '#fff3c8', '#c07bff'], kind: 'star', size: 2.4, life: 900, speed: 2.4 });
+  } else {
+    FX.burst(el, { n: 22, speed: 2.4, size: 2.1, life: 680, ringColor: 'rgba(255,228,150,0.5)' });
+  }
+}
+
+// ── 골드 롤링 숫자 ───────────────────────────────────────────
+const roll = { gold: 0, raf: 0, target: 0 };
+function rollGold(to) {
+  const el = $('#gold');
+  if (!el) return;
+  roll.target = to;
+  if (!roll.gold) {
+    roll.gold = to;
+    el.innerHTML = `${num(to)}<small> G</small>`;
+    return;
+  }
+  if (Math.abs(to - roll.gold) < 1) {
+    roll.gold = to;
+    el.innerHTML = `${num(to)}<small> G</small>`;
+    return;
+  }
+  if (roll.raf) return;
+  const from = roll.gold;
+  const t0 = performance.now();
+  const dur = 520;
+  const step = (now) => {
+    const t = Math.min(1, (now - t0) / dur);
+    const e = 1 - Math.pow(1 - t, 3);
+    const v = from + (roll.target - from) * e;
+    roll.gold = v;
+    el.innerHTML = `${num(v)}<small> G</small>`;
+    if (t < 1 && Math.abs(roll.target - from) > 0.5) roll.raf = requestAnimationFrame(step);
+    else { roll.gold = roll.target; roll.raf = 0; el.innerHTML = `${num(roll.target)}<small> G</small>`; }
+  };
+  roll.raf = requestAnimationFrame(step);
+}
+
+// ── 차트 엔진 ────────────────────────────────────────────────
+const CHART = {
+  mode: localStorage.getItem('aurelia_chart_mode') || 'line',
+  inds: { ma: true, boll: false, vol: true },
+  pulse: 0,
+};
+try {
+  const saved = JSON.parse(localStorage.getItem('aurelia_chart_inds') || 'null');
+  if (saved && typeof saved === 'object') CHART.inds = Object.assign(CHART.inds, saved);
+} catch (e) { /* ignore */ }
+
 let chartPts = [];
 let chartGeom = null;
 let chartHover = null;
 let chartPinned = false;
+let chartRaf = 0;
+
+let chartWake = 0;
+// 지속 rAF 루프는 두지 않는다 — 끝점 펄스는 CSS로, 차트는 데이터가 올 때 한 번만 다시 그린다.
+function wakeChart() {
+  if (chartWake) return;
+  chartWake = requestAnimationFrame(() => {
+    chartWake = 0;
+    const m = state.data && state.data.market.find((x) => x.key === state.symbol);
+    if (m) drawChart(m);
+  });
+}
+
+function chartSeries(m) {
+  const pts = (m.history || []).slice(-72).map((p) => ({ t: p.t, p: p.p, v: p.v || 0 }));
+  const now = Date.now();
+  if (pts.length && now - pts[pts.length - 1].t > 2600) pts.push({ t: now, p: m.last, v: 0, live: true });
+  if (!pts.length) pts.push({ t: now, p: m.last, v: 0, live: true });
+  return pts;
+}
+function maAt(vals, n, i) {
+  if (i < n - 1) return null;
+  let s = 0;
+  for (let j = i - n + 1; j <= i; j++) s += vals[j];
+  return s / n;
+}
+function sdAt(vals, n, i) {
+  if (i < n - 1) return null;
+  const m = maAt(vals, n, i);
+  let s = 0;
+  for (let j = i - n + 1; j <= i; j++) s += (vals[j] - m) * (vals[j] - m);
+  return Math.sqrt(s / n);
+}
+function roundRectPath(ctx, x, y, w, h, r) {
+  const rr = Math.min(r, h / 2, w / 2);
+  ctx.beginPath();
+  if (ctx.roundRect) ctx.roundRect(x, y, w, h, rr);
+  else {
+    ctx.moveTo(x + rr, y);
+    ctx.lineTo(x + w - rr, y); ctx.quadraticCurveTo(x + w, y, x + w, y + rr);
+    ctx.lineTo(x + w, y + h - rr); ctx.quadraticCurveTo(x + w, y + h, x + w - rr, y + h);
+    ctx.lineTo(x + rr, y + h); ctx.quadraticCurveTo(x, y + h, x, y + h - rr);
+    ctx.lineTo(x, y + rr); ctx.quadraticCurveTo(x, y, x + rr, y);
+  }
+  ctx.closePath();
+}
+function smoothLine(ctx, xs, ys) {
+  ctx.beginPath();
+  ctx.moveTo(xs[0], ys[0]);
+  for (let i = 1; i < xs.length; i++) {
+    const x0 = xs[i - 1], y0 = ys[i - 1], x1 = xs[i], y1 = ys[i];
+    const cx = (x0 + x1) / 2;
+    ctx.bezierCurveTo(cx, y0, cx, y1, x1, y1);
+  }
+}
+
 function drawChart(m) {
   const cv = $('#chart');
-  const dpr = window.devicePixelRatio || 1;
+  if (!cv) return;
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
   const w = cv.clientWidth || 340;
-  const h = 112;
+  const h = cv.clientHeight || 132;
   if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) {
     cv.width = Math.round(w * dpr);
     cv.height = Math.round(h * dpr);
@@ -480,95 +833,356 @@ function drawChart(m) {
   const ctx = cv.getContext('2d');
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, w, h);
-  const pts = (m.history || []).slice(-120);
+
+  const pts = chartSeries(m);
   chartPts = pts;
   chartGeom = null;
-  if (pts.length < 2) return;
-  const xs = pts.map((p) => p.p);
-  const hi = Math.max(...xs), lo = Math.min(...xs);
-  let min = lo, max = hi;
-  if (min === max) { min -= 1; max += 1; }
-  const pad = (max - min) * 0.14;
-  min -= pad; max += pad;
-  const X = (i) => 4 + (i / (pts.length - 1)) * (w - 8);
-  const Y = (v) => h - 12 - ((v - min) / (max - min)) * (h - 24);
+  const pulseEl = document.getElementById('chart-pulse');
+  if (pulseEl && pts.length < 2) pulseEl.style.display = 'none';
+  const vals = pts.map((p) => p.p);
+  const candle = CHART.mode === 'candle';
+  const volOn = CHART.inds.vol;
+  const axisW = 44;
+  const padTop = 12;
+  const padBot = volOn ? 30 : 14;
+  const plotR = w - axisW;
+  const plotB = h - padBot;
+
+  let lo = Math.min(...vals), hi = Math.max(...vals);
+  if (CHART.inds.boll) {
+    for (let i = 0; i < vals.length; i++) {
+      const sd = sdAt(vals, 20, i);
+      const mid = maAt(vals, 20, i);
+      if (sd != null) { lo = Math.min(lo, mid - 2 * sd); hi = Math.max(hi, mid + 2 * sd); }
+    }
+  }
+  if (lo === hi) { lo -= 1; hi += 1; }
+  const pad = (hi - lo) * 0.12;
+  let min = lo - pad, max = hi + pad;
+  if (candle) {
+    for (const c of [] /* placeholder */) {}
+  }
+  const X = (i) => 2 + (pts.length <= 1 ? 0.5 : i / (pts.length - 1)) * (plotR - 4);
+  const Y = (v) => plotB - ((v - min) / (max - min)) * (plotB - padTop);
+  chartGeom = { pts, X, Y, w, h, min: lo, max: hi };
+
+  // ── 그리드 + 우측 가격 눈금 ──
+  ctx.font = '600 8.5px -apple-system, "Noto Sans KR", sans-serif';
+  ctx.textBaseline = 'middle';
+  const rows = 4;
+  for (let i = 0; i <= rows; i++) {
+    const v = min + ((max - min) / rows) * i;
+    const y = Y(v);
+    ctx.strokeStyle = i === 0 || i === rows ? 'rgba(255,255,255,0.09)' : 'rgba(255,255,255,0.045)';
+    ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(0, y + 0.5); ctx.lineTo(plotR, y + 0.5); ctx.stroke();
+    ctx.fillStyle = 'rgba(139,151,171,0.72)';
+    ctx.textAlign = 'left';
+    ctx.fillText(priceFmt(v), plotR + 5, y);
+  }
 
   const up = pts[pts.length - 1].p >= pts[0].p;
   const color = up ? '#3ddc97' : '#ff5c6c';
+  const colorSoft = up ? 'rgba(61,220,151,' : 'rgba(255,92,108,';
 
-  // grid
-  ctx.strokeStyle = 'rgba(255,255,255,0.05)';
-  ctx.lineWidth = 1;
-  for (let i = 1; i <= 3; i++) {
-    const y = 12 + ((h - 24) / 4) * i;
-    ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke();
+  // ── 볼린저 밴드 ──
+  if (CHART.inds.boll) {
+    const upper = [], lower = [], midl = [];
+    for (let i = 0; i < vals.length; i++) {
+      const sd = sdAt(vals, 20, i);
+      const mid = maAt(vals, 20, i);
+      upper.push(sd == null ? null : mid + 2 * sd);
+      lower.push(sd == null ? null : mid - 2 * sd);
+      midl.push(mid);
+    }
+    const first = upper.findIndex((v) => v != null);
+    if (first >= 0) {
+      ctx.beginPath();
+      for (let i = first; i < vals.length; i++) { const y = Y(upper[i]); i === first ? ctx.moveTo(X(i), y) : ctx.lineTo(X(i), y); }
+      for (let i = vals.length - 1; i >= first; i--) ctx.lineTo(X(i), Y(lower[i]));
+      ctx.closePath();
+      const bg = ctx.createLinearGradient(0, padTop, 0, plotB);
+      bg.addColorStop(0, 'rgba(120,140,255,0.14)');
+      bg.addColorStop(1, 'rgba(120,140,255,0.03)');
+      ctx.fillStyle = bg; ctx.fill();
+      ctx.strokeStyle = 'rgba(150,170,255,0.35)';
+      ctx.lineWidth = 1;
+      for (const arr of [upper, lower]) {
+        ctx.beginPath();
+        for (let i = first; i < vals.length; i++) { const y = Y(arr[i]); i === first ? ctx.moveTo(X(i), y) : ctx.lineTo(X(i), y); }
+        ctx.stroke();
+      }
+      ctx.beginPath();
+      for (let i = first; i < vals.length; i++) { const y = Y(midl[i]); i === first ? ctx.moveTo(X(i), y) : ctx.lineTo(X(i), y); }
+      ctx.strokeStyle = 'rgba(150,170,255,0.55)';
+      ctx.setLineDash([3, 3]);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
   }
 
-  // area
-  const grad = ctx.createLinearGradient(0, 0, 0, h);
-  grad.addColorStop(0, up ? 'rgba(61,220,151,0.22)' : 'rgba(255,92,108,0.22)');
-  grad.addColorStop(1, 'rgba(0,0,0,0)');
-  ctx.beginPath();
-  ctx.moveTo(X(0), h);
-  pts.forEach((p, i) => ctx.lineTo(X(i), Y(p.p)));
-  ctx.lineTo(X(pts.length - 1), h);
-  ctx.closePath();
-  ctx.fillStyle = grad;
+  if (!candle) {
+    // ── 영역 그라데이션 ──
+    const xs = pts.map((_, i) => X(i));
+    const ys = pts.map((p) => Y(p.p));
+    ctx.beginPath();
+    smoothLine(ctx, xs, ys);
+    ctx.lineTo(xs[xs.length - 1], plotB);
+    ctx.lineTo(xs[0], plotB);
+    ctx.closePath();
+    const g = ctx.createLinearGradient(0, padTop, 0, plotB);
+    g.addColorStop(0, colorSoft + '0.42)');
+    g.addColorStop(0.45, colorSoft + '0.15)');
+    g.addColorStop(1, colorSoft + '0)');
+    ctx.fillStyle = g;
+    ctx.fill();
+
+    // ── 메인 라인 (글로우 + 이중 스트로크) ──
+    ctx.save();
+    ctx.shadowColor = colorSoft + '0.7)';
+    ctx.shadowBlur = 12;
+    ctx.beginPath();
+    smoothLine(ctx, xs, ys);
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 2.2;
+    ctx.lineJoin = 'round';
+    ctx.stroke();
+    ctx.restore();
+    ctx.beginPath();
+    smoothLine(ctx, xs, ys);
+    ctx.strokeStyle = 'rgba(255,255,255,0.35)';
+    ctx.lineWidth = 0.8;
+    ctx.stroke();
+  } else {
+    // ── 캔들스틱 ──
+    const group = Math.max(2, Math.round(pts.length / 26));
+    const candles = [];
+    for (let i = 0; i < pts.length; i += group) {
+      const chunk = pts.slice(i, i + group);
+      if (!chunk.length) continue;
+      const ps = chunk.map((c) => c.p);
+      candles.push({
+        i0: i, i1: i + chunk.length - 1,
+        o: chunk[0].p, c: chunk[chunk.length - 1].p,
+        h: Math.max(...ps), l: Math.min(...ps),
+      });
+    }
+    const bw = Math.max(3, (plotR / candles.length) * 0.56);
+    for (const cd of candles) {
+      const cx = (X(cd.i0) + X(cd.i1)) / 2;
+      const rise = cd.c >= cd.o;
+      const cc = rise ? '#3ddc97' : '#ff5c6c';
+      ctx.strokeStyle = rise ? 'rgba(61,220,151,0.75)' : 'rgba(255,92,108,0.75)';
+      ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(cx, Y(cd.h)); ctx.lineTo(cx, Y(cd.l)); ctx.stroke();
+      const yO = Y(cd.o), yC = Y(cd.c);
+      const top = Math.min(yO, yC);
+      const bh = Math.max(1.5, Math.abs(yC - yO));
+      const grad = ctx.createLinearGradient(0, top, 0, top + bh);
+      grad.addColorStop(0, rise ? 'rgba(61,220,151,0.95)' : 'rgba(255,92,108,0.95)');
+      grad.addColorStop(1, rise ? 'rgba(28,150,100,0.85)' : 'rgba(180,40,60,0.85)');
+      ctx.fillStyle = grad;
+      roundRectPath(ctx, cx - bw / 2, top, bw, bh, 1.4);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(0,0,0,0.25)';
+      ctx.lineWidth = 0.7;
+      ctx.stroke();
+    }
+    const lastCd = candles[candles.length - 1];
+    if (lastCd) {
+      const cx = (X(lastCd.i0) + X(lastCd.i1)) / 2;
+      const rise = lastCd.c >= lastCd.o;
+      ctx.save();
+      ctx.shadowColor = rise ? 'rgba(61,220,151,0.8)' : 'rgba(255,92,108,0.8)';
+      ctx.shadowBlur = 12;
+      ctx.fillStyle = rise ? '#8dffcb' : '#ff9aa6';
+      ctx.beginPath(); ctx.arc(cx, Y(lastCd.c), 2.2, 0, Math.PI * 2); ctx.fill();
+      ctx.restore();
+    }
+  }
+
+  // ── 이동평균선 ──
+  if (CHART.inds.ma) {
+    const sets = [
+      { n: 7, color: 'rgba(240,201,107,0.9)' },
+      { n: 21, color: 'rgba(90,169,255,0.85)' },
+    ];
+    for (const st of sets) {
+      ctx.beginPath();
+      let started = false;
+      for (let i = 0; i < vals.length; i++) {
+        const v = maAt(vals, st.n, i);
+        if (v == null) continue;
+        const x = X(i), y = Y(v);
+        if (!started) { ctx.moveTo(x, y); started = true; } else ctx.lineTo(x, y);
+      }
+      if (started) {
+        ctx.strokeStyle = st.color;
+        ctx.lineWidth = 1.1;
+        ctx.stroke();
+      }
+    }
+  }
+
+  // ── 거래량 미니 히스토그램 ──
+  if (volOn) {
+    const vmax = Math.max(1, ...pts.map((p) => p.v || 0));
+    const baseY = h - 3;
+    const volTop = plotB + 7;
+    const group = Math.max(2, Math.round(pts.length / 30));
+    const bars = [];
+    for (let i = 0; i < pts.length; i += group) {
+      const chunk = pts.slice(i, i + group);
+      bars.push({ v: chunk.reduce((a, c) => a + (c.v || 0), 0), rise: chunk[chunk.length - 1].p >= chunk[0].p, i, n: chunk.length });
+    }
+    const bw = Math.max(1.6, (plotR / Math.max(1, bars.length)) * 0.44);
+    for (const b of bars) {
+      if (!b.v) continue;
+      const norm = Math.sqrt(b.v / vmax);
+      const bhh = Math.max(1.4, norm * (baseY - volTop));
+      const x0 = (X(b.i) + X(Math.min(pts.length - 1, b.i + b.n - 1))) / 2;
+      const gr = ctx.createLinearGradient(0, baseY - bhh, 0, baseY);
+      if (b.rise) { gr.addColorStop(0, 'rgba(61,220,151,0.62)'); gr.addColorStop(1, 'rgba(61,220,151,0.16)'); }
+      else { gr.addColorStop(0, 'rgba(255,92,108,0.58)'); gr.addColorStop(1, 'rgba(255,92,108,0.14)'); }
+      ctx.fillStyle = gr;
+      ctx.fillRect(x0 - bw / 2, baseY - bhh, bw, bhh);
+    }
+    ctx.strokeStyle = 'rgba(255,255,255,0.055)';
+    ctx.beginPath(); ctx.moveTo(0, volTop - 2.5); ctx.lineTo(plotR, volTop - 2.5); ctx.stroke();
+  }
+
+  // ── 현재가 점선 + 우측 플로팅 가격 배지 ──
+  const lastP = pts[pts.length - 1].p;
+  const yLast = Y(lastP);
+  ctx.save();
+  ctx.setLineDash([4, 4]);
+  ctx.strokeStyle = colorSoft + '0.55)';
+  ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.moveTo(0, yLast); ctx.lineTo(plotR, yLast); ctx.stroke();
+  ctx.restore();
+  const badgeTxt = priceFmt(lastP);
+  ctx.font = '800 10px -apple-system, "Noto Sans KR", sans-serif';
+  const btw = ctx.measureText(badgeTxt).width + 12;
+  const bx = w - btw - 1;
+  const by = Math.max(1, Math.min(h - 17, yLast - 8.5));
+  const bg2 = ctx.createLinearGradient(bx, by, bx + btw, by + 17);
+  if (up) { bg2.addColorStop(0, '#2ee59a'); bg2.addColorStop(1, '#0f8a5f'); }
+  else { bg2.addColorStop(0, '#ff6d7c'); bg2.addColorStop(1, '#a01830'); }
+  ctx.save();
+  ctx.shadowColor = colorSoft + '0.5)';
+  ctx.shadowBlur = 8;
+  ctx.fillStyle = bg2;
+  roundRectPath(ctx, bx, by, btw, 17, 4.5);
   ctx.fill();
+  ctx.restore();
+  ctx.fillStyle = '#06170f';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(badgeTxt, bx + btw / 2, by + 9);
 
-  // line
-  ctx.beginPath();
-  pts.forEach((p, i) => { if (i === 0) ctx.moveTo(X(i), Y(p.p)); else ctx.lineTo(X(i), Y(p.p)); });
-  ctx.strokeStyle = color;
-  ctx.lineWidth = 1.8;
-  ctx.lineJoin = 'round';
-  ctx.stroke();
-
-  // last dot
-  const lx = X(pts.length - 1), ly = Y(pts[pts.length - 1].p);
-  ctx.beginPath(); ctx.arc(lx, ly, 3.2, 0, Math.PI * 2);
+  // ── 끝점 (정적 발광 + CSS 펄스 마커) ──
+  const lx = X(pts.length - 1), ly = Y(lastP);
+  ctx.beginPath(); ctx.arc(lx, ly, 7.5, 0, Math.PI * 2);
+  ctx.fillStyle = colorSoft + '0.16)'; ctx.fill();
+  ctx.beginPath(); ctx.arc(lx, ly, 3.6, 0, Math.PI * 2);
   ctx.fillStyle = color; ctx.fill();
-  ctx.beginPath(); ctx.arc(lx, ly, 6.5, 0, Math.PI * 2);
-  ctx.fillStyle = up ? 'rgba(61,220,151,0.2)' : 'rgba(255,92,108,0.2)'; ctx.fill();
-
-  chartGeom = { pts, X, Y, w, h, min: lo, max: hi };
-
-  // 고가/저가 기준선
-  ctx.setLineDash([3, 4]);
-  ctx.lineWidth = 1;
-  for (const [v, label] of [[hi, '고 ' + priceFmt(hi)], [lo, '저 ' + priceFmt(lo)]]) {
-    const y = Y(v);
-    ctx.strokeStyle = 'rgba(255,255,255,0.12)';
-    ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke();
+  ctx.beginPath(); ctx.arc(lx, ly, 1.5, 0, Math.PI * 2);
+  ctx.fillStyle = '#ffffff'; ctx.fill();
+  const pEl = document.getElementById('chart-pulse');
+  if (pEl) {
+    pEl.style.left = lx + 'px';
+    pEl.style.top = (cv.offsetTop + ly) + 'px';
+    pEl.style.color = color;
+    pEl.style.display = 'block';
   }
-  ctx.setLineDash([]);
 
-  // 터치/호버 십자선 + 시세 툴팁
-  if (chartHover != null && chartGeom) {
+  // ── 고가/저가 기준선 ──
+  ctx.save();
+  ctx.setLineDash([2, 5]);
+  ctx.strokeStyle = 'rgba(255,255,255,0.13)';
+  ctx.lineWidth = 1;
+  for (const v of [hi, lo]) {
+    const y = Y(v);
+    ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(plotR, y); ctx.stroke();
+  }
+  ctx.restore();
+
+  // ── 십자선 + 시세 툴팁 ──
+  if (chartHover != null) {
     const i = Math.max(0, Math.min(pts.length - 1, chartHover));
     const px = X(i), py = Y(pts[i].p);
-    ctx.strokeStyle = 'rgba(240,201,107,0.85)';
-    ctx.lineWidth = 1.2;
-    ctx.beginPath(); ctx.moveTo(px, 6); ctx.lineTo(px, h - 6); ctx.stroke();
-    ctx.beginPath(); ctx.arc(px, py, 4.5, 0, Math.PI * 2);
+    ctx.save();
+    ctx.strokeStyle = 'rgba(240,201,107,0.7)';
+    ctx.lineWidth = 1;
+    ctx.setLineDash([3, 3]);
+    ctx.beginPath(); ctx.moveTo(px, padTop - 4); ctx.lineTo(px, h - 2); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(0, py); ctx.lineTo(plotR, py); ctx.stroke();
+    ctx.restore();
+    ctx.beginPath(); ctx.arc(px, py, 4, 0, Math.PI * 2);
     ctx.fillStyle = '#f0c96b'; ctx.fill();
-    const label = `${priceFmt(pts[i].p)}G`;
-    ctx.font = '800 11px -apple-system, sans-serif';
-    const tw = ctx.measureText(label).width + 12;
-    const bx = Math.min(Math.max(2, px - tw / 2), w - tw - 2);
-    const by = Math.max(2, py - 24);
-    ctx.fillStyle = '#0b0f16';
-    ctx.strokeStyle = 'rgba(240,201,107,0.85)';
-    ctx.beginPath();
-    ctx.roundRect ? ctx.roundRect(bx, by, tw, 19, 5) : ctx.rect(bx, by, tw, 19);
-    ctx.fill(); ctx.stroke();
+    ctx.beginPath(); ctx.arc(px, py, 7.5, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(240,201,107,0.18)'; ctx.fill();
+    // 우측 현재가 태그
+    const tagW = 44;
+    const ty = Math.max(1, Math.min(h - 15, py - 7));
+    ctx.fillStyle = 'rgba(240,201,107,0.16)';
+    roundRectPath(ctx, w - tagW - 1, ty, tagW, 15, 3.5); ctx.fill();
+    ctx.strokeStyle = 'rgba(240,201,107,0.6)'; ctx.lineWidth = 1; ctx.stroke();
     ctx.fillStyle = '#ffe7ae';
-    ctx.fillText(label, bx + 6, by + 13);
+    ctx.font = '700 8.5px -apple-system, "Noto Sans KR", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(priceFmt(pts[i].p), w - tagW / 2 - 1, ty + 8);
+
+    // 툴팁 박스
+    const t = new Date(pts[i].t);
+    const hh = String(t.getHours()).padStart(2, '0');
+    const mm = String(t.getMinutes()).padStart(2, '0');
+    const ss = String(t.getSeconds()).padStart(2, '0');
+    const diff = pts[i].p - vals[0];
+    const pctv = vals[0] ? (diff / vals[0]) * 100 : 0;
+    const l1 = `${priceFmt(pts[i].p)} G`;
+    const l2 = `${hh}:${mm}:${ss} · ${pctv >= 0 ? '+' : ''}${pctv.toFixed(2)}%`;
+    const volTxt = pts[i].v ? ` · ${compact(pts[i].v)}개` : '';
+    ctx.font = '800 10px -apple-system, "Noto Sans KR", sans-serif';
+    const t1 = ctx.measureText(l1).width;
+    ctx.font = '600 8px -apple-system, "Noto Sans KR", sans-serif';
+    const t2 = ctx.measureText(l2 + volTxt).width;
+    const boxW = Math.max(t1, t2) + 16;
+    const boxH = 30;
+    const boxX = Math.min(Math.max(2, px + 10), plotR - boxW - 2);
+    const boxY = Math.max(2, Math.min(plotB - boxH - 2, py - boxH - 12));
+    ctx.fillStyle = 'rgba(10,14,21,0.94)';
+    roundRectPath(ctx, boxX, boxY, boxW, boxH, 6); ctx.fill();
+    ctx.strokeStyle = 'rgba(240,201,107,0.55)'; ctx.lineWidth = 1; ctx.stroke();
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#ffe7ae';
+    ctx.font = '800 10px -apple-system, "Noto Sans KR", sans-serif';
+    ctx.fillText(l1, boxX + 8, boxY + 11);
+    ctx.fillStyle = 'rgba(180,192,212,0.85)';
+    ctx.font = '600 8px -apple-system, "Noto Sans KR", sans-serif';
+    ctx.fillText(l2 + volTxt, boxX + 8, boxY + 23);
   }
 
   const ext = $('#chart-extremes');
   if (ext) ext.innerHTML = `<span class="up">고 ${priceFmt(hi)}</span> · <span class="down">저 ${priceFmt(lo)}</span> · 변동 <b class="${chgClass(m.changePct)}">${pct(m.changePct)}</b>`;
-  $('#chart-range').textContent = `${priceFmt(min + pad)} ~ ${priceFmt(max - pad)} G`;
+  const rng = $('#chart-range');
+  if (rng) rng.textContent = `${priceFmt(min)} ~ ${priceFmt(max)} G`;
+}
+
+function chartPointerIndex(e) {
+  const cv = $('#chart');
+  const g = chartGeom;
+  if (!cv || !g) return null;
+  const rect = cv.getBoundingClientRect();
+  const x = (e.clientX - rect.left) * (g.w / Math.max(1, rect.width));
+  const plotR = g.w - 44;
+  const i = Math.round((x / Math.max(1, plotR)) * (g.pts.length - 1));
+  return Math.max(0, Math.min(g.pts.length - 1, i));
+}
+
+function redrawChart() {
+  const m = state.data && state.data.market.find((x) => x.key === state.symbol);
+  if (m) drawChart(m);
 }
 
 function renderMyOrders(s) {
@@ -600,15 +1214,25 @@ function renderMyOrders(s) {
 
 function renderTradeFeed(s) {
   const rows = (s.trades || []).slice(0, 16);
-  $('#trade-feed').innerHTML = rows.length ? `
-    <div class="feed-head"><span>시간</span><span>종목</span><span style="text-align:right">체결가</span><span style="text-align:right">수량</span></div>
-    ${rows.map((t) => `
-    <div class="feed-row trade-row">
+  const tsig = rows.map((t) => t.t + ':' + t.price + ':' + t.qty + ':' + t.symbol).join(',');
+  if (unchanged('feed', tsig)) return;
+  let shown = rows.map((t) => {
+    const key = `${t.t}:${t.price}:${t.qty}:${t.symbol}`;
+    const fresh = state.tradeBase && !state.tradeSeen[key];
+    state.tradeSeen[key] = 1;
+    return `
+    <div class="feed-row trade-row${fresh ? ' fresh' : ''}">
       <span class="t">${timeAgo(t.t)}</span>
-      <span class="sym">${esc(t.symbolName)}</span>
+      <span class="sym"><span class="tf-ico">${ico('mat', t.symbol, '')}</span>${esc(t.symbolName)}</span>
       <span class="tp ${t.side === 'sell' ? 'down' : 'up'}">${priceFmt(t.price)}G</span>
       <span class="amt">× ${compact(t.qty)}</span>
-    </div>`).join('')}` : '<div class="empty">첫 거래를 기다리는 중</div>';
+    </div>`;
+  }).join('');
+  state.tradeBase = true;
+  if (Object.keys(state.tradeSeen).length > 400) state.tradeSeen = {};
+  $('#trade-feed').innerHTML = rows.length ? `
+    <div class="feed-head"><span>시간</span><span>종목</span><span style="text-align:right">체결가</span><span style="text-align:right">수량</span></div>${shown}`
+    : '<div class="empty">첫 거래를 기다리는 중</div>';
 }
 
 function updateOrderForm(m, s) {
@@ -745,6 +1369,10 @@ async function loadMarket(page = 0) {
 
 function renderMarket(s) {
   const items = state.marketRows || s.listings || [];
+  const msig = (state.marketRows ? 'R' : 'S') + items.length + ':' + items.slice(0, 40).map((l) => l.id + '/' + l.price + '/' + (l.item ? l.item.quality + '.' + l.item.enh : '')).join(',')
+    + '|' + (s.me.listings || []).map((l) => l.id + '/' + l.price).join(',')
+    + '|' + state.marketType + state.sort + state.marketTotal + '|' + Math.floor(s.me.gold / 8000);
+  if (unchanged('market', msig)) return;
   const avg = items.length ? Math.round(items.reduce((a, b) => a + b.price, 0) / items.length) : 0;
   const recent = s.itemTrades || [];
   const avgRecent = recent.length ? Math.round(recent.reduce((a, b) => a + b.price, 0) / recent.length) : 0;
@@ -782,8 +1410,8 @@ function renderMarket(s) {
     const def = itemMeta(s, l.item.type);
     const gr = gradeInfo(s, l.item.quality);
     return `
-    <div class="item-row" style="${gradeStyle(gr.color)}">
-      <div class="ico">${def.icon}</div>
+    <div class="item-row ${gradeCls(gr.name)}" data-grade="${gr.name}" style="${gradeStyle(gr.color)}">
+      <div class="ico">${ico('item', l.item.type, def.icon)}</div>
       <div class="imain">
         <div class="iname">${esc(def.name)} <span class="grade-badge" style="color:${gr.color}">${gr.name}</span> ${l.item.quality}% <span class="enh">+${l.item.enh}</span> <span class="listing-state">판매중</span></div>
         <div class="isub">${esc(passiveName(s, l.item.passive))} · ${priceFmt(l.price)}G · 등록 ${timeAgo(l.createdAt)}</div>
@@ -807,11 +1435,11 @@ function listingCard(l, s) {
     : diff >= 8 ? { cls: 'deal-high', text: `💎 고가 +${diff}%` }
       : { cls: 'deal-fair', text: '시세 적정' };
   return `
-  <div class="mcard" style="${gradeStyle(gr.color)}">
-    <div class="ico">${def.icon}</div>
+  <div class="mcard ${gradeCls(gr.name)}" data-grade="${gr.name}" style="${gradeStyle(gr.color)}">
+    <div class="ico">${ico('item', it.type, def.icon)}</div>
     <div class="mid">
       <div class="mname">${esc(def.name)}
-        <span class="grade-badge" style="color:${gr.color}">${gr.name}</span>
+        <span class="grade-badge ${gradeCls(gr.name)}" style="color:${gr.color}">${gr.name}</span>
         <span class="enh">+${it.enh}</span>
       </div>
       <div class="mmeta">
@@ -866,9 +1494,9 @@ function drawDrawerChart() {
   const cv = $('#drawer-chart');
   if (!cv) return;
   const rows = drawerTrades(state.drawerType || 'all').slice(0, 40).reverse();
-  const dpr = window.devicePixelRatio || 1;
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
   const w = cv.clientWidth || 300;
-  const h = 96;
+  const h = 104;
   cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);
   const ctx = cv.getContext('2d');
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -882,21 +1510,34 @@ function drawDrawerChart() {
   const ps = rows.map((r) => r.price);
   let lo = Math.min(...ps), hi = Math.max(...ps);
   if (lo === hi) { lo *= 0.98; hi *= 1.02; }
+  const pad = (hi - lo) * 0.16;
+  lo -= pad; hi += pad;
   const X = (i) => 6 + (i / (rows.length - 1)) * (w - 12);
-  const Y = (v) => h - 8 - ((v - lo) / (hi - lo)) * (h - 16);
-  ctx.strokeStyle = 'rgba(255,255,255,0.06)';
-  for (let i = 0; i < 3; i++) { const y = 8 + ((h - 16) / 3) * i; ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke(); }
+  const Y = (v) => h - 10 - ((v - lo) / (hi - lo)) * (h - 20);
+  ctx.strokeStyle = 'rgba(255,255,255,0.05)';
+  for (let i = 0; i <= 3; i++) { const y = 8 + ((h - 20) / 3) * i; ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke(); }
+  const xs = rows.map((_, i) => X(i));
+  const ys = rows.map((r) => Y(r.price));
   ctx.beginPath();
-  ctx.moveTo(X(0), h);
-  rows.forEach((r, i) => ctx.lineTo(X(i), Y(r.price)));
-  ctx.lineTo(X(rows.length - 1), h);
+  smoothLine(ctx, xs, ys);
+  ctx.lineTo(xs[xs.length - 1], h);
+  ctx.lineTo(xs[0], h);
   ctx.closePath();
   const grad = ctx.createLinearGradient(0, 0, 0, h);
-  grad.addColorStop(0, 'rgba(240,201,107,0.22)'); grad.addColorStop(1, 'rgba(0,0,0,0)');
+  grad.addColorStop(0, 'rgba(240,201,107,0.30)');
+  grad.addColorStop(0.6, 'rgba(240,201,107,0.08)');
+  grad.addColorStop(1, 'rgba(0,0,0,0)');
   ctx.fillStyle = grad; ctx.fill();
+  ctx.save();
+  ctx.shadowColor = 'rgba(240,201,107,0.55)';
+  ctx.shadowBlur = 8;
   ctx.beginPath();
-  rows.forEach((r, i) => { if (i === 0) ctx.moveTo(X(i), Y(r.price)); else ctx.lineTo(X(i), Y(r.price)); });
-  ctx.strokeStyle = '#f0c96b'; ctx.lineWidth = 1.6; ctx.stroke();
+  smoothLine(ctx, xs, ys);
+  ctx.strokeStyle = '#f0c96b'; ctx.lineWidth = 1.8; ctx.lineJoin = 'round'; ctx.stroke();
+  ctx.restore();
+  const lx = xs[xs.length - 1], ly = ys[ys.length - 1];
+  ctx.beginPath(); ctx.arc(lx, ly, 3.2, 0, Math.PI * 2); ctx.fillStyle = '#ffd98a'; ctx.fill();
+  ctx.beginPath(); ctx.arc(lx, ly, 7, 0, Math.PI * 2); ctx.fillStyle = 'rgba(240,201,107,0.18)'; ctx.fill();
 }
 
 function openMarketDrawer(type) {
@@ -907,6 +1548,10 @@ function openMarketDrawer(type) {
 
 // ── 제작・강화 ───────────────────────────────────────────────
 function renderCraft(s) {
+  const csig = state.craftGroup + '|' + Object.entries(s.me.inv).map(([k, v]) => k + ':' + v).join(',')
+    + '|' + (s.me.items || []).map((i) => i.uid + i.quality + '.' + i.enh + (i.listed ? 'L' : '')).join(',')
+    + '|' + (s.me.equipped || []).map((i) => i.uid + i.quality + '.' + i.enh).join(',');
+  if (unchanged('craft', csig)) return;
   $('#craft-filters').innerHTML = groupChips(state.craftGroup, 'cgroup');
   const allRecipes = Object.entries(s.recipes || {}).sort((a, b) => a[1].base - b[1].base);
   const types = marketTypesFor(state.craftGroup);
@@ -916,12 +1561,12 @@ function renderCraft(s) {
   $('#recipes').innerHTML = recipes.map(([key, r]) => {
     const mats = r.recipe.map((m) => {
       const have = s.me.inv[m.key] || 0;
-      return `<span class="mat-chip ${have >= m.qty ? 'ok' : 'lack'}">${m.icon} ${m.name} ${num(have)}/${num(m.qty)}</span>`;
+      return `<span class="mat-chip ${have >= m.qty ? 'ok' : 'lack'}"><span class="mc-ico">${ico('mat', m.key, m.icon)}</span>${m.name} ${num(have)}/${num(m.qty)}</span>`;
     }).join('');
     const can = r.recipe.every((m) => (s.me.inv[m.key] || 0) >= m.qty);
     return `<div class="recipe${can ? ' can' : ''}">
       <div class="recipe-top">
-        <span class="ico">${r.icon}</span>
+        <span class="ico">${ico('item', key, r.icon)}</span>
         <span class="rname">${r.name}${r.tier ? `<span class="rtier">T${r.tier}</span>` : ''}</span>
         <span class="rval">${compact(r.base)}G</span>
         <button class="mini-btn ${can ? 'buy' : ''}" data-craft="${key}" ${can ? '' : 'disabled'}>제작</button>
@@ -940,7 +1585,7 @@ function renderCraft(s) {
   $('#supply-list').innerHTML = (s.economy.supply || []).map((x) => {
     const pctLeft = x.total ? (x.remaining / x.total) * 100 : 0;
     return `<div class="supply-row">
-      <div class="top"><span><b>${esc(x.name)}</b></span>
+      <div class="top"><span><span class="sup-ico">${ico('mat', x.key, '◈')}</span><b>${esc(x.name)}</b></span>
         <span>잔여 ${compact(x.remaining)} / ${compact(x.total)} · <span class="consumed">소모 ${compact(x.consumed)}</span></span></div>
       <div class="supply-bar"><i style="width:${pctLeft}%"></i></div>
     </div>`;
@@ -978,8 +1623,8 @@ function itemRow(it, s, showCraft) {
   const cost = enhanceCostOf(s, it);
   const now = itemCalc(s, it);
   const nxt = itemCalc(s, it, it.enh + 1);
-  return `<div class="item-row${fresh ? ' fresh' : ''}" style="${gradeStyle(it.gradeColor)}">
-    <div class="ico">${it.icon}</div>
+  return `<div class="item-row${fresh ? ' fresh' : ''} ${gradeCls(it.grade)}" data-grade="${it.grade}" style="${gradeStyle(it.gradeColor)}">
+    <div class="ico">${ico('item', it.type, it.icon)}</div>
     <div class="imain">
       <div class="iname">${esc(it.typeName)}
         <span class="grade-badge" style="color:${it.gradeColor}">${it.grade}</span>
@@ -1004,6 +1649,13 @@ function itemRow(it, s, showCraft) {
 
 // ── 내 자산 ─────────────────────────────────────────────────
 function renderAssets(s) {
+  const asig = Object.entries(s.me.inv).map(([k, v]) => k + ':' + v).join(',')
+    + '|' + (s.me.items || []).map((i) => i.uid + i.quality + '.' + i.enh + (i.listed ? 'L' : '')).join(',')
+    + '|' + (s.me.equipped || []).map((i) => i.uid).join(',')
+    + '|' + (s.me.pending || []).map((p) => p.symbol + p.filled + '/' + p.remaining).join(',')
+    + '|' + state.assetTier + '|' + s.me.reputation + '|' + s.me.slots + '|' + s.me.guildId
+    + '|' + (s.me.inbound || []).length;
+  if (unchanged('assets', asig)) return;
   const guild = s.guilds.find((g) => g.id === s.me.guildId);
   const equippedInc = (s.me.equipped || []).reduce((a, b) => a + b.income, 0);
   const heldInc = (s.me.items || []).filter((i) => !i.equipped).reduce((a, b) => a + b.income * 0.1, 0);
@@ -1049,7 +1701,7 @@ function renderAssets(s) {
     const pend = pendingBy[m.key] || 0;
     const fresh = have > 0 && isFresh(state.newMats, m.key);
     return `<div class="material${fresh ? ' fresh' : ''}${pend ? ' waiting' : ''}">
-      <div class="mn">${m.icon} ${esc(m.name)}${fresh ? ' <span class="new-badge">NEW</span>' : ''}</div>
+      <div class="mn"><span class="mic">${ico('mat', m.key, m.icon)}</span>${esc(m.name)}${fresh ? ' <span class="new-badge">NEW</span>' : ''}</div>
       <div class="mv">${num(have)}</div>
       ${pend ? `<div class="mpend">+${num(pend)}개 입고 대기 중</div>` : ''}
       <div class="mval">≈ ${compact(have * m.last)} G</div>
@@ -1085,16 +1737,15 @@ function renderInboundPanel(s) {
 }
 
 // ── 길드 ────────────────────────────────────────────────────
-function logIcon(text) {
-  if (/제작/.test(text)) return '⚒️';
-  if (/강화/.test(text)) return '✨';
-  if (/구매|매수|사들/.test(text)) return '🛒';
-  if (/처분|매도|내놓/.test(text)) return '💸';
-  if (/가입|탈퇴/.test(text)) return '🏛️';
-  if (/배당/.test(text)) return '💰';
-  if (/블록딜/.test(text)) return '📦';
-  if (/세계가 열렸/.test(text)) return '🌅';
-  return '•';
+function logKind(text) {
+  if (/제작/.test(text)) return 'craft';
+  if (/강화|상향/.test(text)) return 'enh';
+  if (/구매|매수|사들/.test(text)) return 'buy';
+  if (/처분|매도|내놓/.test(text)) return 'sell';
+  if (/가입|탈퇴/.test(text)) return 'guild';
+  if (/배당/.test(text)) return 'div';
+  if (/블록딜/.test(text)) return 'block';
+  return 'etc';
 }
 
 function renderGuild(s) {
@@ -1138,6 +1789,7 @@ function renderGuild(s) {
   const blocks = s.blockOffers || [];
   $('#block-offers').innerHTML = blocks.length ? blocks.map((b) => `
     <div class="block-card">
+      <span class="block-ico">${b.iconKey ? ico(b.kind === 'material' ? 'mat' : 'item', b.iconKey, '') : ''}</span>
       <div class="bmain">
         <div class="bt">${b.kind === 'material' ? `${b.name} ${num(b.qty)}개` : `${b.name}${b.item ? ` ${b.item.quality}% +${b.item.enh}` : ''}`}</div>
         <div class="bs">${esc(b.guildName)} 전용 · ${b.kind === 'material' ? `단가 ${priceFmt(b.unitPrice)}G` : '고급 완제품'} ${b.available ? '' : '· 가입 필요'}</div>
@@ -1171,7 +1823,7 @@ function renderGuild(s) {
     </div>`).join('');
 
   $('#ai-log').innerHTML = (s.aiLog || []).slice(0, 10).map((l) => `
-    <div class="feed-row log-row"><span class="t">${timeAgo(l.t)}</span><span class="log-ico">${logIcon(l.text)}</span><span>${esc(l.text)}</span></div>`).join('');
+    <div class="feed-row log-row"><span class="t">${timeAgo(l.t)}</span><span class="log-ico log-${logKind(l.text)}"></span><span>${esc(l.text)}</span></div>`).join('');
 
   const e = s.economy;
   $('#world-stats').innerHTML = `
@@ -1310,7 +1962,7 @@ function openSellModal(uid) {
     title: `${item.typeName} 판매 등록`,
     html: `
       <div style="display:flex;gap:8px;align-items:center;margin-bottom:8px">
-        <span style="font-size:22px">${item.icon}</span>
+        <span class="modal-ico">${ico('item', item.type, item.icon)}</span>
         <div><b style="color:${item.gradeColor}">${item.grade} ${item.quality}% +${item.enh}</b>
         <div style="font-size:10px;color:var(--dim)">${esc(item.passive.name)} · 적정가 ${priceFmt(item.value)}G</div></div>
       </div>
@@ -1332,8 +1984,8 @@ function openEquipPicker(slotIndex) {
   const cands = (s.me.items || []).filter((i) => !i.equipped && !i.listed).sort((a, b) => b.value - a.value);
   const html = cands.length ? `<div class="pick-list">${cands.slice(0, 12).map((it) => `
     <div class="item-row" style="${gradeStyle(it.gradeColor)}">
-      <div class="ico">${it.icon}</div>
-      <div class="imain"><div class="iname">${esc(it.typeName)} <span class="grade-badge" style="color:${it.gradeColor}">${it.grade}</span> ${it.quality}% <span class="enh">+${it.enh}</span></div>
+      <div class="ico">${ico('item', it.type, it.icon)}</div>
+      <div class="imain"><div class="iname">${esc(it.typeName)} <span class="grade-badge ${gradeCls(it.grade)}" style="color:${it.gradeColor}">${it.grade}</span> ${it.quality}% <span class="enh">+${it.enh}</span></div>
       <div class="isub">${esc(it.passive.label)} · 명성 +${it.reputation} · ${compact(it.value)}G</div></div>
       <button class="mini-btn buy" data-act="equip" data-uid="${it.uid}">장착</button>
     </div>`).join('')}</div>` : '<div class="empty">장착할 장신구를 보유하고 있지 않습니다. 오픈마켓에서 구매하거나 제작하세요</div>';
@@ -1345,8 +1997,9 @@ function openCraftResult(it) {
   const s = state.data;
   openModal({
     title: '제작 완료',
-    html: `<div class="result-card" style="${gradeStyle(it.gradeColor)}">
-      <div class="rc-ico">${it.icon}</div>
+    html: `<div class="result-card ${gradeCls(it.grade)}" style="${gradeStyle(it.gradeColor)}">
+      <div class="rc-glow"></div>
+      <div class="rc-ico">${ico('item', it.type, it.icon)}</div>
       <div class="rc-name">${esc(it.typeName)} <span class="grade-badge" style="color:${it.gradeColor}">${it.grade}</span></div>
       <div class="qbar big" style="${gradeStyle(it.gradeColor)}"><i style="width:${it.quality}%"></i></div>
       <div class="rc-quality" style="color:${it.gradeColor}">품질 ${it.quality}%</div>
@@ -1360,6 +2013,18 @@ function openCraftResult(it) {
     okText: '바로 장착하고 닫기',
     cancelText: '닫기',
     onOk: () => sendAction('equip', { uid: it.uid }),
+  });
+  resultFx(it, 'craft');
+}
+
+function resultFx(it, kind) {
+  requestAnimationFrame(() => {
+    SFX.play(kind);
+    const icoEl = document.querySelector('#modal-body .rc-ico') || document.querySelector('#modal-body');
+    if (!icoEl) return;
+    FX.init();
+    const rare = it && (it.grade === '전설' || it.grade === '신화');
+    celebrate(rare ? 'myth' : 'normal', icoEl);
   });
 }
 
@@ -1386,8 +2051,9 @@ function openEnhanceResult(r) {
   const eq = !!it.equipped;
   openModal({
     title: '강화 성공',
-    html: `<div class="result-card" style="${gradeStyle(it.gradeColor)}">
-      <div class="rc-ico">${it.icon}</div>
+    html: `<div class="result-card ${gradeCls(it.grade)}" style="${gradeStyle(it.gradeColor)}">
+      <div class="rc-glow"></div>
+      <div class="rc-ico">${ico('item', it.type, it.icon)}</div>
       <div class="rc-name">${esc(it.typeName)} <span class="enh big pop">+${it.enh}</span></div>
       <div class="qbar big" style="${gradeStyle(it.gradeColor)}"><i style="width:${it.quality}%"></i></div>
       <div class="rc-quality" style="color:${it.gradeColor}">${it.grade} ${it.quality}% · ${esc(it.passive.name)}</div>
@@ -1399,6 +2065,7 @@ function openEnhanceResult(r) {
     </div>`,
     okText: '닫기', hideCancel: true,
   });
+  resultFx(it, 'enhance');
 }
 
 function openUpgradeResult(r) {
@@ -1408,9 +2075,10 @@ function openUpgradeResult(r) {
   const eq = !!it.equipped;
   openModal({
     title: '품질 상향 성공',
-    html: `<div class="result-card" style="${gradeStyle(it.gradeColor)}">
-      <div class="rc-ico">${it.icon}</div>
-      <div class="rc-name">${esc(it.typeName)} <span class="grade-badge" style="color:${it.gradeColor}">${it.grade}</span></div>
+    html: `<div class="result-card ${gradeCls(it.grade)}" style="${gradeStyle(it.gradeColor)}">
+      <div class="rc-glow"></div>
+      <div class="rc-ico">${ico('item', it.type, it.icon)}</div>
+      <div class="rc-name">${esc(it.typeName)} <span class="grade-badge ${gradeCls(it.grade)}" style="color:${it.gradeColor}">${it.grade}</span></div>
       <div class="qbar big" style="${gradeStyle(it.gradeColor)}"><i style="width:${it.quality}%"></i></div>
       <div class="rc-quality pop" style="color:${it.gradeColor}">품질 ${pv ? pv.before.quality : it.quality}% → ${it.quality}% (+${r.gain})</div>
       <div class="rc-rows">${pv && eq ? previewRows(pv.before, pv.after, 'player') : ''}
@@ -1420,6 +2088,7 @@ function openUpgradeResult(r) {
     </div>`,
     okText: '닫기', hideCancel: true,
   });
+  resultFx(it, 'upgrade');
 }
 
 $('#market-more').addEventListener('click', () => loadClaimMore());
@@ -1498,6 +2167,51 @@ syncFsBtn();
     if (!fsActive()) document.body.classList.remove('fs-fallback');
     syncFsBtn();
   }));
+
+// ── 차트 컨트롤 · 아이콘 주입 · 사운드 토글 ─────────────────
+function syncChartBtns() {
+  $$('#chart-mode button').forEach((b) => b.classList.toggle('on', b.dataset.cmode === CHART.mode));
+  $$('#chart-ind button').forEach((b) => b.classList.toggle('on', !!CHART.inds[b.dataset.ind]));
+}
+const chartModeEl = $('#chart-mode');
+if (chartModeEl) {
+  chartModeEl.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-cmode]');
+    if (!b || b.dataset.cmode === CHART.mode) return;
+    CHART.mode = b.dataset.cmode;
+    localStorage.setItem('aurelia_chart_mode', CHART.mode);
+    syncChartBtns();
+    SFX.play('tick');
+    redrawChart();
+  });
+}
+const chartIndEl = $('#chart-ind');
+if (chartIndEl) {
+  chartIndEl.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-ind]');
+    if (!b) return;
+    CHART.inds[b.dataset.ind] = !CHART.inds[b.dataset.ind];
+    localStorage.setItem('aurelia_chart_inds', JSON.stringify(CHART.inds));
+    syncChartBtns();
+    SFX.play('tick');
+    redrawChart();
+  });
+}
+syncChartBtns();
+
+$$('.tabbar .tab-ico[data-ico]').forEach((el) => { el.innerHTML = uiIco(el.dataset.ico); });
+$$('[data-ui]').forEach((el) => { const svgStr = uiIco(el.dataset.ui); if (svgStr) el.innerHTML = svgStr; });
+syncSoundBtn();
+const soundBtn = $('#sound-btn');
+if (soundBtn) {
+  soundBtn.addEventListener('click', () => {
+    SFX.muted = !SFX.muted;
+    localStorage.setItem('aurelia_muted', SFX.muted ? '1' : '0');
+    syncSoundBtn();
+    if (!SFX.muted) SFX.play('buy');
+    toast(SFX.muted ? '효과음을 껐습니다' : '효과음을 켰습니다', false, 'ok');
+  });
+}
 
 // 첫 방문 가이드(폐기) — 앱은 안내 문구 없이 바로 쓰도록 구성됨
 

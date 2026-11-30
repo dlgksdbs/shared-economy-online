@@ -42,6 +42,7 @@ class World {
     this.lastPrice = {};
     this.openPrice = {};
     this.volume24 = {};
+    this.histVol = {};            // 5초 시세 구간별 체결 수량
     this.feePool = 0;
     this.feesCollected = 0;
     this.guilds = {};
@@ -64,6 +65,7 @@ class World {
       this.lastPrice[k] = C.MATERIALS[k].base;
       this.openPrice[k] = C.MATERIALS[k].base;
       this.volume24[k] = { qty: 0, notional: 0, events: [] };
+      this.histVol[k] = 0;              // 현재 5초 시세 구간의 체결 수량 (차트 거래량 막대)
       this.stats.consumed[k] = 0;
     }
     for (const t of C.ITEM_TYPE_KEYS) this.demandIndex[t] = 1;
@@ -226,6 +228,8 @@ class World {
       if (this.lastPrice[k] == null) this.lastPrice[k] = C.MATERIALS[k].base;
       if (this.openPrice[k] == null) this.openPrice[k] = C.MATERIALS[k].base;
       if (!this.volume24[k]) this.volume24[k] = { qty: 0, notional: 0, events: [] };
+      if (this.histVol == null) this.histVol = {};
+      if (this.histVol[k] == null) this.histVol[k] = 0;
       if (this.stats.consumed[k] == null) this.stats.consumed[k] = 0;
       if (!this.pulses[k]) this.pulses[k] = nextPulse(this, this.tick);
     }
@@ -520,6 +524,7 @@ class World {
 
     const v = this.volume24[symbol];
     v.qty += qty; v.notional += gross;
+    this.histVol[symbol] = (this.histVol[symbol] || 0) + qty;
     v.events.push({ t: now(), qty, notional: gross });
     this.lastPrice[symbol] = price;
 
@@ -961,7 +966,8 @@ class World {
     if (this.tick % C.HISTORY_EVERY === 0) {
       for (const k of C.MATERIAL_KEYS) {
         const p = this.lastPrice[k];
-        this.history[k].push({ t, p });
+        this.history[k].push({ t, p, v: this.histVol[k] || 0 });
+        this.histVol[k] = 0;
         if (this.history[k].length > C.HISTORY_POINTS) this.history[k].shift();
       }
     }
@@ -1126,6 +1132,7 @@ class World {
         blocks.push({
           ...o,
           guildName: g.name, guildColor: g.color,
+          iconKey: o.kind === 'material' ? o.symbol : (this.items.get(o.itemUid) ? this.items.get(o.itemUid).type : null),
           name: o.kind === 'material' ? C.MATERIALS[o.symbol].name : (this.items.get(o.itemUid) ? C.ITEM_TYPES[this.items.get(o.itemUid).type].name : '완제품'),
           item: o.kind === 'item' ? this.viewItem(this.items.get(o.itemUid), me) : null,
           available: me && me.guildId === g.id,
@@ -1199,7 +1206,7 @@ class World {
       listings: [...this.listings.values()],
       trades: this.trades.slice(-200), itemTrades: this.itemTrades.slice(-120),
       recentSales: this.recentSales.slice(-120),
-      books: this.books, supply: this.supply, history: this.history,
+      books: this.books, supply: this.supply, history: this.history, histVol: this.histVol,
       lastPrice: this.lastPrice, openPrice: this.openPrice, volume24: this.volume24,
       feePool: this.feePool, feesCollected: this.feesCollected,
       guilds: this.guilds, aiLog: this.aiLog.slice(-60), stats: this.stats,
@@ -1230,7 +1237,7 @@ class World {
         listings: new Map(raw.listings.map((l) => [l.id, l])),
         trades: raw.trades || [], itemTrades: raw.itemTrades || [],
         recentSales: raw.recentSales || [],
-        books: raw.books, supply: raw.supply, history: raw.history,
+        books: raw.books, supply: raw.supply, history: raw.history, histVol: raw.histVol || {},
         lastPrice: raw.lastPrice, openPrice: raw.openPrice || raw.lastPrice,
         volume24: raw.volume24, feePool: raw.feePool || 0, feesCollected: raw.feesCollected || 0,
         guilds: raw.guilds, aiLog: raw.aiLog || [], stats: raw.stats,
@@ -1410,14 +1417,19 @@ class World {
       const base = C.MATERIALS[key].base;
       let price = base * (0.97 + this.rng() * 0.05);
       const pts = [];
+      const v24 = Math.round(C.MATERIALS[key].total * 0.0004 * (0.6 + this.rng()));
       for (let i = C.HISTORY_POINTS; i >= 0; i--) {
         price = Math.max(1, price * (1 + (this.rng() - 0.5) * 0.016));
-        pts.push({ t: now() - i * C.HISTORY_EVERY * 1000, p: Math.round(price) });
+        pts.push({
+          t: now() - i * C.HISTORY_EVERY * 1000,
+          p: Math.round(price),
+          v: Math.max(0, Math.round((v24 / 17280) * (0.2 + this.rng() * 2.2))),
+        });
       }
       this.history[key] = pts.slice(-C.HISTORY_POINTS);
       this.lastPrice[key] = pts[pts.length - 1].p;
       this.openPrice[key] = pts[0].p;
-      this.volume24[key].qty = Math.round(C.MATERIALS[key].total * 0.0004 * (0.6 + this.rng()));
+      this.volume24[key].qty = v24;
       this.volume24[key].notional = this.volume24[key].qty * base;
     }
 

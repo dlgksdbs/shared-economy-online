@@ -64,7 +64,7 @@ const ok = (cond, name, extra) => {
       cards: document.querySelectorAll('#market-list .mcard').length,
       stat: card ? (card.querySelector('.statline') || {}).textContent || '' : '',
       cmp: card ? (card.querySelector('.cmp-badge') || {}).textContent || '' : '',
-      power: card ? (card.querySelector('.pw-badge') || {}).textContent || '' : '',
+      power: card ? (card.querySelector('.statline .pw') || {}).textContent || '' : '',
     };
   });
   ok(mk.cards > 0, `라이브 매물 ${mk.cards}건`, mk.cards);
@@ -76,7 +76,7 @@ const ok = (cond, name, extra) => {
   // 성능 높은순 정렬 + 필터 토글
   await page.select('#market-sort', 'power');
   await sleep(1500);
-  const sorted = await page.evaluate(() => [...document.querySelectorAll('#market-list .mcard .pw-badge')]
+  const sorted = await page.evaluate(() => [...document.querySelectorAll('#market-list .mcard .statline .pw')]
     .slice(0, 6).map((e) => Number(e.textContent.replace(/[^0-9]/g, ''))));
   ok(sorted.length > 1 && sorted[0] >= sorted[sorted.length - 1], '성능 높은순 정렬', sorted);
   await page.click('#market-better');

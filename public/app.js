@@ -748,7 +748,9 @@ const FX = {
     if (this.raf) return;
     this.last = performance.now();
     const step = (now) => {
-      const dt = Math.min(34, now - this.last); this.last = now;
+      // rAF 타임스탬프가 performance.now()보다 작을 수 있다 → 음수 dt를 0으로 막는다
+      // (그대로 두면 링 반지름이 줄어들어 canvas arc가 IndexSizeError로 터짐)
+      const dt = Math.max(0, Math.min(34, now - this.last)); this.last = now;
       this.tick(dt);
       if (this.parts.length) this.raf = requestAnimationFrame(step);
       else { this.raf = 0; this.ctx.clearRect(0, 0, this.w, this.h); }
@@ -766,7 +768,7 @@ const FX = {
       const t = p.life / p.max;
       if (t >= 1) return false;
       if (p.kind === 'ring') {
-        p.r += p.vr * k;
+        p.r = Math.max(0.5, p.r + p.vr * k);
         ctx.beginPath();
         ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
         ctx.strokeStyle = p.color;

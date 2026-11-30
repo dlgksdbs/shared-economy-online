@@ -628,3 +628,41 @@ test('AI 100명 경제 — 10분 시뮬레이션이 1초 틱에서 감당 가능
   const snap = w.snapshot(null);
   assert.ok(JSON.stringify(snap).length < 3_500_000, `스냅샷 ${JSON.stringify(snap).length} bytes`);
 });
+
+test('저장 크기 — 24시간 거래량을 분 단위 버킷으로 묶어 저장 파일이 불어나지 않는다', () => {
+  const w = new World({ seed: 55 });
+  for (let i = 0; i < 240; i++) w.advance(AI);
+  const v = w.volume24.iron_ore;
+  assert.ok(Array.isArray(v.buckets), '버킷 사용');
+  assert.ok(v.buckets.length <= 1440, `버킷 수 ${v.buckets.length} (24시간 이내)`);
+  assert.ok(v.qty > 0 && v.notional > 0, '합계 유지');
+  const volSize = JSON.stringify(w.volume24).length;
+  assert.ok(volSize < 400_000, `volume24 ${(volSize / 1024).toFixed(0)}KB`);
+
+  // 24시간이 지난 버킷은 합계에서 빠지고 버려진다
+  const oldQty = v.qty;
+  v.buckets.unshift({ t: Date.now() - 90000000, qty: 1000, notional: 100000 });
+  v.qty += 1000;
+  w.expireVolume();
+  assert.equal(v.qty, oldQty, '만료분 차감');
+  assert.ok(!v.buckets.some((b) => b.t < Date.now() - 86400000), '만료 버킷 제거');
+
+  // 구버전(events 배열) 저장본도 버킷으로 변환된다
+  const raw = JSON.parse(JSON.stringify({
+    version: 1, seed: 1, tick: 5, seq: 2, players: [], items: [], orders: [], listings: [],
+    trades: [], itemTrades: [], recentSales: [], books: w.books, supply: w.supply,
+    history: w.history, histVol: w.histVol, lastPrice: w.lastPrice, openPrice: w.openPrice,
+    volume24: {}, feePool: 0, feesCollected: 0, guilds: w.guilds, aiLog: [], stats: w.stats,
+    demandIndex: w.demandIndex, aiCursor: 0, pulses: {},
+  }));
+  for (const k of C.MATERIAL_KEYS) raw.volume24[k] = { qty: 300, notional: 3000, events: [{ t: 1000, qty: 100, notional: 1000 }, { t: 2000, qty: 200, notional: 2000 }] };
+  const fs = require('fs'); const os = require('os'); const path = require('path');
+  const f = path.join(os.tmpdir(), 'aurelia-voltest-' + Date.now() + '.json');
+  fs.writeFileSync(f, JSON.stringify(raw));
+  const w2 = World.load(f, fs);
+  fs.unlinkSync(f);
+  assert.ok(Array.isArray(w2.volume24.iron_ore.buckets), 'events → buckets 변환');
+  assert.equal(w2.volume24.iron_ore.buckets.length, 1, '같은 분은 하나로');
+  assert.equal(w2.volume24.iron_ore.buckets[0].qty, 300, '수량 합산');
+  assert.equal(w2.volume24.iron_ore.events, undefined, 'events 제거');
+});

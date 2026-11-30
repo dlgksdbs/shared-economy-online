@@ -64,7 +64,7 @@ class World {
       this.history[k] = [];
       this.lastPrice[k] = C.MATERIALS[k].base;
       this.openPrice[k] = C.MATERIALS[k].base;
-      this.volume24[k] = { qty: 0, notional: 0, events: [] };
+      this.volume24[k] = { qty: 0, notional: 0, buckets: [] };
       this.histVol[k] = 0;              // 현재 5초 시세 구간의 체결 수량 (차트 거래량 막대)
       this.stats.consumed[k] = 0;
     }
@@ -227,7 +227,20 @@ class World {
       if (!this.history[k]) this.history[k] = [];
       if (this.lastPrice[k] == null) this.lastPrice[k] = C.MATERIALS[k].base;
       if (this.openPrice[k] == null) this.openPrice[k] = C.MATERIALS[k].base;
-      if (!this.volume24[k]) this.volume24[k] = { qty: 0, notional: 0, events: [] };
+      if (!this.volume24[k]) this.volume24[k] = { qty: 0, notional: 0, buckets: [] };
+      if (this.volume24[k].events) {
+        // 구버전(이벤트 하나하나 저장) → 분 단위 버킷으로 압축
+        const byMinute = new Map();
+        for (const e of this.volume24[k].events) {
+          const bt = Math.floor((e.t || 0) / 60000) * 60000;
+          const row = byMinute.get(bt) || { t: bt, qty: 0, notional: 0 };
+          row.qty += e.qty || 0; row.notional += e.notional || 0;
+          byMinute.set(bt, row);
+        }
+        this.volume24[k].buckets = [...byMinute.values()].sort((a, b) => a.t - b.t);
+        delete this.volume24[k].events;
+      }
+      if (!Array.isArray(this.volume24[k].buckets)) this.volume24[k].buckets = [];
       if (this.histVol == null) this.histVol = {};
       if (this.histVol[k] == null) this.histVol[k] = 0;
       if (this.stats.consumed[k] == null) this.stats.consumed[k] = 0;
@@ -554,10 +567,8 @@ class World {
       price,
     });
 
-    const v = this.volume24[symbol];
-    v.qty += qty; v.notional += gross;
+    this.recordVolume(symbol, qty, gross, now());
     this.histVol[symbol] = (this.histVol[symbol] || 0) + qty;
-    v.events.push({ t: now(), qty, notional: gross });
     this.lastPrice[symbol] = price;
 
     const trade = {
@@ -1040,13 +1051,8 @@ class World {
         if (this.history[k].length > C.HISTORY_POINTS) this.history[k].shift();
       }
     }
-    // 5) 거래량 24시간 윈도우 정리
-    for (const k of C.MATERIAL_KEYS) {
-      const v = this.volume24[k];
-      while (v.events.length && v.events[0].t < t - 86400000) {
-        const e = v.events.shift(); v.qty -= e.qty; v.notional -= e.notional;
-      }
-    }
+    // 5) 거래량 24시간 윈도우 정리 (분 단위 버킷)
+    this.expireVolume(t);
     // 6) 수요 지수 갱신 (30초)
     if (this.tick % 30 === 0) {
       for (const type of C.ITEM_TYPE_KEYS) {
@@ -1100,6 +1106,39 @@ class World {
       p.orders = p.orders.filter((id) => {
         const o = this.orders.get(id); return o && o.status === 'open';
       });
+    }
+  }
+
+  // ── 24시간 거래량 (분 단위 버킷) ──────────────────────────
+  // 거래 이벤트를 하나하나 저장하면 저장 파일이 수십 MB로 불어난다(디스크 한도 위험).
+  // 분 단위로 합산해 24시간 = 1,440개 버킷/재료로 묶는다.
+  recordVolume(symbol, qty, notional, t = now()) {
+    const v = this.volume24[symbol];
+    if (!v) return;
+    if (!Array.isArray(v.buckets)) v.buckets = [];
+    v.qty += qty; v.notional += notional;
+    const bucketT = Math.floor(t / 60000) * 60000;
+    const last = v.buckets[v.buckets.length - 1];
+    if (last && last.t === bucketT) { last.qty += qty; last.notional += notional; }
+    else v.buckets.push({ t: bucketT, qty, notional });
+  }
+
+  // 24시간이 지난 버킷을 합계에서 빼고 버린다
+  expireVolume(t = now()) {
+    for (const k of C.MATERIAL_KEYS) {
+      const v = this.volume24[k];
+      if (!v) continue;
+      if (!Array.isArray(v.buckets)) v.buckets = [];
+      const cut = t - 86400000;
+      let drop = 0;
+      while (drop < v.buckets.length && v.buckets[drop].t < cut) {
+        v.qty -= v.buckets[drop].qty;
+        v.notional -= v.buckets[drop].notional;
+        drop += 1;
+      }
+      if (drop) v.buckets.splice(0, drop);
+      if (v.qty < 0) v.qty = 0;
+      if (v.notional < 0) v.notional = 0;
     }
   }
 

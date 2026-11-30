@@ -15,6 +15,10 @@ const state = {
   type: 'limit',
   marketType: 'all',
   sort: 'value',
+  tier: 0,            // 거래소 티어 필터 (0 = 전체)
+  assetTier: 0,       // 내 자산 재료 티어 필터
+  craftGroup: 'all',  // 제작 카테고리
+  symQuery: '',
   modal: null,
   lastPrices: {},
   connected: false,
@@ -363,19 +367,43 @@ function switchTab(tab) {
 }
 
 // ── 거래소 ───────────────────────────────────────────────────
+const TIERS = [0, 1, 2, 3, 4, 5];
+
+function tierChipHtml(cur, attr) {
+  return TIERS.map((t) => `<button class="chip ${cur === t ? 'on' : ''}" data-${attr}="${t}">${t ? 'T' + t : '전체'}</button>`).join('');
+}
+
+function visibleSymbols(s) {
+  const q = state.symQuery.trim().toLowerCase();
+  return s.market.filter((m) => {
+    if (state.tier && m.tier !== state.tier) return false;
+    if (q && !(m.name + ' ' + m.key).toLowerCase().includes(q)) return false;
+    return true;
+  });
+}
+
 function renderExchange(s) {
-  const m = s.market.find((x) => x.key === state.symbol) || s.market[0];
-  if (!m) return;
+  const tf = $('#tier-filters');
+  if (tf) tf.innerHTML = tierChipHtml(state.tier, 'tier');
+
+  const list = visibleSymbols(s);
+  let m = s.market.find((x) => x.key === state.symbol);
+  if (m && !list.some((x) => x.key === m.key)) m = list[0] || m;
+  if (!m) {
+    $('#symbol-chips').innerHTML = '<div class="sym-empty">해당 티어·검색어에 맞는 재료가 없습니다</div>';
+    return;
+  }
   state.symbol = m.key;
 
-  $('#symbol-chips').innerHTML = s.market.map((x) => `
+  $('#symbol-chips').innerHTML = list.length ? list.map((x) => `
     <button class="chip ${x.key === m.key ? 'on' : ''}" data-symbol="${x.key}">
       <span>${x.icon}</span><span>${esc(x.name)}</span>
-      <span class="cp">${priceFmt(x.last)}</span>
-    </button>`).join('');
+      <span class="cp chg ${chgClass(x.changePct)}">${priceFmt(x.last)}</span>
+    </button>`).join('') : '<div class="sym-empty">해당 티어·검색어에 맞는 재료가 없습니다</div>';
 
   $('#sym-name').textContent = m.name;
-  $('#sym-sub').textContent = `기초 재료 · Tier ${m.tier} · 통합 거래소`;
+  const pulse = m.pulse;
+  $('#sym-sub').innerHTML = `기초 재료 · Tier ${m.tier} · 통합 거래소${pulse ? ` · <span class="${pulse.dir > 0 ? 'up' : 'down'}">${pulse.dir > 0 ? '🔥 수요 급증' : '🧊 투매세'}</span>` : ''}`;
   $('#sym-price').innerHTML = `${priceFmt(m.last)}<small> G</small>`;
   const chg = $('#sym-change');
   chg.textContent = pct(m.changePct);
@@ -649,13 +677,29 @@ function fillQuickQty(pctv) {
 }
 
 // ── 오픈마켓 ─────────────────────────────────────────────────
-const TYPE_FILTERS = [
-  ['all', '전체'], ['ring', '반지'], ['necklace', '목걸이'], ['bracelet', '팔찌'], ['crown', '왕관'], ['relic', '유물'],
+// 완제품 22종을 한 눈에 묶는 카테고리 (모바일에서 가로 스크롤 없이 줄바꿈)
+const TYPE_GROUPS = [
+  { key: 'all', label: '전체', types: null },
+  { key: 'ring', label: '반지·귀걸이', types: ['ring', 'earring'] },
+  { key: 'neck', label: '목걸이·부적', types: ['necklace', 'amulet', 'charm'] },
+  { key: 'arm', label: '팔찌·발찌·인장', types: ['bracelet', 'anklet', 'seal'] },
+  { key: 'face', label: '브로치·가면', types: ['brooch', 'mask'] },
+  { key: 'royal', label: '왕관·성배·모래시계', types: ['crown', 'goblet', 'hourglass'] },
+  { key: 'relic', label: '유물·석판·등불', types: ['relic', 'rune_tablet', 'lantern', 'obelisk'] },
+  { key: 'myth', label: '신화·최상급', types: ['compass', 'undying_heart', 'celestial_scepter', 'seraph_wings', 'world_seed'] },
 ];
+function groupOf(key) { return TYPE_GROUPS.find((g) => g.key === key) || TYPE_GROUPS[0]; }
+function marketTypesFor(key) { return groupOf(key).types; }
+function groupChips(cur, attr) {
+  return TYPE_GROUPS.map((g) => `<button class="chip ${cur === g.key ? 'on' : ''}" data-${attr}="${g.key}">${g.label}</button>`).join('');
+}
 
 async function loadMarket(page = 0) {
   try {
-    const qs = new URLSearchParams({ token, type: state.marketType, sort: state.sort, page: String(page) });
+    const types = marketTypesFor(state.marketType);
+    const qs = new URLSearchParams({
+      token, type: types ? types.join(',') : 'all', sort: state.sort, page: String(page),
+    });
     const r = await fetch('/api/market?' + qs.toString());
     const j = await r.json();
     if (!j.ok) return;
@@ -679,10 +723,10 @@ function renderMarket(s) {
     <div class="mstat"><div class="v">${compact(avg)}</div><div class="k">평균 호가 G</div></div>
     <div class="mstat"><div class="v">${compact(avgRecent || avg)}</div><div class="k">최근 체결 G</div></div>`;
 
-  $('#market-filters').innerHTML = TYPE_FILTERS.map(([k, label]) => `
-    <button class="chip ${state.marketType === k ? 'on' : ''}" data-mfilter="${k}">${label}</button>`).join('');
+  $('#market-filters').innerHTML = groupChips(state.marketType, 'mfilter');
 
-  let rows = items.filter((l) => l.item && (state.marketType === 'all' || l.item.type === state.marketType));
+  const types = marketTypesFor(state.marketType);
+  let rows = items.filter((l) => l.item && (!types || types.includes(l.item.type)));
   const sort = state.sort;
   rows.sort((a, b) => {
     if (sort === 'priceAsc') return a.price - b.price;
@@ -769,7 +813,8 @@ function listingCard(l, s) {
 // ── 완제품 시세 드로어 ──────────────────────────────────────
 function drawerTrades(type) {
   const rows = (state.data && state.data.itemTrades) || [];
-  return rows.filter((t) => type === 'all' || t.type === type);
+  const types = marketTypesFor(type);
+  return rows.filter((t) => !types || types.includes(t.type));
 }
 
 function marketDrawerHtml() {
@@ -779,9 +824,9 @@ function marketDrawerHtml() {
   const avg = prices.length ? Math.round(prices.reduce((a, b) => a + b, 0) / prices.length) : 0;
   const hi = prices.length ? Math.max(...prices) : 0;
   const lo = prices.length ? Math.min(...prices) : 0;
-  const types = [['all', '전체'], ...TYPE_FILTERS.filter(([k]) => k !== 'all')];
+  const types = TYPE_GROUPS;
   return `
-    <div class="drawer-chips">${types.map(([k, label]) => `<button class="chip ${type === k ? 'on' : ''}" data-mtype="${k}">${label}</button>`).join('')}</div>
+    <div class="drawer-chips">${types.map((g) => `<button class="chip ${type === g.key ? 'on' : ''}" data-mtype="${g.key}">${g.label}</button>`).join('')}</div>
     <div class="drawer-stats">
       <div><span class="k">평균 체결</span><b>${compact(avg)}G</b></div>
       <div><span class="k">최고</span><b class="up">${compact(hi)}G</b></div>
@@ -841,7 +886,13 @@ function openMarketDrawer(type) {
 
 // ── 제작・강화 ───────────────────────────────────────────────
 function renderCraft(s) {
-  $('#recipes').innerHTML = Object.entries(s.recipes || {}).map(([key, r]) => {
+  $('#craft-filters').innerHTML = groupChips(state.craftGroup, 'cgroup');
+  const allRecipes = Object.entries(s.recipes || {}).sort((a, b) => a[1].base - b[1].base);
+  const types = marketTypesFor(state.craftGroup);
+  const recipes = allRecipes.filter(([key]) => !types || types.includes(key));
+  const cnt = $('#recipe-count');
+  if (cnt) cnt.textContent = `${recipes.length} / ${allRecipes.length}종 · 재료는 영구 소모`;
+  $('#recipes').innerHTML = recipes.map(([key, r]) => {
     const mats = r.recipe.map((m) => {
       const have = s.me.inv[m.key] || 0;
       return `<span class="mat-chip ${have >= m.qty ? 'ok' : 'lack'}">${m.icon} ${m.name} ${num(have)}/${num(m.qty)}</span>`;
@@ -850,7 +901,7 @@ function renderCraft(s) {
     return `<div class="recipe">
       <div class="recipe-top">
         <div class="ico">${r.icon}</div>
-        <div class="rname">${r.name}</div>
+        <div class="rname">${r.name}${r.tier ? `<span class="rtier">T${r.tier}</span>` : ''}</div>
         <div class="rval">기본가 ${compact(r.base)}G</div>
       </div>
       <div class="mats">${mats}</div>
@@ -964,7 +1015,13 @@ function renderAssets(s) {
   const pendingBy = {};
   for (const p of s.me.pending || []) pendingBy[p.symbol] = (pendingBy[p.symbol] || 0) + p.remaining;
 
-  $('#materials').innerHTML = s.market.map((m) => {
+  const atf = $('#asset-tier-filters');
+  if (atf) atf.innerHTML = tierChipHtml(state.assetTier, 'atier');
+  const shown = s.market.filter((m) => !state.assetTier || m.tier === state.assetTier);
+  const mc = $('#mat-count');
+  if (mc) mc.textContent = `${shown.length} / ${s.market.length}종`;
+
+  $('#materials').innerHTML = shown.map((m) => {
     const have = s.me.inv[m.key] || 0;
     const pend = pendingBy[m.key] || 0;
     const fresh = have > 0 && isFresh(state.newMats, m.key);
@@ -1119,12 +1176,24 @@ function renderGuild(s) {
 
 // ── 이벤트 ──────────────────────────────────────────────────
 document.addEventListener('click', (e) => {
-  const t = e.target.closest('[data-act], [data-symbol], [data-tab], [data-mfilter], [data-side], [data-type], [data-pct], [data-craft], [data-price], [data-slot], [data-mtype]');
+  const t = e.target.closest('[data-act], [data-symbol], [data-tab], [data-mfilter], [data-side], [data-type], [data-pct], [data-craft], [data-price], [data-slot], [data-mtype], [data-tier], [data-atier], [data-cgroup]');
   if (!t) return;
 
   if (t.dataset.tab) return switchTab(t.dataset.tab);
   if (t.dataset.price) return pickBookPrice(Number(t.dataset.price), t.dataset.book);
   if (t.dataset.slot != null) return openEquipPicker(Number(t.dataset.slot));
+  if (t.dataset.tier != null && t.dataset.tier !== '') {
+    state.tier = Number(t.dataset.tier);
+    return renderExchange(state.data);
+  }
+  if (t.dataset.atier != null && t.dataset.atier !== '') {
+    state.assetTier = Number(t.dataset.atier);
+    return renderAssets(state.data);
+  }
+  if (t.dataset.cgroup) {
+    state.craftGroup = t.dataset.cgroup;
+    return renderCraft(state.data);
+  }
   if (t.dataset.mtype) {
     state.drawerType = t.dataset.mtype;
     $('#modal-body').innerHTML = marketDrawerHtml();
@@ -1176,6 +1245,7 @@ $('#order-submit').addEventListener('click', submitOrder);
 $('#order-qty').addEventListener('input', () => updateOrderForm(state.data.market.find((x) => x.key === state.symbol), state.data));
 $('#order-price').addEventListener('input', () => updateOrderForm(state.data.market.find((x) => x.key === state.symbol), state.data));
 $('#market-sort').addEventListener('change', (e) => { state.sort = e.target.value; state.marketRows = null; loadMarket(0); });
+$('#sym-search').addEventListener('input', (e) => { state.symQuery = e.target.value || ''; renderExchange(state.data); });
 
 // 차트 터치/호버 → 십자선 + 시세 툴팁 (터치로 고정, 다른 곳을 누르면 해제)
 const chartEl = $('#chart');

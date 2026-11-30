@@ -52,6 +52,7 @@ app.get('/api/market', (req, res) => {
   const token = String(req.query.token || '');
   const p = token ? world.createHuman(token, String(req.query.name || '')) : null;
   const type = String(req.query.type || 'all');
+  const wanted = type === 'all' ? null : new Set(type.split(',').map((s) => s.trim()).filter((k) => Object.prototype.hasOwnProperty.call(C.ITEM_TYPES, k)));
   const sort = String(req.query.sort || 'value');
   const page = Math.max(0, Math.min(200, parseInt(req.query.page || '0', 10) || 0));
   const size = 40;
@@ -61,7 +62,7 @@ app.get('/api/market', (req, res) => {
   };
   let rows = [...world.listings.values()].filter((l) => {
     const it = world.items.get(l.itemUid);
-    return it && (type === 'all' || it.type === type);
+    return it && (!wanted || wanted.has(it.type));
   });
   const q = (l) => (world.items.get(l.itemUid) || {});
   if (sort === 'priceAsc') rows.sort((a, b) => a.price - b.price);

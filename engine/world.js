@@ -11,6 +11,18 @@ function emptyInv() {
   return o;
 }
 
+// 재료별 수요 파동을 하나 뽑는다 — 급등(1) · 투매(-1) · 잠잠(0)
+function nextPulse(w, tick) {
+  const r = w.rng();
+  if (r < 0.44) {
+    return { dir: 1, intensity: U.round(0.5 + w.rng() * 1.9, 2), until: tick + 25 + Math.floor(w.rng() * 85) };
+  }
+  if (r < 0.84) {
+    return { dir: -1, intensity: U.round(0.45 + w.rng() * 1.7, 2), until: tick + 20 + Math.floor(w.rng() * 70) };
+  }
+  return { dir: 0, intensity: 0, until: tick + 12 + Math.floor(w.rng() * 30) };
+}
+
 class World {
   constructor(opts = {}) {
     this.seed = opts.seed != null ? opts.seed : 20261130;
@@ -40,6 +52,7 @@ class World {
       exchangeTrades: 0, itemTrades: 0, aiActions: 0, consumed: {},
     };
     this.demandIndex = {};
+    this.pulses = {};            // 재료별 수요 파동(급등/투매 사이클)
     this.aiCursor = 0;
     this.dirty = false;
     this.seq = 1;
@@ -54,6 +67,7 @@ class World {
       this.stats.consumed[k] = 0;
     }
     for (const t of C.ITEM_TYPE_KEYS) this.demandIndex[t] = 1;
+    for (const k of C.MATERIAL_KEYS) this.pulses[k] = nextPulse(this, 0);
     for (const g of C.GUILDS) {
       this.guilds[g.id] = { treasury: emptyInv(), members: [], dividendsPaid: 0, blockOffers: [] };
     }
@@ -162,9 +176,194 @@ class World {
       .sort((a, b) => (b.orders[0] ? b.orders[0].t : 0) - (a.orders[0] ? a.orders[0].t : 0));
   }
 
+  // ── 호가창 다이어트 / 구버전 세계 이전 ──────────────────
+  // 호가 한 단계가 너무 두꺼우면(과거 시드) 가격이 밀리지 않는다.
+  // 초과 잔량은 주인에게 되돌려 세계 총수량을 건드리지 않는다.
+  thinBooks() {
+    let trimmed = 0;
+    for (const key of C.MATERIAL_KEYS) {
+      const book = this.books[key];
+      if (!book) continue;
+      const cap = this.bookLevelQty(key);
+      for (const side of ['bids', 'asks']) {
+        for (const o of book[side] || []) {
+          if (!o || o.remaining <= cap) continue;
+          const excess = o.remaining - cap;
+          const p = this.players.get(o.ownerId);
+          if (o.side === 'sell') {
+            o.remaining = cap;
+            if (p) p.inv[o.symbol] = (p.inv[o.symbol] || 0) + excess;
+          } else {
+            const refund = o.price * excess;
+            o.remaining = cap;
+            o.escrow = Math.max(0, (o.escrow || 0) - refund);
+            if (p) { p.gold += refund; p.totalSpent -= refund; }
+          }
+          trimmed += excess;
+        }
+      }
+    }
+    if (trimmed > 0) this.dirty = true;
+    return trimmed;
+  }
+
+  migrate() {
+    this.pulses = this.pulses || {};
+    this.mm = this.players.get('mm_pool') || null;
+    if (!this.mm) {
+      this.mm = {
+        id: 'mm_pool', name: '아우렐리아 유동성 풀', kind: 'mm', disposition: null,
+        gold: 12000000, inv: emptyInv(), items: [], equipped: [], guildId: null,
+        orders: [], listings: [], createdAt: now(), lastActive: now(),
+        incomeCache: 0, totalEarned: 0, totalSpent: 0, sells: 0, buys: 0,
+      };
+      this.players.set(this.mm.id, this.mm);
+    }
+    for (const k of C.MATERIAL_KEYS) {
+      if (!this.books[k]) this.books[k] = { bids: [], asks: [] };
+      if (this.supply[k] == null) this.supply[k] = C.MATERIALS[k].total;
+      if (!this.history[k]) this.history[k] = [];
+      if (this.lastPrice[k] == null) this.lastPrice[k] = C.MATERIALS[k].base;
+      if (this.openPrice[k] == null) this.openPrice[k] = C.MATERIALS[k].base;
+      if (!this.volume24[k]) this.volume24[k] = { qty: 0, notional: 0, events: [] };
+      if (this.stats.consumed[k] == null) this.stats.consumed[k] = 0;
+      if (!this.pulses[k]) this.pulses[k] = nextPulse(this, this.tick);
+    }
+    for (const t of C.ITEM_TYPE_KEYS) if (this.demandIndex[t] == null) this.demandIndex[t] = 1;
+    this.seedMissingMaterials();
+    this.thinBooks();
+    this.stabilizeBook();
+    return this;
+  }
+
+  // 구버전 세계(재료 6종 시절)를 불러올 때, 새로 추가된 재료를 창세기와 같은 비율로 배분한다
+  seedMissingMaterials() {
+    const ais = [...this.players.values()].filter((p) => p.kind === 'ai');
+    const mm = this.mm;
+    for (const k of C.MATERIAL_KEYS) {
+      let held = 0;
+      for (const p of this.players.values()) held += p.inv[k] || 0;
+      for (const g of Object.values(this.guilds)) held += g.treasury[k] || 0;
+      const total = C.MATERIALS[k].total;
+      if (held > total * 0.5) continue;
+      const rest = total - held;
+      const aiShare = Math.floor(rest * 0.70);
+      const bookShare = Math.floor(rest * 0.04);
+      const guildShare = rest - aiShare - bookShare;
+      let left = aiShare;
+      for (let i = 0; i < ais.length; i++) {
+        const take = i === ais.length - 1 ? left : Math.floor((aiShare / ais.length) * (0.7 + this.rng() * 0.6));
+        const q = Math.max(0, Math.min(left, take));
+        ais[i].inv[k] = (ais[i].inv[k] || 0) + q;
+        left -= q;
+      }
+      if (left > 0 && ais[0]) ais[0].inv[k] += left;
+      if (mm) mm.inv[k] = (mm.inv[k] || 0) + bookShare;
+      const parts = [0.5, 0.3, 0.2];
+      C.GUILDS.forEach((g, i) => {
+        const q = Math.floor(guildShare * parts[i]);
+        if (this.guilds[g.id]) this.guilds[g.id].treasury[k] = (this.guilds[g.id].treasury[k] || 0) + q;
+      });
+      this.log(`${C.MATERIALS[k].name} 신규 재료가 세계에 공급되었습니다`, 'system');
+    }
+  }
+
+  // ── 호가창 유동성 유지 (아우렐리아 유동성 풀) ─────────────────
+  // AI 호가가 소진돼도 최소 몇 단계의 얇은 호가가 항상 남게 한다.
+  // 풀은 세계 총량 4%(창세기 배정)에서만 덜어 쓰고, 새 재료를 만들지 않는다.
+  stabilizeBook() {
+    const mm = this.mm || this.players.get('mm_pool');
+    if (!mm) return;
+    this.mm = mm;
+    const LADDER = 5;
+    for (const key of C.MATERIAL_KEYS) {
+      const book = this.books[key];
+      if (!book) continue;
+      const lvl = this.bookLevelQty(key);
+      const mid = Math.max(1, Math.round(this.midPrice(key)));
+      const step = Math.max(1, Math.round(mid * 0.0025));
+      // 유동성 풀은 최우선 호가보다 바깥(±1.2% 이상)에만 깔린다.
+      // 안쪽은 AI 호가가 싸우게 두고, 여기는 '바닥' 역할만 한다.
+      const edge = 0.012;
+
+      // 시세에서 멀리 남은 내 호가 회수 (재중심)
+      for (const side of ['bids', 'asks']) {
+        for (const o of [...book[side]]) {
+          if (o.ownerId !== mm.id) continue;
+          const far = side === 'asks' ? o.price > mid * (1 + edge + 0.035) : o.price < mid * (1 - edge - 0.035);
+          if (far) this.cancelOrder(mm.id, o.id, true);
+        }
+      }
+
+      const haveAt = (side, price) => (book[side] || []).some((o) => o.price === price && o.remaining > 0);
+      let askLv = 0;
+      for (let i = 0; i < LADDER + 2; i++) {
+        const price = Math.round(mid * (1 + edge) + step * i);
+        if (haveAt('asks', price)) { askLv++; continue; }
+        if (askLv >= LADDER) break;
+        const qty = Math.max(1, Math.round(lvl * (0.45 + this.rng() * 0.7)));
+        if ((mm.inv[key] || 0) < qty) break;
+        if (this.bestBid(key) != null && price <= this.bestBid(key)) continue;
+        const r = this.placeOrder(mm.id, { symbol: key, side: 'sell', price, qty });
+        if (r.ok) askLv++;
+      }
+      let bidLv = 0;
+      for (let i = 0; i < LADDER + 2; i++) {
+        const price = Math.max(1, Math.round(mid * (1 - edge) - step * i));
+        if (haveAt('bids', price)) { bidLv++; continue; }
+        if (bidLv >= LADDER) break;
+        const qty = Math.max(1, Math.round(lvl * (0.45 + this.rng() * 0.7)));
+        if (mm.gold < price * qty) break;
+        if (this.bestAsk(key) != null && price >= this.bestAsk(key)) continue;
+        const r = this.placeOrder(mm.id, { symbol: key, side: 'buy', price, qty });
+        if (r.ok) bidLv++;
+      }
+    }
+    this.dirty = true;
+  }
+
   // ── 주문/거래소 ───────────────────────────────────────────
   bestBid(symbol) { const b = this.books[symbol]; return b && b.bids[0] ? b.bids[0].price : null; }
   bestAsk(symbol) { const b = this.books[symbol]; return b && b.asks[0] ? b.asks[0].price : null; }
+
+  // 호가 한 단계의 기준 수량 (가격이 높을수록 잔량은 적게 → 단계별 금액은 비슷)
+  bookLevelQty(symbol) {
+    const def = C.MATERIALS[symbol];
+    if (!def) return C.BOOK_MIN_QTY;
+    return U.clamp(Math.round(C.BOOK_LEVEL_NOTIONAL / Math.max(1, def.base)), C.BOOK_MIN_QTY, C.BOOK_MAX_QTY);
+  }
+
+  // 재료별 수요 파동 — AI 호가 공격 방향·강도를 결정한다
+  pulseOf(symbol) {
+    const p = this.pulses[symbol];
+    if (!p || this.tick >= p.until) return { dir: 0, intensity: 0, until: this.tick };
+    return p;
+  }
+
+  updatePulses() {
+    for (const k of C.MATERIAL_KEYS) {
+      const p = this.pulses[k];
+      if (p && this.tick < p.until) continue;
+      this.pulses[k] = nextPulse(this, this.tick);
+    }
+  }
+
+  // 호가 단계를 가격별로 합산해 돌려준다 (같은 가격에 여러 주문이 쌓이는 것을 한 단계로 표시)
+  bookSide(symbol, side, limit = 12) {
+    const b = this.books[symbol];
+    const arr = b ? b[side] : null;
+    if (!arr || !arr.length) return [];
+    const out = [];
+    for (const o of arr) {
+      if (!o || o.remaining <= 0) continue;
+      const last = out[out.length - 1];
+      if (last && last.price === o.price) { last.qty += o.remaining; continue; }
+      if (out.length >= limit) break;
+      out.push({ price: o.price, qty: o.remaining });
+    }
+    return out;
+  }
+
   midPrice(symbol) {
     const bb = this.bestBid(symbol); const ba = this.bestAsk(symbol);
     if (bb != null && ba != null) return (bb + ba) / 2;
@@ -350,7 +549,7 @@ class World {
     if (player) player.listings = player.listings;
   }
 
-  cancelOrder(playerId, orderId) {
+  cancelOrder(playerId, orderId, silent = false) {
     const p = this.players.get(playerId);
     const order = this.orders.get(orderId);
     if (!p || !order) return { ok: false, error: '주문을 찾을 수 없습니다' };
@@ -372,7 +571,7 @@ class World {
     order.status = 'canceled';
     p.orders = p.orders.filter((id) => id !== orderId);
     this.dirty = true;
-    this.log(`${p.name} 님이 ${C.MATERIALS[order.symbol].name} ${order.side === 'buy' ? '매수' : '매도'} 주문을 취소했습니다`, 'human');
+    if (!silent) this.log(`${p.name} 님이 ${C.MATERIALS[order.symbol].name} ${order.side === 'buy' ? '매수' : '매도'} 주문을 취소했습니다`, 'human');
     return { ok: true };
   }
 
@@ -745,7 +944,7 @@ class World {
 
     // 2) AI 활동
     if (agentsModule) {
-      const n = Math.min(8, Math.max(3, Math.ceil(this.players.size / 6)));
+      const n = Math.min(12, Math.max(4, Math.ceil(this.players.size / 5)));
       for (let i = 0; i < n; i++) {
         const ais = [...this.players.values()].filter((p) => p.kind === 'ai');
         if (!ais.length) break;
@@ -755,22 +954,25 @@ class World {
       }
     }
 
-    // 3) 시세 샘플링 (20초 · 최근 20분)
-    if (this.tick % 20 === 0) {
+    // 3) 수요 파동 갱신 (재료별 급등/투매 사이클)
+    this.updatePulses();
+
+    // 4) 시세 샘플링 (5초 · 최근 10분)
+    if (this.tick % C.HISTORY_EVERY === 0) {
       for (const k of C.MATERIAL_KEYS) {
         const p = this.lastPrice[k];
         this.history[k].push({ t, p });
-        if (this.history[k].length > 60) this.history[k].shift();
+        if (this.history[k].length > C.HISTORY_POINTS) this.history[k].shift();
       }
     }
-    // 4) 거래량 24시간 윈도우 정리
+    // 5) 거래량 24시간 윈도우 정리
     for (const k of C.MATERIAL_KEYS) {
       const v = this.volume24[k];
       while (v.events.length && v.events[0].t < t - 86400000) {
         const e = v.events.shift(); v.qty -= e.qty; v.notional -= e.notional;
       }
     }
-    // 5) 수요 지수 갱신 (30초)
+    // 6) 수요 지수 갱신 (30초)
     if (this.tick % 30 === 0) {
       for (const type of C.ITEM_TYPE_KEYS) {
         const sales = this.recentSales.filter((s) => s.type === type && s.t > t - 600000).length;
@@ -780,13 +982,14 @@ class World {
         const idx = 1 + Math.min(0.3, sales * 0.012) - Math.min(0.18, listings * 0.006);
         this.demandIndex[type] = U.round(U.clamp(idx, 0.85, 1.3), 3);
       }
-    }
-    // 6) 수수료 배당 (60초)
+    }    // 7) 수수료 배당 (60초)
     if (this.tick % C.DIVIDEND_EVERY === 0) this.payDividends();
-    // 7) 블록딜 재고 (120초)
+    // 8) 블록딜 재고 (120초)
     if (this.tick % C.BLOCK_REFRESH_EVERY === 0) this.refreshBlockOffers();
-    // 8) 종료 주문 정리
+    // 9) 종료 주문 정리
     if (this.tick % 120 === 0) this.prune();
+    // 10) 호가창 유동성 유지 (4초 주기 · 즉시 되채우지 않게)
+    if (this.tick % 4 === 0) this.stabilizeBook();
     this.dirty = true;
   }
 
@@ -873,9 +1076,10 @@ class World {
       last, open, changePct: open ? U.round(((last - open) / open) * 100, 2) : 0,
       bestBid: this.bestBid(key), bestAsk: this.bestAsk(key),
       volume24: this.volume24[key].qty, notional24: this.volume24[key].notional,
-      history: hist.slice(-60),
-      asks: book.asks.slice(0, 12).map((o) => ({ price: o.price, qty: o.remaining })),
-      bids: book.bids.slice(0, 12).map((o) => ({ price: o.price, qty: o.remaining })),
+      history: hist.slice(-C.HISTORY_POINTS),
+      asks: this.bookSide(key, 'asks', 12),
+      bids: this.bookSide(key, 'bids', 12),
+      pulse: (() => { const p = this.pulseOf(key); return p.dir ? { dir: p.dir, intensity: p.intensity } : null; })(),
       askDepth: book.asks.reduce((s, o) => s + o.remaining, 0),
       bidDepth: book.bids.reduce((s, o) => s + o.remaining, 0),
     };
@@ -899,6 +1103,7 @@ class World {
     const listings = [...lm.values()].sort((a, b) => a.price - b.price).map((l) => this.listingView(l, true));
 
     const rankings = [...this.players.values()]
+      .filter((p) => p.kind !== 'mm')
       .sort((a, b) => b.gold - a.gold).slice(0, 12)
       .map((p, i) => ({
         rank: i + 1, id: p.id, name: p.name, kind: p.kind,
@@ -955,6 +1160,7 @@ class World {
       },
       recipes: Object.fromEntries(Object.entries(C.ITEM_TYPES).map(([key, def]) => [key, {
         name: def.name, icon: def.icon, base: def.base,
+        tier: Math.max(...Object.keys(def.recipe).map((mk) => C.MATERIALS[mk].tier)),
         recipe: Object.entries(def.recipe).map(([mk, qty]) => ({
           key: mk, name: C.MATERIALS[mk].name, icon: C.MATERIALS[mk].icon, qty,
         })),
@@ -997,7 +1203,7 @@ class World {
       lastPrice: this.lastPrice, openPrice: this.openPrice, volume24: this.volume24,
       feePool: this.feePool, feesCollected: this.feesCollected,
       guilds: this.guilds, aiLog: this.aiLog.slice(-60), stats: this.stats,
-      demandIndex: this.demandIndex, aiCursor: this.aiCursor,
+      demandIndex: this.demandIndex, aiCursor: this.aiCursor, pulses: this.pulses,
     };
     try {
       fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -1029,9 +1235,11 @@ class World {
         volume24: raw.volume24, feePool: raw.feePool || 0, feesCollected: raw.feesCollected || 0,
         guilds: raw.guilds, aiLog: raw.aiLog || [], stats: raw.stats,
         demandIndex: raw.demandIndex || {}, aiCursor: raw.aiCursor || 0,
+        pulses: raw.pulses || {},
         rng: U.mulberry32((raw.seed || 1) + (raw.tick || 0)), dirty: false,
       });
       for (const k of C.MATERIAL_KEYS) if (!w.books[k]) w.books[k] = { bids: [], asks: [] };
+      w.migrate();
       return w;
     } catch (e) {
       return null;
@@ -1055,12 +1263,23 @@ class World {
       ais.push(p);
     }
 
-    // 재료 분배: AI 보유 70% / 호가창 4% / 길드 금고 26%
+    // 호가창 유동성 풀 — 세계 재료 4%와 운영 골드를 보유한 마켓 메이커
+    const mm = {
+      id: 'mm_pool', name: '아우렐리아 유동성 풀', kind: 'mm', disposition: null,
+      gold: 15000000, inv: emptyInv(), items: [], equipped: [], guildId: null,
+      orders: [], listings: [], createdAt: now(), lastActive: now(),
+      incomeCache: 0, totalEarned: 0, totalSpent: 0, sells: 0, buys: 0,
+    };
+    this.players.set(mm.id, mm);
+    this.mm = mm;
+
+    // 재료 분배: AI 보유 70% / 호가창 유동성 풀 4% / 길드 금고 26%
     for (const key of C.MATERIAL_KEYS) {
       const total = C.MATERIALS[key].total;
       const aiShare = Math.floor(total * 0.70);
       const bookShare = Math.floor(total * 0.04);
       const guildShare = total - aiShare - bookShare;
+      mm.inv[key] += bookShare;
 
       let left = aiShare;
       for (let i = 0; i < ais.length; i++) {
@@ -1078,34 +1297,35 @@ class World {
         this.guilds[g.id].treasury[key] += q;
       });
 
-      // 호가창 시드 (매도 12단계 / 매수 8단계)
+      // 호가창 시드 — 얇게, 대신 단계는 촘촘하게(매도 10단계 / 매수 8단계).
+      // 한 단계의 잔량을 bookLevelQty 수준으로 줄여 실제 체결이 호가를 밀 수 있게 한다.
       const base = C.MATERIALS[key].base;
       const tickSize = Math.max(1, Math.round(base * 0.012));
-      const perLevel = Math.floor(bookShare / 20);
+      const perLevel = this.bookLevelQty(key);
       const marketMakers = ais.filter((p) => p.disposition === 'normal' || p.disposition === 'artisan');
-      for (let lvl = 0; lvl < 12; lvl++) {
+      for (let lvl = 0; lvl < C.BOOK_ASK_LEVELS; lvl++) {
         const price = base + tickSize * (lvl + 1);
-        const qty = Math.max(1, Math.floor(perLevel * (0.7 + this.rng() * 0.7)));
+        const qty = Math.max(1, Math.round(perLevel * (0.55 + this.rng() * 1.05)));
         const maker = marketMakers[(lvl + C.MATERIAL_KEYS.indexOf(key)) % marketMakers.length];
         const donor = (maker.inv[key] || 0) >= qty ? maker : ais.find((p) => (p.inv[key] || 0) >= qty);
         if (!donor) continue;
         this.placeOrder(donor.id, { symbol: key, side: 'sell', price, qty });
       }
 
-      // 매수 시드 (소량)
+      // 매수 시드 (소량, 얇게)
       const bidders = ais.filter((p) => p.disposition === 'normal' || p.disposition === 'greedy' || p.disposition === 'collector');
-      for (let lvl = 0; lvl < 8; lvl++) {
+      for (let lvl = 0; lvl < C.BOOK_BID_LEVELS; lvl++) {
         const bidder = bidders[(lvl * 3 + 1) % bidders.length];
         const price = Math.max(1, base - tickSize * (lvl + 1));
-        const valueBudget = 25000 + this.rng() * 35000;
-        const qty = Math.max(1, Math.min(Math.round(perLevel * 0.3), Math.floor(valueBudget / price)));
+        const valueBudget = 18000 + this.rng() * 26000;
+        const qty = Math.max(1, Math.min(Math.round(perLevel * (0.4 + this.rng() * 0.8)), Math.floor(valueBudget / price)));
         if (bidder.gold < price * qty) continue;
         this.placeOrder(bidder.id, { symbol: key, side: 'buy', price, qty });
       }
     }
 
     // 완제품 시드: AI들이 제작한 장신구 + 오픈마켓 등록
-    const seedCount = Math.max(18, Math.round(ais.length * 1.6));
+    const seedCount = Math.max(48, Math.round(ais.length * 2.4));
     for (let i = 0; i < seedCount; i++) {
       const ai = ais[i % ais.length];
       const type = C.ITEM_TYPE_KEYS[i % C.ITEM_TYPE_KEYS.length];
@@ -1162,9 +1382,9 @@ class World {
       if (g) { ai.guildId = g.id; this.guilds[g.id].members.push(ai.id); }
     });
 
-    // 오픈마켓 시드 매물: 전용 완제품 30점을 만들어 즉시 등록
+    // 오픈마켓 시드 매물: 전용 완제품을 만들어 즉시 등록
     let listed = 0;
-    const marketSeed = 30;
+    const marketSeed = 66;
     for (let i = 0; i < marketSeed; i++) {
       const ai = ais[i % ais.length];
       const type = C.ITEM_TYPE_KEYS[i % C.ITEM_TYPE_KEYS.length];
@@ -1185,16 +1405,16 @@ class World {
       listed++;
     }
 
-    // 과거 시세(차트용) 생성
+    // 과거 시세(차트용) 생성 — 5초 간격·10분 윈도우
     for (const key of C.MATERIAL_KEYS) {
       const base = C.MATERIALS[key].base;
       let price = base * (0.97 + this.rng() * 0.05);
       const pts = [];
-      for (let i = 60; i >= 0; i--) {
-        price = Math.max(1, price * (1 + (this.rng() - 0.5) * 0.012));
-        pts.push({ t: now() - i * 10000, p: Math.round(price) });
+      for (let i = C.HISTORY_POINTS; i >= 0; i--) {
+        price = Math.max(1, price * (1 + (this.rng() - 0.5) * 0.016));
+        pts.push({ t: now() - i * C.HISTORY_EVERY * 1000, p: Math.round(price) });
       }
-      this.history[key] = pts;
+      this.history[key] = pts.slice(-C.HISTORY_POINTS);
       this.lastPrice[key] = pts[pts.length - 1].p;
       this.openPrice[key] = pts[0].p;
       this.volume24[key].qty = Math.round(C.MATERIALS[key].total * 0.0004 * (0.6 + this.rng()));
@@ -1207,6 +1427,7 @@ class World {
       state.blockOffers = [];
     }
     this.refreshBlockOffers();
+    this.stabilizeBook();
 
     // AI 활동 로그 시드
     const names = ais.map((p) => p.name);

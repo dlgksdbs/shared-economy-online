@@ -52,6 +52,14 @@ function ensureMaterials(w, agent, type, budgetRatio = 0.4) {
   return ok;
 }
 
+// 상위 완제품 위주로 목표를 고른다 (bias가 클수록 기본가 높은 쪽)
+function pickTargetType(w, agent, bias = 0.5, pool = null) {
+  const keys = (pool && pool.length ? pool : C.ITEM_TYPE_KEYS)
+    .slice().sort((a, b) => C.ITEM_TYPES[a].base - C.ITEM_TYPES[b].base);
+  const f = Math.pow(w.rng(), 1 / Math.max(0.2, bias * 2));
+  return keys[Math.min(keys.length - 1, Math.floor(f * keys.length))];
+}
+
 // ── 제작 ────────────────────────────────────────────────────
 function craftAction(w, agent) {
   if (!ready(w, agent, 'craft', 45)) return false;
@@ -62,14 +70,16 @@ function craftAction(w, agent) {
     if (Object.entries(def.recipe).every(([k, q]) => (agent.inv[k] || 0) >= q)) affordable.push(type);
   }
   if (!affordable.length) {
-    // 부족한 자재를 사들인다
+    // 부족한 자재를 사들인다 (전문 제작형은 상위 완제품을 노린다)
     const target = agent.disposition === 'artisan'
-      ? C.ITEM_TYPE_KEYS[Math.floor(w.rng() * C.ITEM_TYPE_KEYS.length)]
+      ? pickTargetType(w, agent, 0.6)
       : 'ring';
     ensureMaterials(w, agent, target);
     return false;
   }
-  const type = affordable[Math.floor(w.rng() * affordable.length)];
+  const type = agent.disposition === 'artisan'
+    ? pickTargetType(w, agent, 0.55, affordable)
+    : affordable[Math.floor(w.rng() * affordable.length)];
   const res = w.craft(agent.id, type);
   if (!res.ok) return false;
   maybeLog(w, agent, `${agent.name} 님이 ${itemDesc(w, w.items.get(res.item.uid))}을(를) 제작했습니다`, 0.18);
@@ -188,11 +198,12 @@ function enhanceAction(w, agent) {
 function sellAction(w, agent) {
   if (!ready(w, agent, 'sell', 5)) return false;
   const needGold = agent.gold < 1200000;
-  // 재료 과잉 처분 (급전일 때만 시장가로 소량)
-  const keys = C.MATERIAL_KEYS.filter((k) => (agent.inv[k] || 0) > 3000);
+  // 재료 과잉 처분 (급전일 때만 시장가로 소량) — 수량이 아니라 금액 기준
+  const keys = C.MATERIAL_KEYS.filter((k) => (agent.inv[k] || 0) > 0 && (agent.inv[k] || 0) * w.midPrice(k) > 180000);
   if (needGold && keys.length && w.rng() < 0.6) {
     const key = keys[Math.floor(w.rng() * keys.length)];
-    const qty = Math.min(agent.inv[key], Math.round(200 + w.rng() * 600));
+    const priced = Math.max(1, w.midPrice(key));
+    const qty = Math.min(agent.inv[key], Math.max(1, Math.round((40000 + w.rng() * 160000) / priced)));
     const r = w.placeOrder(agent.id, { symbol: key, side: 'sell', type: 'market', qty });
     if (r.ok && r.fills.length) maybeLog(w, agent, `${agent.name} 님이 급전으로 ${C.MATERIALS[key].name} ${r.filled}개를 처분`, 0.05);
     return !!(r.ok && r.fills.length);
@@ -209,69 +220,164 @@ function sellAction(w, agent) {
   return res.ok;
 }
 
+// ── 시장가 공격 ────────────────────────────────────────────
+// 파동 방향으로 호가를 훑으며 실제 가격을 밀어낸다. 파동이 세면 여러 단계를 한 번에 뚫는다.
+function attackOne(w, agent, key, dir, lvl) {
+  const book = w.books[key];
+  if (!book) return false;
+  const side = dir > 0 ? 'buy' : dir < 0 ? 'sell' : (w.rng() < 0.5 ? 'buy' : 'sell');
+  const opp = side === 'buy' ? book.asks : book.bids;
+  if (!opp.length) return false;
+  const strong = dir !== 0 && w.rng() < 0.5;
+  const levels = strong ? 3 + Math.floor(w.rng() * 8) : 1;
+  let avail = 0;
+  for (let i = 0; i < Math.min(levels, opp.length); i++) avail += Math.max(0, opp[i].remaining);
+  if (avail <= 0) return false;
+  let qty = Math.max(1, Math.round(avail * (0.35 + w.rng() * 0.95)));
+  if (side === 'buy') {
+    const px = w.bestAsk(key) || w.midPrice(key);
+    qty = Math.min(qty, Math.floor(agent.gold / Math.max(1, px)));
+    if (qty < 1) return false;
+    const r = w.placeOrder(agent.id, { symbol: key, side: 'buy', type: 'market', qty });
+    if (r.ok && r.fills.length >= 3) {
+      maybeLog(w, agent, `${agent.name} 님이 ${C.MATERIALS[key].name} ${r.fills.length}개 호가를 훑으며 ${r.filled}개를 담았습니다`, 0.1);
+    }
+    return !!(r.ok && r.fills.length);
+  }
+  qty = Math.min(qty, agent.inv[key] || 0);
+  if (qty < 1) return false;
+  const r = w.placeOrder(agent.id, { symbol: key, side: 'sell', type: 'market', qty });
+  if (r.ok && r.fills.length >= 3) {
+    maybeLog(w, agent, `${agent.name} 님이 ${C.MATERIALS[key].name} ${r.filled}개를 시장가로 덜어냈습니다`, 0.1);
+  }
+  return !!(r.ok && r.fills.length);
+}
+
+// ── 거래 대상 ─────────────────────────────────────────────
+// AI마다 주로 담당하는 재료 2~3종을 정해 호가를 꾸준히 관리한다.
+function focusSymbols(agent) {
+  if (Array.isArray(agent.focus) && agent.focus.length) {
+    const ok = agent.focus.filter((k) => C.MATERIALS[k]);
+    if (ok.length) return ok;
+  }
+  const keys = C.MATERIAL_KEYS;
+  let h = 0;
+  for (const ch of String(agent.id)) h = (h * 31 + ch.charCodeAt(0)) % 99991;
+  const out = [];
+  for (let i = 0; i < 5; i++) out.push(keys[(h + i * 5) % keys.length]);
+  agent.focus = [...new Set(out)];
+  return agent.focus;
+}
+
+function pickSymbol(w, agent) {
+  const f = focusSymbols(agent);
+  if (f.length && w.rng() < 0.8) return f[Math.floor(w.rng() * f.length)];
+  return C.MATERIAL_KEYS[Math.floor(w.rng() * C.MATERIAL_KEYS.length)];
+}
+
+// 주문 상한에 닿았을 때 담당 종목에서 가장 오래된 호가를 회수한다
+function ensureOrderRoom(w, agent, symbol) {
+  if (agent.orders.length < C.AI_ORDER_CAP) return true;
+  const open = agent.orders.map((id) => w.orders.get(id)).filter((o) => o && o.status === 'open');
+  if (!open.length) { agent.orders = []; return true; }
+  open.sort((a, b) => {
+    const as = a.symbol === symbol ? 0 : 1;
+    const bs = b.symbol === symbol ? 0 : 1;
+    return as - bs || a.createdAt - b.createdAt;
+  });
+  w.cancelOrder(agent.id, open[0].id, true);
+  return agent.orders.length < C.AI_ORDER_CAP;
+}
+
+function hasOwnOrder(w, agent, key, side, price) {
+  for (const id of agent.orders) {
+    const o = w.orders.get(id);
+    if (o && o.status === 'open' && o.symbol === key && o.side === side && o.price === price) return true;
+  }
+  return false;
+}
+
 // ── 시세 호가 관리 ─────────────────────────────────────────
 function quoteAction(w, agent) {
-  if (!ready(w, agent, 'quote', 3)) return false;
-  if (agent.orders.length >= C.AI_ORDER_CAP) return false;
-  const key = C.MATERIAL_KEYS[Math.floor(w.rng() * C.MATERIAL_KEYS.length)];
+  if (!ready(w, agent, 'quote', 2)) return false;
+  const key = pickSymbol(w, agent);
+  const book = w.books[key];
+  if (!book) return false;
+  const def = C.MATERIALS[key];
+  const lvl = w.bookLevelQty(key);
   const mid = w.midPrice(key);
   const bb = w.bestBid(key);
   const ba = w.bestAsk(key);
-  const book = w.books[key];
+  const pulse = w.pulseOf(key);
+  const pw = pulse.intensity || 0;
+  const dir = pulse.dir || 0;
+  const dev = mid / def.base;
 
-  // 이따금 시장가로 호가를 소화해 가격을 움직인다 (유동성 충격)
-  if (w.rng() < 0.10) {
-    if (w.rng() < 0.6 && book.asks.length) {
-      const top = book.asks[0];
-      const qty = Math.max(10, Math.min(6000, Math.round(top.remaining * 0.01)));
+  // 1) 파동 방향으로 시장가 공격 (파동이 셀수록 자주·크게)
+  if (w.rng() < 0.18 + pw * 0.34) {
+    if (attackOne(w, agent, key, dir, lvl)) return true;
+  }
+
+  // 2) 기준가에서 너무 벌어지면 되돌리는 대형 주문 (넓은 밴드 — 추세는 살린다)
+  if (dev < 0.8 && book.asks.length) {
+    let avail = 0;
+    for (let i = 0; i < Math.min(5, book.asks.length); i++) avail += book.asks[i].remaining;
+    let qty = Math.max(1, Math.round(avail * (0.2 + w.rng() * 0.4)));
+    qty = Math.min(qty, Math.floor((agent.gold * 0.35) / Math.max(1, ba || mid)));
+    if (qty > 0) {
       const r = w.placeOrder(agent.id, { symbol: key, side: 'buy', type: 'market', qty });
       if (r.ok && r.fills.length) return true;
-    } else if (book.bids.length) {
-      const top = book.bids[0];
-      const qty = Math.max(10, Math.min(3000, Math.round(top.remaining * 0.01)));
-      const have = agent.inv[key] || 0;
-      const sellQty = Math.min(have, qty);
-      if (sellQty > 0) {
-        const r = w.placeOrder(agent.id, { symbol: key, side: 'sell', type: 'market', qty: sellQty });
-        if (r.ok && r.fills.length) return true;
-      }
     }
   }
-
-  const spread = 0.006 + w.rng() * 0.018;
-  const anchor = C.MATERIALS[key].base;
-  const dev = mid / anchor;
-  // 시세가 기준가에서 크게 벗어나면 되돌리는 대형 주문
-  if ((dev < 0.86 || w.rng() < 0.06) && book.asks.length) {
-    const top = book.asks[0];
-    const qty = Math.max(10, Math.min(20000, Math.round(top.remaining * (dev < 0.86 ? 0.05 : 0.01))));
-    const r = w.placeOrder(agent.id, { symbol: key, side: 'buy', type: 'market', qty });
-    if (r.ok && r.fills.length) return true;
-  }
-  if (dev > 1.28 && book.bids.length && (agent.inv[key] || 0) > 500) {
-    const top = book.bids[0];
-    const qty = Math.min(agent.inv[key], Math.max(10, Math.min(20000, Math.round(top.remaining * 0.05))));
+  if (dev > 1.35 && book.bids.length && (agent.inv[key] || 0) > lvl) {
+    let avail = 0;
+    for (let i = 0; i < Math.min(5, book.bids.length); i++) avail += book.bids[i].remaining;
+    let qty = Math.max(1, Math.round(avail * (0.2 + w.rng() * 0.45)));
+    qty = Math.min(qty, agent.inv[key] || 0);
     if (qty > 0) {
       const r = w.placeOrder(agent.id, { symbol: key, side: 'sell', type: 'market', qty });
       if (r.ok && r.fills.length) return true;
     }
   }
 
-  if (w.rng() < 0.28 && (agent.inv[key] || 0) > 1500 && (dev > 0.98 || agent.gold < 1200000)) {
-    const qty = Math.round(200 + w.rng() * 1500);
-    let price = Math.max(1, Math.round(anchor * (1 + spread)));
-    if (bb != null) price = Math.max(price, bb + 1); // 교차 금지
-    const r = w.placeOrder(agent.id, { symbol: key, side: 'sell', price, qty });
-    return r.ok;
+  // 3) 좁은 스프레드의 지정가 래더 — 시세를 따라 촘촘하게 쌓는다
+  const step = Math.max(1, Math.round(mid * 0.0022));
+  const levels = 1 + (w.rng() < 0.45 ? 1 : 0);
+  let placed = false;
+
+  const wantBid = dir >= 0 ? w.rng() < 0.85 : w.rng() < 0.45;
+  if (wantBid) {
+    const budget = Math.min(agent.gold * 0.015, 45000);
+    for (let i = 0; i < levels; i++) {
+      if (budget < lvl) break;
+      if (!ensureOrderRoom(w, agent, key)) break;
+      let price = Math.round((bb != null ? bb : mid * 0.996) - i * step);
+      price = Math.max(1, price);
+      if (ba != null && price >= ba) price = Math.max(1, ba - 1);
+      if (hasOwnOrder(w, agent, key, 'buy', price)) continue;
+      const qty = Math.max(1, Math.round((lvl * (0.4 + w.rng() * 0.9)) * (0.7 + budget / 45000 * 0.6)));
+      if (agent.gold < price * qty) continue;
+      const r = w.placeOrder(agent.id, { symbol: key, side: 'buy', price, qty });
+      if (r.ok) placed = true;
+    }
   }
-  const budget = Math.min(agent.gold * 0.05, 50000);
-  let qty = Math.max(1, Math.floor(budget / Math.max(1, mid)));
-  let price = Math.max(1, Math.round(anchor * (1 - spread)));
-  if (ba != null) price = Math.min(price, Math.max(1, ba - 1)); // 교차 금지
-  if (bb != null && price <= bb) price = bb + 1;
-  if (ba != null && price >= ba) return false;
-  const r = w.placeOrder(agent.id, { symbol: key, side: 'buy', price, qty });
-  return r.ok;
+
+  const wantAsk = dir <= 0 ? w.rng() < 0.85 : w.rng() < 0.45;
+  if (wantAsk && (agent.inv[key] || 0) > 0) {
+    for (let i = 0; i < levels; i++) {
+      if (!ensureOrderRoom(w, agent, key)) break;
+      let price = Math.round((ba != null ? ba : mid * 1.004) + i * step);
+      if (bb != null && price <= bb) price = bb + 1;
+      if (hasOwnOrder(w, agent, key, 'sell', price)) continue;
+      // 시세가 폭락 중이면 던지지 않고 버틴다 (재고가 아주 많을 때만 소량)
+      if (dev < 0.92 && (agent.inv[key] || 0) < lvl * 60) continue;
+      const qty = Math.max(1, Math.round(lvl * (0.35 + w.rng() * 0.95)));
+      if ((agent.inv[key] || 0) < qty) break;
+      const r = w.placeOrder(agent.id, { symbol: key, side: 'sell', price, qty });
+      if (r.ok) placed = true;
+    }
+  }
+  return placed;
 }
 
 function qualityAction(w, agent) {
@@ -297,6 +403,11 @@ function aiTick(w, agent) {
   agent.lastActive = Date.now();
 
   if (rng() < 0.06) equipBest(w, agent);
+
+  // 모든 AI가 담당 재료의 호가를 꾸준히 관리한다 (얇은 호가창이 비지 않도록)
+  if (rng() < 0.55) {
+    try { quoteAction(w, agent); } catch (e) { /* 개별 AI 실패는 격리 */ }
+  }
 
   const roll = rng();
   const d = agent.disposition;
@@ -324,7 +435,7 @@ function aiTick(w, agent) {
 }
 
 function ensureMaterialsWrapped(w, agent) {
-  const type = C.ITEM_TYPE_KEYS[Math.floor(w.rng() * C.ITEM_TYPE_KEYS.length)];
+  const type = agent.disposition === 'artisan' ? pickTargetType(w, agent, 0.55) : pickTargetType(w, agent, 0.35);
   return ensureMaterials(w, agent, type);
 }
 

@@ -427,3 +427,70 @@ test('저장/복원 — 상태가 그대로 재현된다', () => {
   assert.equal(w2.snapshot(w2.players.get(p.id).id).me.gold, w.snapshot(p.id).me.gold);
   fs.unlinkSync(file);
 });
+
+test('카탈로그 — 기초 재료 30종 이상 · 완제품 20종 이상 · 모든 재료가 레시피에 쓰인다', () => {
+  assert.ok(C.MATERIAL_KEYS.length >= 30, `재료 ${C.MATERIAL_KEYS.length}종`);
+  assert.ok(C.ITEM_TYPE_KEYS.length >= 20, `완제품 ${C.ITEM_TYPE_KEYS.length}종`);
+  const used = new Set();
+  for (const [key, def] of Object.entries(C.ITEM_TYPES)) {
+    assert.ok(def.base > 0 && def.rarity > 0, `${key} 기본가/희귀도`);
+    const mats = Object.keys(def.recipe);
+    assert.ok(mats.length >= 2, `${key} 레시피에 재료 2종 이상`);
+    for (const [mk, qty] of Object.entries(def.recipe)) {
+      assert.ok(C.MATERIALS[mk], `${key} 레시피의 재료 ${mk}가 카탈로그에 있어야 한다`);
+      assert.ok(Number.isInteger(qty) && qty > 0, `${key} ${mk} 수량`);
+      used.add(mk);
+    }
+  }
+  for (const k of C.MATERIAL_KEYS) {
+    assert.ok(used.has(k), `${C.MATERIALS[k].name}(${k})가 완제품 레시피에 쓰여야 한다`);
+  }
+  for (const t of [1, 2, 3, 4, 5]) {
+    assert.ok(C.MATERIAL_KEYS.filter((k) => C.MATERIALS[k].tier === t).length > 0, `Tier ${t} 재료 존재`);
+  }
+  // 모든 재료는 세계 총수량을 가진다
+  for (const k of C.MATERIAL_KEYS) assert.ok(C.MATERIALS[k].total > 0, `${k} 총수량`);
+});
+
+test('거래소 — 전 재료가 호가창·시세·총량·차트를 갖춘다', () => {
+  const w = new World({ seed: 31 });
+  const snap = w.snapshot(null);
+  assert.equal(snap.market.length, C.MATERIAL_KEYS.length);
+  for (const m of snap.market) {
+    assert.ok(m.asks.length > 0, `${m.name} 매도 호가`);
+    assert.ok(m.bids.length > 0, `${m.name} 매수 호가`);
+    assert.equal(m.supply, C.MATERIALS[m.key].total, `${m.name} 세계 총량`);
+    assert.ok(m.history.length >= 2, `${m.name} 시세 차트`);
+    assert.ok(m.last > 0, `${m.name} 최근가`);
+  }
+  // 호가 한 단계는 얇아야 한다 (과거 6만 개 수준의 두께 금지)
+  for (const k of C.MATERIAL_KEYS) {
+    const top = w.symbolView(k).asks[0];
+    assert.ok(top.qty <= C.BOOK_MAX_QTY * 6, `${C.MATERIALS[k].name} 최우선 매도 잔량 ${top.qty}`);
+  }
+});
+
+test('가격 변동성 — 10분 시뮬레이션에서 시세가 실제로 오르내린다', () => {
+  const w = new World({ seed: 20261130 });
+  for (let i = 0; i < 600; i++) w.advance(AI);
+  const moves = [];
+  for (const k of C.MATERIAL_KEYS) {
+    const h = w.history[k].map((p) => p.p);
+    const lo = Math.min(...h); const hi = Math.max(...h);
+    assert.ok(lo > 0, `${k} 가격 > 0`);
+    moves.push((hi - lo) / lo);
+  }
+  const sorted = [...moves].sort((a, b) => b - a);
+  const median = sorted[Math.floor(sorted.length / 2)];
+  assert.ok(sorted[0] > 0.05, `최대 변동 ${(sorted[0] * 100).toFixed(1)}%`);
+  assert.ok(median > 0.01, `변동 중간값 ${(median * 100).toFixed(1)}%`);
+  // 가격이 비정상적으로 폭주하지 않는다
+  for (const k of C.MATERIAL_KEYS) {
+    const mid = w.midPrice(k);
+    const base = C.MATERIALS[k].base;
+    assert.ok(mid > base * 0.5 && mid < base * 2.2, `${C.MATERIALS[k].name} ${Math.round(mid)} (기준 ${base})`);
+  }
+  // 모든 AI 골드가 음수가 아니다
+  for (const p of w.players.values()) assert.ok(p.gold >= -1e-6, `${p.name} gold ${p.gold}`);
+  assert.ok(w.stats.exchangeTrades > 200, `체결 ${w.stats.exchangeTrades}건`);
+});

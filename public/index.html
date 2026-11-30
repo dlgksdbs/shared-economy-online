@@ -43,6 +43,8 @@
   <main id="main">
     <!-- 거래소 -->
     <section class="tab-panel active" id="panel-exchange">
+      <div class="chips wrap" id="tier-filters"></div>
+      <input id="sym-search" class="search" placeholder="🔍 재료 이름 검색 (예: 미스릴)" autocomplete="off" />
       <div class="chips" id="symbol-chips"></div>
 
       <div class="card price-card">
@@ -59,7 +61,7 @@
           <span id="sym-supply">잔여 0</span>
         </div>
         <canvas id="chart" height="132"></canvas>
-        <div class="chart-legend"><span>최근 20분</span><span id="chart-extremes"></span><span id="chart-range">—</span></div>
+        <div class="chart-legend"><span>최근 10분</span><span ID="chart-extremes"></span><span id="chart-range">—</span></div>
       </div>
 
       <div class="card book-card">
@@ -113,7 +115,7 @@
     <section class="tab-panel" id="panel-market">
       <div class="market-stats" id="market-stats"></div>
       <button class="btn ghost slim" id="open-price-drawer">📊 완제품 시세 · 실거래 내역</button>
-      <div class="chips" id="market-filters"></div>
+      <div class="chips wrap" id="market-filters"></div>
       <div class="row-between">
         <div class="section-title">완제품 매물</div>
         <select id="market-sort" class="select">
@@ -141,7 +143,8 @@
     <!-- 제작·강화 -->
     <section class="tab-panel" id="panel-craft">
       <div class="card">
-        <div class="card-title">즉시 제작 <span class="hint">재료는 영구 소모</span></div>
+        <div class="card-title">즉시 제작 <span class="hint" id="recipe-count">재료는 영구 소모</span></div>
+        <div class="chips wrap" id="craft-filters"></div>
         <div id="recipes" class="recipes"></div>
       </div>
 
@@ -179,7 +182,8 @@
       </div>
 
       <div class="card">
-        <div class="card-title">보유 기초 재료</div>
+        <div class="card-title">보유 기초 재료 <span class="hint" id="mat-count"></span></div>
+        <div class="chips wrap" id="asset-tier-filters"></div>
         <div id="materials" class="materials"></div>
       </div>
 

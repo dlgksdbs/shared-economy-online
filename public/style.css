@@ -1147,7 +1147,8 @@ main { padding: 10px 12px 8px; }
 
 /* ── 판매 완료 배너 ─────────────────────────────────── */
 .sale-banner {
-  position: fixed; left: 50%; bottom: calc(84px + env(safe-area-inset-bottom));
+  /* 토스트(bottom: 84px)와 겹치지 않게 그 위에 띄운다 */
+  position: fixed; left: 50%; bottom: calc(140px + env(safe-area-inset-bottom));
   transform: translateX(-50%) translateY(14px);
   width: calc(100% - 24px); max-width: 440px;
   display: flex; align-items: center; gap: 9px;

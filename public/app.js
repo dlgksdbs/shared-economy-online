@@ -866,7 +866,9 @@ function drawChart(m) {
   const Y = (v) => plotB - ((v - min) / (max - min)) * (plotB - padTop);
   chartGeom = { pts, X, Y, w, h, min: lo, max: hi };
 
-  // ── 그리드 + 우측 가격 눈금 ──
+  // ── 그리드 + 우측 가격 눈금 (현재가 배지와 겹치는 눈금은 생략) ──
+  const lastP0 = pts[pts.length - 1].p;
+  const yLast0 = Y(lastP0);
   ctx.font = '600 8.5px -apple-system, "Noto Sans KR", sans-serif';
   ctx.textBaseline = 'middle';
   const rows = 4;
@@ -876,6 +878,7 @@ function drawChart(m) {
     ctx.strokeStyle = i === 0 || i === rows ? 'rgba(255,255,255,0.09)' : 'rgba(255,255,255,0.045)';
     ctx.lineWidth = 1;
     ctx.beginPath(); ctx.moveTo(0, y + 0.5); ctx.lineTo(plotR, y + 0.5); ctx.stroke();
+    if (Math.abs(y - yLast0) < 11) continue;
     ctx.fillStyle = 'rgba(139,151,171,0.72)';
     ctx.textAlign = 'left';
     ctx.fillText(priceFmt(v), plotR + 5, y);
@@ -967,7 +970,7 @@ function drawChart(m) {
         h: Math.max(...ps), l: Math.min(...ps),
       });
     }
-    const bw = Math.max(3, (plotR / candles.length) * 0.56);
+    const bw = Math.max(3.2, (plotR / candles.length) * 0.62);
     for (const cd of candles) {
       const cx = (X(cd.i0) + X(cd.i1)) / 2;
       const rise = cd.c >= cd.o;

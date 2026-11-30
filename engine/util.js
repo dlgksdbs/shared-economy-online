@@ -1,6 +1,10 @@
 'use strict';
 
-const { GRADES, ITEM_TYPES, PASSIVES, MATERIALS, ENH_STEP, ENH_VALUE_STEP, POWER_WEIGHT } = require('./config');
+const {
+  GRADES, ITEM_TYPES, PASSIVES, MATERIALS,
+  ENH_INCOME, ENH_INCOME_PASSIVE, ENH_REP, ENH_REP_PASSIVE, ENH_BONUS, ENH_BONUS_CAP, ENH_FEE, ENH_STEP, ENH_VALUE_STEP,
+  POWER_WEIGHT,
+} = require('./config');
 
 function mulberry32(seed) {
   let a = seed >>> 0;
@@ -42,36 +46,46 @@ function qualityLabel(quality) {
   return `${g.name} ${quality}%`;
 }
 
-// 강화 1당 성능 배율 — 기본 성능의 6%씩 완만하게 (조금만 더 좋아지게)
-function enhMul(enh) {
+// 강화 추가 보너스 — 강화 1단계마다 +0.6%씩(최대 +25강 = +15%). 예전 공식에 얹혀서 강화할수록 조금씩 더 강해진다.
+function enhBonus(enh) {
+  const e = Math.max(0, Number(enh) || 0);
+  return 1 + ENH_BONUS * Math.min(e, ENH_BONUS_CAP);
+}
+
+// 수수료 감소용 강화 배율 — 기본 성능의 6%씩 (1.1에서도 예전보다 높았다)
+function enhFeeMul(enh) {
   const e = Math.max(0, Number(enh) || 0);
   return 1 + ENH_STEP * e;
 }
 
 // 완제품의 초당 패시브 수입 (착용 시 100%, 보유 시 HOLD_RATIO)
-// 기본치는 품질 비례, 강화는 기본 성능에 +6%씩 곱해진다.
+// 기본치는 품질 비례, 강화는 1.1 이전처럼 +1당 +2.2 (황금 수급은 +0.05 추가) + 단계 보너스.
 function itemIncome(item) {
   const t = ITEM_TYPES[item.type];
   if (!t) return 0;
-  const base = (item.quality / 100) * 12.5;
+  const e = Math.max(0, Number(item.enh) || 0);
+  const base = (item.quality / 100) * 12.5 + e * ENH_INCOME;
   let mul = 1;
-  if (item.passive && item.passive.key === 'income') mul += 0.9 + item.quality / 90;
+  if (item.passive && item.passive.key === 'income') mul += 0.9 + item.quality / 90 + e * ENH_INCOME_PASSIVE;
   if (item.passive && item.passive.key === 'harvest') mul += 0.10 + item.quality / 700;
-  return round(base * enhMul(item.enh) * mul * (t.rarity || 1), 2);
+  return round(base * mul * enhBonus(e) * (t.rarity || 1), 2);
 }
 
 function itemReputation(item) {
   const t = ITEM_TYPES[item.type] || { rarity: 1 };
-  let rep = item.quality * 0.9 * (t.rarity || 1);
+  const e = Math.max(0, Number(item.enh) || 0);
+  let rep = item.quality * 0.9 + e * ENH_REP;
   if (item.passive && item.passive.key === 'reputation') {
-    rep += item.quality * 0.52;
+    rep += item.quality * 0.52 + e * ENH_REP_PASSIVE;
   }
-  return Math.round(rep * enhMul(item.enh));
+  return Math.round(rep * (t.rarity || 1) * enhBonus(e));
 }
 
+// 수수료 감소 — 1.1 이전의 +0.2%p/강 위에 기본 성능 6%씩 배수를 얹어 예전보다도 지금보다도 낮지 않다.
 function itemFeeReduction(item) {
   if (!item.passive || item.passive.key !== 'trade') return 0;
-  return clamp((0.03 + item.quality * 0.0009) * enhMul(item.enh), 0, 0.55);
+  const e = Math.max(0, Number(item.enh) || 0);
+  return clamp((0.03 + item.quality * 0.0009) * enhFeeMul(e) + ENH_FEE * e, 0, 0.55);
 }
 
 // 종합 성능 점수 — 카드마다 비교할 수 있는 하나의 숫자
@@ -101,7 +115,7 @@ function baseItemValue(item) {
   const t = ITEM_TYPES[item.type];
   if (!t) return 0;
   const q = 0.55 + item.quality / 100;
-  const e = 1 + item.enh * ENH_VALUE_STEP;
+  const e = 1 + Math.max(0, Number(item.enh) || 0) * ENH_VALUE_STEP;
   let passive = 1;
   if (item.passive) {
     if (item.passive.key === 'income') passive = 1.10;

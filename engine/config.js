@@ -203,9 +203,19 @@ const AI_LISTING_CAP = 9;
 const AI_CRAFT_COST_CAP = 0.55; // 보유 골드 대비 제작 허용치
 
 // ── 장신구 성능 지표 ──────────────────────────────────────
-// 강화 1당 성능 상승폭은 '기본 성능의 6%'로 완만하게 잡는다(조금만 더 좋아지게).
-const ENH_STEP = 0.06;            // 강화 +1당 성능 배율 (+6%)
-const ENH_VALUE_STEP = 0.08;      // 시세(가치)에 반영되는 강화 배율
+// 강화 성능은 AURELIA 1.1 이전(커밋 5e0e323) 공식을 그대로 복구한다 —
+//   강화 +1당 초당 골드 +2.2 · 황금 수급 +0.05 · 명성 +12 · 명성 패시브 +9.
+// 그 위에 강화 1단계마다 0.6%씩 보너스를 더 얹어 예전보다 조금씩 더 좋아지게 한다.
+// (1.1에서 이 상승폭을 '기본 성능의 6%' 배수로 바꿔 +10강 성능이 예전의 0.58배까지 떨어졌던 것을 되돌림)
+const ENH_INCOME = 2.2;           // 강화 +1당 초당 골드 (1.1 이전과 동일)
+const ENH_INCOME_PASSIVE = 0.05;  // '황금 수급' 패시브의 강화 가산 (1.1 이전과 동일)
+const ENH_REP = 12;               // 강화 +1당 명성 (1.1 이전과 동일)
+const ENH_REP_PASSIVE = 9;        // '명성' 패시브의 강화 가산 (1.1 이전과 동일)
+const ENH_BONUS = 0.006;          // 강화 +1당 추가 성능 보너스 (+0.6%씩, 예전보다 조금 더)
+const ENH_BONUS_CAP = 25;         // 보너스가 붙는 강화 단계 상한 (최대 +15%에서 유지)
+const ENH_FEE = 0.002;            // 수수료 감소 — 강화 +1당 +0.2%p (1.1 이전과 동일)
+const ENH_STEP = 0.06;            // 수수료 감소 — 강화 +1당 기본 성능의 6% (1.1에서도 예전보다 높았다)
+const ENH_VALUE_STEP = 0.14;      // 시세(가치)에 반영되는 강화 배율 (1.1 이전 0.135)
 const AI_TARGET_COUNT = 100;      // 세계를 굴리는 AI 수 (성향 5종 × 20명)
 const AI_TICK_PER_SEC = 16;       // 1초에 활동하는 AI 수 상한 (라운드로빈)
 
@@ -218,7 +228,8 @@ module.exports = {
   MATERIALS, MATERIAL_KEYS, ITEM_TYPES, ITEM_TYPE_KEYS, PASSIVES, PASSIVE_KEYS,
   GRADES, GUILDS, DISPOSITIONS, AI_ROSTER, AI_START_GOLD,
   AI_ITEM_CAP, AI_ORDER_CAP, AI_LISTING_CAP, AI_CRAFT_COST_CAP,
-  ENH_STEP, ENH_VALUE_STEP, AI_TARGET_COUNT, AI_TICK_PER_SEC, POWER_WEIGHT,
+  ENH_INCOME, ENH_INCOME_PASSIVE, ENH_REP, ENH_REP_PASSIVE, ENH_BONUS, ENH_BONUS_CAP, ENH_FEE, ENH_STEP, ENH_VALUE_STEP,
+  AI_TARGET_COUNT, AI_TICK_PER_SEC, POWER_WEIGHT,
   BOOK_LEVEL_NOTIONAL, BOOK_MIN_QTY, BOOK_MAX_QTY, BOOK_ASK_LEVELS, BOOK_BID_LEVELS,
   HISTORY_EVERY, HISTORY_POINTS,
 };

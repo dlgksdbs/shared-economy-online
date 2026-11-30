@@ -1736,13 +1736,13 @@ function itemCalc(s, it, enh, quality) {
   const q = quality == null ? it.quality : quality;
   const pk = it.passive && it.passive.key;
   let mul = 1;
-  if (pk === 'income') mul += 0.9 + q / 90;
+  if (pk === 'income') mul += 0.9 + q / 90 + e * 0.05;
   if (pk === 'harvest') mul += 0.10 + q / 700;
-  const enhMul = 1 + 0.06 * e; // 강화 +1당 기본 성능의 6%
-  const income = Math.round((q / 100) * 12.5 * enhMul * mul * rar * 100) / 100;
-  let rep = q * 0.9 * rar;
-  if (pk === 'reputation') rep += q * 0.52;
-  return { income, rep: Math.round(rep * enhMul) };
+  const bonus = 1 + 0.006 * Math.min(e, 25); // 강화 1단계마다 +0.6% (최대 +15%, 서버 engine/util.js와 동일)
+  const income = Math.round(((q / 100) * 12.5 + e * 2.2) * mul * bonus * rar * 100) / 100;
+  let rep = q * 0.9 + e * 12;
+  if (pk === 'reputation') rep += q * 0.52 + e * 9;
+  return { income, rep: Math.round(rep * rar * bonus) };
 }
 
 function enhanceCostOf(s, it) {

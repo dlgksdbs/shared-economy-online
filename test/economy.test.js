@@ -552,23 +552,83 @@ test('성능 지표 — 모든 장신구 카드가 초당·명성·수수료·�
   assert.ok(U.itemPower(high) > U.itemPower(low));
 });
 
-test('강화 — 1강당 기본 성능의 6%만 오르고, 수치는 단조 증가한다', () => {
+test('강화 — 1.1 이전 공식보다 절대 낮지 않고, 강화할수록 조금씩 더 좋아진다', () => {
+  // AURELIA 1.1 이전(커밋 5e0e323) 공식 — 이 값이 성능의 하한선이다
+  const oldIncome = (it) => {
+    const t = C.ITEM_TYPES[it.type] || { rarity: 1 };
+    const q = it.quality, e = it.enh;
+    const base = (q / 100) * 12.5 + e * 2.2;
+    let mul = 1;
+    if (it.passive && it.passive.key === 'income') mul += 0.9 + q / 90 + e * 0.05;
+    if (it.passive && it.passive.key === 'harvest') mul += 0.10 + q / 700;
+    return base * mul * (t.rarity || 1);
+  };
+  const oldRep = (it) => {
+    const t = C.ITEM_TYPES[it.type] || { rarity: 1 };
+    const q = it.quality, e = it.enh;
+    let rep = (q * 0.6 + e * 12) * (t.rarity || 1);
+    if (it.passive && it.passive.key === 'reputation') rep += q * 0.35 + e * 9;
+    return Math.round(rep);
+  };
+  const oldFee = (it) => {
+    if (!it.passive || it.passive.key !== 'trade') return 0;
+    return Math.min(0.55, Math.max(0, 0.03 + it.quality * 0.0009 + it.enh * 0.002));
+  };
+
+  const types = ['ring', 'crown', 'world_seed', 'aurelia_relic'];
+  const qualities = [1, 30, 70, 100];
+  const enhs = [0, 1, 5, 10, 16, 25, 40, 80];
+  const passives = ['income', 'reputation', 'trade', 'harvest'];
+  for (const type of types) {
+    for (const quality of qualities) {
+      for (const enh of enhs) {
+        for (const key of passives) {
+          const it = { type, quality, enh, passive: { key } };
+          const tag = `${type} ${quality}% +${enh} ${key}`;
+          // 1) 예전(5e0e323) 수치보다 절대 낮아지면 안 된다
+          assert.ok(U.itemIncome(it) >= oldIncome(it) - 0.0051, `${tag} 초당 ${U.itemIncome(it)} < 예전 ${oldIncome(it)}`);
+          assert.ok(U.itemReputation(it) >= oldRep(it), `${tag} 명성 ${U.itemReputation(it)} < 예전 ${oldRep(it)}`);
+          assert.ok(U.itemFeeReduction(it) >= oldFee(it) - 1e-12, `${tag} 수수료 ${U.itemFeeReduction(it)} < 예전 ${oldFee(it)}`);
+          // 1-1) 강화 0인 장비도 바로 직전(1.1) 수치보다 떨어지지 않는다 — 명성 기본 계수 0.9 유지
+          if (enh === 0) {
+            const t = C.ITEM_TYPES[type] || { rarity: 1 };
+            let rep11 = quality * 0.9;
+            if (key === 'reputation') rep11 += quality * 0.52;
+            assert.ok(U.itemReputation(it) >= Math.round(rep11 * (t.rarity || 1)),
+              `${tag} 명성 ${U.itemReputation(it)} < 1.1 ${Math.round(rep11 * (t.rarity || 1))}`);
+            assert.equal(U.itemIncome(it), Math.round(oldIncome(it) * 100) / 100, `${tag} 초당은 1.1 이전과 동일`);
+          }
+          // 2) 강화가 붙은 장비는 예전보다 조금 더 좋다(+3%~)
+          if (enh >= 5) {
+            const gi = U.itemIncome(it) / oldIncome(it);
+            const gr = U.itemReputation(it) / oldRep(it);
+            assert.ok(gi > 1.02 && gi < 1.3, `${tag} 초당 예전의 ${gi.toFixed(2)}배`);
+            assert.ok(gr > 1.02 && gr < 2.0, `${tag} 명성 예전의 ${gr.toFixed(2)}배`);
+          }
+        }
+      }
+    }
+  }
+
+  // 3) 강화는 단조 증가하고, 1강마다 눈에 보이게 오른다
   const base = { type: 'world_seed', quality: 100, enh: 0, passive: { key: 'income' } };
+  let prevI = -1, prevR = -1;
+  for (let e = 0; e <= 25; e++) {
+    const it = { ...base, enh: e };
+    assert.ok(U.itemIncome(it) > prevI, `+${e} 초당 증가`);
+    assert.ok(U.itemReputation(it) > prevR, `+${e} 명성 증가`);
+    prevI = U.itemIncome(it); prevR = U.itemReputation(it);
+  }
   const i0 = U.itemIncome(base);
   const i1 = U.itemIncome({ ...base, enh: 1 });
-  const i5 = U.itemIncome({ ...base, enh: 5 });
-  assert.ok(i1 > i0, '강화하면 좋아진다');
-  const step = (i1 - i0) / i0;
-  assert.ok(step > 0.055 && step < 0.065, `1강 상승폭 ${(step * 100).toFixed(1)}%`);
-  assert.ok(i5 < i0 * 1.35, `+5에서 과하게 세지지 않는다 (${(i5 / i0).toFixed(2)}배)`);
-  // 이전 공식(강화당 +2.2 고정)보다 확실히 완만하다
-  const mul = 1 + 0.9 + 100 / 90; // income 패시브 배율
-  const oldAt10 = ((100 / 100) * 12.5 + 10 * 2.2) * mul * 2.4;
-  const newAt10 = U.itemIncome({ ...base, enh: 10 });
-  assert.ok(newAt10 < oldAt10 * 0.65, `+10에서 이전의 ${(newAt10 / oldAt10).toFixed(2)}배`);
-  const rep0 = U.itemReputation(base);
-  const rep3 = U.itemReputation({ ...base, enh: 3 });
-  assert.ok(rep3 > rep0 && rep3 < rep0 * 1.25, `명성 +3에서 ${(rep3 / rep0).toFixed(2)}배`);
+  assert.ok((i1 - i0) / i0 > 0.05, `1강 상승폭 ${(((i1 - i0) / i0) * 100).toFixed(1)}%`);
+  // 강화할수록 예전 대비 이득이 커진다 (기분 좋게 조금 더)
+  const gain = (e) => U.itemIncome({ ...base, enh: e }) / oldIncome({ ...base, enh: e });
+  assert.ok(gain(20) > gain(3), `이득 폭 ${gain(3).toFixed(3)} → ${gain(20).toFixed(3)}`);
+
+  // 4) 시세(가치)도 강화로 손해 보지 않는다 — 1.1 이전 0.135/강 이상
+  const val = (e) => U.baseItemValue({ type: 'world_seed', quality: 100, enh: e, passive: { key: 'income' } });
+  assert.ok(val(20) / val(0) >= 1 + 20 * 0.135, `+20 적정가 ${(val(20) / val(0)).toFixed(2)}배`);
 });
 
 test('제작 — 궁극 유물은 32종 재료가 티어별로 여러 개씩 들어간다', () => {
@@ -665,4 +725,32 @@ test('저장 크기 — 24시간 거래량을 분 단위 버킷으로 묶어 저
   assert.equal(w2.volume24.iron_ore.buckets.length, 1, '같은 분은 하나로');
   assert.equal(w2.volume24.iron_ore.buckets[0].qty, 300, '수량 합산');
   assert.equal(w2.volume24.iron_ore.events, undefined, 'events 제거');
+});
+
+test('클라이언트 미리보기 — public/app.js의 itemCalc가 서버 공식과 정확히 같다', () => {
+  const fs = require('fs');
+  const path = require('path');
+  const src = fs.readFileSync(path.join(__dirname, '..', 'public', 'app.js'), 'utf8');
+  const m = src.match(/function itemCalc\(s, it, enh, quality\) \{[\s\S]*?\n\}/);
+  assert.ok(m, 'itemCalc 함수를 찾았다 (UI 강화 미리보기 계산)');
+  const itemMeta = (s, type) => (s.catalog && s.catalog.types && s.catalog.types[type]) || { name: type };
+  // eslint-disable-next-line no-new-func
+  const itemCalc = new Function('itemMeta', `${m[0]}\nreturn itemCalc;`)(itemMeta);
+  const s = { catalog: { types: C.ITEM_TYPES } };
+  for (const type of ['ring', 'crown', 'world_seed', 'aurelia_relic']) {
+    for (const quality of [12, 55, 100]) {
+      for (const enh of [0, 1, 7, 14, 30]) {
+        for (const key of ['income', 'reputation', 'trade', 'harvest']) {
+          const it = { type, quality, enh, passive: { key } };
+          const c = itemCalc(s, it);
+          assert.equal(c.income, U.itemIncome(it), `${type} ${quality}% +${enh} ${key} 초당`);
+          assert.equal(c.rep, U.itemReputation(it), `${type} ${quality}% +${enh} ${key} 명성`);
+          // 다음 단계 미리보기도 서버와 같아야 한다
+          const n = itemCalc(s, it, enh + 1);
+          assert.equal(n.income, U.itemIncome({ ...it, enh: enh + 1 }));
+          assert.equal(n.rep, U.itemReputation({ ...it, enh: enh + 1 }));
+        }
+      }
+    }
+  }
 });

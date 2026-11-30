@@ -41,6 +41,9 @@ const ok = (cond, name, extra) => {
   page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
   page.on('pageerror', (e) => errors.push('PAGEERROR: ' + e.message));
 
+  await page.evaluateOnNewDocument(() => {
+    try { localStorage.setItem('aurelia_token_v1', 'h_livetest_aurelia_smoke'); } catch (e) { /* ignore */ }
+  });
   await page.goto(URL, { waitUntil: 'networkidle2' });
   await page.waitForFunction(() => {
     const g = document.querySelector('#gold');

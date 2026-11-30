@@ -1575,7 +1575,6 @@ function listingCard(l, s) {
       <div class="mname">${esc(def.name)}
         <span class="grade-badge ${gradeCls(gr.name)}" style="color:${gr.color}">${gr.name}</span>
         <span class="enh">+${it.enh}</span>
-        <span class="pw-badge">⚡ ${compact(powerOf(it))}</span>
       </div>
       <div class="mmeta">
         <span>품질 <b style="color:${gr.color}">${it.quality}%</b></span>
@@ -2137,6 +2136,7 @@ function openSellModal(uid) {
         <div><b style="color:${item.gradeColor}">${item.grade} ${item.quality}% +${item.enh}</b>
         <div style="font-size:10px;color:var(--dim)">${esc(item.passive.name)} · 적정가 ${priceFmt(item.value)}G</div></div>
       </div>
+      ${statLine(item)}
       <div>희망 판매가 (G)</div>
       <input id="sell-price" inputmode="numeric" value="${Math.round(item.value)}" />
       <div style="font-size:10px;color:var(--dim);margin-top:6px">등록 즉시 서버에 잠기며, 판매 전까지 패시브 효과가 사라집니다. 수수료 3%.</div>`,
@@ -2157,7 +2157,9 @@ function openEquipPicker(slotIndex) {
     <div class="item-row" style="${gradeStyle(it.gradeColor)}">
       <div class="ico">${ico('item', it.type, it.icon)}</div>
       <div class="imain"><div class="iname">${esc(it.typeName)} <span class="grade-badge ${gradeCls(it.grade)}" style="color:${it.gradeColor}">${it.grade}</span> ${it.quality}% <span class="enh">+${it.enh}</span></div>
-      <div class="isub">${esc(it.passive.label)} · 명성 +${it.reputation} · ${compact(it.value)}G</div></div>
+      <div class="isub">${esc(it.passive.label)} · 적정 ${compact(it.value)}G</div>
+      ${statLine(it)}
+      ${compareBadge(it, s)}</div>
       <button class="mini-btn buy" data-act="equip" data-uid="${it.uid}">장착</button>
     </div>`).join('')}</div>` : '<div class="empty">장착할 장신구를 보유하고 있지 않습니다. 오픈마켓에서 구매하거나 제작하세요</div>';
   openModal({ title: `빈 슬롯 ${slotIndex + 1} — 장착할 장신구`, html, okText: '닫기', hideCancel: true });
@@ -2178,6 +2180,8 @@ function openCraftResult(it) {
         <div><span>패시브</span><b>${esc(it.passive.name)}</b></div>
         <div><span>효과</span><b>${esc(it.passive.label)}</b></div>
         <div><span>명성</span><b>+${num(it.reputation)}</b></div>
+        <div><span>초당 골드</span><b class="up">+${incomeTxt(it.income)}/s</b></div>
+        <div><span>종합 파워</span><b class="gold">⚡ ${compact(powerOf(it))}</b></div>
         <div><span>예상 시세</span><b class="gold">${compact(it.value)}G</b></div>
       </div>
     </div>`,

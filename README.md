@@ -103,7 +103,8 @@ npm install
 npm start            # http://localhost:8080
 npm test             # 엔진 20종 + 캐시 + 영구저장(persist) 테스트
 npm run test:mobile  # 390×844 실브라우저 E2E (96 checks)
-npm run test:live    # 라이브 배포 스모크 테스트
+npm run test:live    # 라이브 배포 스모크 테스트 (16 checks)
+npm run test:live2   # 라이브 1.1 기능 검증 — 성능/비교·판매 배너·궁극 유물·하단 흰 줄 45 checks
 npm run test:persist # DATA_DIR · 재시작 유지 · seed.json 복원
 ```
 

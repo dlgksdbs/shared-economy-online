@@ -13,7 +13,8 @@
     "test:mobile": "node test/mobile.js",
     "test:live": "node test/live.js",
     "test:all": "node --test test/economy.test.js && node test/cache.js && node test/persist.js && node test/mobile.js",
-    "test:persist": "node test/persist.js"
+    "test:persist": "node test/persist.js",
+    "test:live2": "node test/live-v2.js"
   },
   "engines": {
     "node": ">=18"

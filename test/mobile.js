@@ -664,7 +664,7 @@ async function pickSymbol(page, key) {
       cards: document.querySelectorAll('#market-list .mcard').length,
       stat: card ? (card.querySelector('.statline') || {}).textContent || '' : '',
       cmp: card ? (card.querySelector('.cmp-badge') || {}).textContent || '' : '',
-      power: card ? (card.querySelector('.pw-badge') || {}).textContent || '' : '',
+      power: card ? (card.querySelector('.statline .pw') || {}).textContent || '' : '',
       better: !!document.querySelector('#market-better'),
       sortVals: [...document.querySelectorAll('#market-sort option')].map((o) => o.value),
     };

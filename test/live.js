@@ -67,6 +67,8 @@ const ok = (cond, name, extra) => {
   // 실제 매수 1건
   await page.click('#order-qty');
   await page.type('#order-qty', '40');
+  await page.evaluate(() => document.querySelector('#order-submit').scrollIntoView({ block: 'center' }));
+  await sleep(200);
   await page.click('#order-submit');
   await sleep(1500);
   const toast = await page.$eval('#toast', (e) => e.textContent);
@@ -88,6 +90,29 @@ const ok = (cond, name, extra) => {
 
   const layout = await page.evaluate(() => ({ sw: document.documentElement.scrollWidth, iw: window.innerWidth }));
   ok(layout.sw <= layout.iw + 1, '390px 가로 스크롤 없음', layout);
+
+  // 전체화면 토글 ⛶
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await sleep(300);
+  await page.click('#fs-btn');
+  await sleep(700);
+  const fsOn = await page.evaluate(() => ({
+    api: !!document.fullscreenElement,
+    cls: document.body.classList.contains('fs-fallback'),
+    on: document.querySelector('#fs-btn').classList.contains('on'),
+    icon: document.querySelector('#fs-btn').textContent.trim(),
+  }));
+  ok((fsOn.api || fsOn.cls) && fsOn.on && fsOn.icon === '⤢', '전체화면 버튼 ON (API 또는 폴백)', fsOn);
+  await page.click('#fs-btn');
+  await sleep(700);
+  const fsOff = await page.evaluate(() => ({
+    api: !!document.fullscreenElement,
+    cls: document.body.classList.contains('fs-fallback'),
+    on: document.querySelector('#fs-btn').classList.contains('on'),
+    icon: document.querySelector('#fs-btn').textContent.trim(),
+  }));
+  ok(!fsOff.api && !fsOff.cls && !fsOff.on && fsOff.icon === '⛶', '전체화면 버튼 OFF', fsOff);
+
   ok(errors.length === 0, '콘솔 오류 0', errors.slice(0, 5));
 
   console.log(`\n${pass} live checks passed${process.exitCode ? ' (with failures)' : ''}`);

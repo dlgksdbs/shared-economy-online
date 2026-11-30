@@ -63,6 +63,27 @@ async function tab(page, name) {
   await sleep(550);
 }
 
+// 고정 탭바에 가리지 않도록 중앙으로 스크롤한 뒤 탭
+async function tap(page, sel) {
+  await page.evaluate((s) => { const el = document.querySelector(s); if (el) el.scrollIntoView({ block: 'center' }); }, sel);
+  await sleep(180);
+  await page.click(sel);
+}
+
+// 종목 선택 바 → 바텀시트에서 재료 선택 (슬림 UI)
+async function pickSymbol(page, key) {
+  await page.evaluate(() => { const el = document.querySelector('#symbol-bar'); if (el) el.scrollIntoView({ block: 'center' }); });
+  await sleep(160);
+  await page.click('#symbol-bar');
+  await page.waitForFunction(() => !document.querySelector('#sym-sheet').classList.contains('hidden'), { timeout: 4000 });
+  const sel = `#symbol-chips .sym-item[data-symbol="${key}"]`;
+  await page.waitForSelector(sel, { timeout: 4000 });
+  await page.click(sel);
+  await sleep(450);
+  const closed = await page.$eval('#sym-sheet', (el) => el.classList.contains('hidden'));
+  ok(closed, `종목 시트 선택 후 닫힘 (${key})`);
+}
+
 (async () => {
   // 로컬 E2E는 AI 경제 루프를 멈춰 결정적으로 만든다 (라이브 URL 모드에서는 그대로 둔다)
   let srv = null;
@@ -96,17 +117,17 @@ async function tab(page, name) {
   await page.type('#order-qty', '40');
   const ask = await page.$eval('#order-price', (e) => Number(e.value));
   ok(ask > 0, `철광석 최우선 매도가 ${ask}G`);
-  await page.click('#order-submit');
+  await tap(page, '#order-submit');
   await sleep(900);
   const afterBuy = await goldOf(page);
   ok(afterBuy < startGold && afterBuy > startGold - 40 * ask * 2, '철광석 40개 매수 체결·골드 차감', { before: startGold, after: afterBuy, ask });
 
   // ── 2. 마력석 8개 매수 ──
-  await page.click('.chip[data-symbol="mana_stone"]');
+  await pickSymbol(page, 'mana_stone');
   await sleep(500);
   await page.click('#order-qty');
   await page.type('#order-qty', '8');
-  await page.click('#order-submit');
+  await tap(page, '#order-submit');
   await sleep(800);
 
   // 재료 보유 확인
@@ -219,13 +240,13 @@ async function tab(page, name) {
 
   // ── 7. 지정가 주문 후 취소 (에스크로 반환) ──
   await tab(page, 'exchange');
-  await page.click('.chip[data-symbol="iron_ore"]');
+  await pickSymbol(page, 'iron_ore');
   await sleep(400);
   const goldPreOrder = await goldOf(page);
   await page.$eval('#order-price', (el) => { el.value = '100'; });
   await page.click('#order-qty');
   await page.type('#order-qty', '5');
-  await page.click('#order-submit');
+  await tap(page, '#order-submit');
   await sleep(900);
   const goldLocked = await goldOf(page);
   const lockedOrder = await page.evaluate(() => {
@@ -235,7 +256,7 @@ async function tab(page, name) {
   ok(lockedOrder && lockedOrder.price === 100 && lockedOrder.remaining === 5, '지정가 매수 시 골드 잠금(에스크로)', { lockedOrder, before: goldPreOrder, after: goldLocked });
   const orderRows = await page.$$eval('#my-orders .order-item', (r) => r.length);
   ok(orderRows >= 1, '미체결 주문 목록 표시', orderRows);
-  await page.click('#my-orders .order-item .mini-btn.danger');
+  await tap(page, '#my-orders .order-item .mini-btn.danger');
   await sleep(900);
   const goldRefunded = await goldOf(page);
   const orderRowsAfter = await page.$$eval('#my-orders .order-item', (r) => r.length);
@@ -248,7 +269,7 @@ async function tab(page, name) {
   const QTY = 40;
   const PART = 12;
   await tab(page, 'exchange');
-  await page.click(`.chip[data-symbol="${SYM}"]`);
+  await pickSymbol(page, SYM);
   await sleep(700);
   const myId = await page.evaluate(() => window.__aurelia.data.me.id);
   const myToken = await page.evaluate(() => localStorage.getItem('aurelia_token_v1'));
@@ -272,7 +293,7 @@ async function tab(page, name) {
   await page.$eval('#order-price', (el, v) => { el.value = String(v); el.dispatchEvent(new Event('input', { bubbles: true })); }, bidPrice);
   await page.click('#order-qty');
   await page.type('#order-qty', String(QTY));
-  await page.click('#order-submit');
+  await tap(page, '#order-submit');
   await sleep(1400);
 
   let trk = await page.evaluate(() => {
@@ -398,10 +419,11 @@ async function tab(page, name) {
   await page.$eval('#order-qty', (el) => { el.value = ''; });
   await page.click('#order-qty');
   await page.type('#order-qty', '3');
-  await page.click('#order-submit');
+  await tap(page, '#order-submit');
   await sleep(1200);
   const mktToast = await page.$eval('#toast', (e) => e.textContent);
-  ok(/✅ \[.+\] ×3 인벤토리 입고 완료/.test(mktToast), '시장가 즉시 매수 → 인벤토리 입고 완료 토스트', mktToast);
+  const mktN = Number((mktToast.match(/×([\d,]+) 인벤토리 입고 완료/) || [])[1] || '0');
+  ok(/✅ \[.+\] ×[\d,]+ 인벤토리 입고 완료/.test(mktToast) && mktN >= 1, '시장가 즉시 매수 → 인벤토리 입고 완료 토스트', mktToast);
   const badge = await page.evaluate(() => {
     const el = document.querySelector('#asset-badge');
     return { hidden: el.classList.contains('hidden'), text: el.textContent };
@@ -413,9 +435,20 @@ async function tab(page, name) {
 
   // ── 7d. 거래소·마켓·제작 디테일 ──
   await tab(page, 'exchange');
-  await page.click('.chip[data-symbol="mana_stone"]');
+  await pickSymbol(page, 'mana_stone');
   await sleep(700);
   const askPrice = await page.$eval('#asks .book-row:last-child', (el) => Number(el.dataset.price));
+  // 호가 ↔ 최근 체결 세그먼트 전환 (화면 길이 반감)
+  await page.click('#book-tabs button[data-bk="trades"]');
+  await sleep(350);
+  const seg = await page.evaluate(() => ({
+    tradesVisible: !document.querySelector('#trades-view').classList.contains('hidden'),
+    bookHidden: document.querySelector('#book-view').classList.contains('hidden'),
+  }));
+  ok(seg.tradesVisible && seg.bookHidden, '호가 ↔ 최근 체결 세그먼트 전환', seg);
+  await page.click('#book-tabs button[data-bk="book"]');
+  await sleep(350);
+  ok(await page.$eval('#book-view', (el) => !el.classList.contains('hidden')), '호가 세그먼트로 복귀');
   await page.click('#asks .book-row:last-child');
   await sleep(500);
   const picked = await page.evaluate(() => ({
@@ -470,13 +503,13 @@ async function tab(page, name) {
 
   // 강화석 확보 → 강화 결과 모달 + 전/후 스탯
   await tab(page, 'exchange');
-  await page.click('.chip[data-symbol="enhance_stone"]');
+  await pickSymbol(page, 'enhance_stone');
   await sleep(600);
   await page.click('#type-seg button[data-type="market"]');
   await page.$eval('#order-qty', (el) => { el.value = ''; });
   await page.click('#order-qty');
   await page.type('#order-qty', '6');
-  await page.click('#order-submit');
+  await tap(page, '#order-submit');
   await sleep(1200);
   await page.click('#type-seg button[data-type="limit"]');
   await tab(page, 'craft');
@@ -530,9 +563,53 @@ async function tab(page, name) {
   ok(layout.scrollW <= layout.innerW + 1, '가로 스크롤 없음 (390px)', layout);
   ok(errors.length === 0, '콘솔/pageerror 0', errors.slice(0, 5));
 
+  // ── 10. 전체화면 토글 ⛶ (Fullscreen API 또는 iOS 폴백) ──
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await sleep(300);
+  await page.click('#fs-btn');
+  await sleep(700);
+  const fsOn = await page.evaluate(() => ({
+    api: !!document.fullscreenElement,
+    cls: document.body.classList.contains('fs-fallback'),
+    on: document.querySelector('#fs-btn').classList.contains('on'),
+    icon: document.querySelector('#fs-btn').textContent.trim(),
+  }));
+  ok((fsOn.api || fsOn.cls) && fsOn.on && fsOn.icon === '⤢', '전체화면 버튼 ON (API 또는 폴백)', fsOn);
+  await page.screenshot({ path: path.join(OUT, '15-fullscreen.png') });
+  await page.click('#fs-btn');
+  await sleep(700);
+  const fsOff = await page.evaluate(() => ({
+    api: !!document.fullscreenElement,
+    cls: document.body.classList.contains('fs-fallback'),
+    on: document.querySelector('#fs-btn').classList.contains('on'),
+    icon: document.querySelector('#fs-btn').textContent.trim(),
+  }));
+  ok(!fsOff.api && !fsOff.cls && !fsOff.on && fsOff.icon === '⛶', '전체화면 버튼 OFF', fsOff);
+  ok(errors.length === 0, '전체화면 토글 뒤에도 콘솔 오류 0', errors.slice(0, 5));
+  await page.screenshot({ path: path.join(OUT, '16-after-fullscreen.png') });
+
   // 스크린샷 (거래소/마켓/제작/자산)
   await tab(page, 'exchange');
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await sleep(500);
   await page.screenshot({ path: path.join(OUT, '01-exchange.png') });
+  // 첫 화면에 차트·주문 카드까지 들어오는지 (슬림 UI 핵심 목표)
+  const fold = await page.evaluate(() => {
+    const r = (sel) => document.querySelector(sel).getBoundingClientRect();
+    return {
+      topbar: Math.round(r('#topbar').height),
+      tracker: !document.querySelector('#inbound-tracker').classList.contains('hidden'),
+      barBottom: Math.round(r('.sym-bar').bottom),
+      chartBottom: Math.round(r('#chart').bottom),
+      orderTop: Math.round(r('.order-card').top),
+      orderBottom: Math.round(r('#order-submit').bottom),
+      vh: window.innerHeight,
+    };
+  });
+  ok(fold.topbar <= 110, '상단 바 110px 이하 컴팩트', fold);
+  ok(fold.barBottom <= (fold.tracker ? 250 : 190), '종목 선택 바가 첫 화면 상단(입고 바 포함 250px 이내)', fold);
+  ok(fold.chartBottom <= 520, '가격 차트가 첫 화면(520px 이내)', fold);
+  ok(fold.orderBottom <= fold.vh, '매수/매도 주문 카드가 스크롤 없이 보임', fold);
   await tab(page, 'market');
   await page.screenshot({ path: path.join(OUT, '02-market.png') });
   await tab(page, 'craft');

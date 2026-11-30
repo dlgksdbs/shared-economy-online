@@ -27,6 +27,9 @@ const state = {
   marketRows: null,
   marketTotal: 0,
   marketPage: 0,
+  bookView: 'book',   // 호가 / 최근 체결 세그먼트
+  sheetOpen: false,   // 종목 선택 바텀시트
+  trkOpen: false,     // 입고 트래커 상세 펼침
   // 입고 추적
   seenInbound: {},
   baseline: false,
@@ -199,7 +202,6 @@ function applyState(s) {
   for (const m of s.market) state.lastPrices[m.key] = m.last;
   trackDeliveries(s);
   renderHeader();
-  renderTicker();
   renderTracker();
   renderActive();
 }
@@ -286,11 +288,12 @@ function inboundLine(ev) {
   return `✅ ${esc(ev.name)} ×${num(qty)} 인벤토리 입고 완료`;
 }
 
+// 입고 트래커: 대기 중일 때만 한 줄 컴팩트 바. 탭하면 상세(카드·취소) 펼침.
 function renderTracker() {
   const el = $('#inbound-tracker');
   if (!el) return;
   const me = state.data && state.data.me;
-  // 내 자산 탭에서는 상단 배너 대신 '입고 현황' 카드가 같은 내용을 보여준다
+  // 내 자산 탭에서는 '입고 현황' 카드가 같은 내용을 보여준다
   if (!me || state.tab === 'assets') {
     el.classList.add('hidden');
     el.innerHTML = '';
@@ -299,20 +302,30 @@ function renderTracker() {
   const pending = (me.pending || []).filter((p) => p.remaining > 0);
   const done = (me.inbound || [])
     .filter((e) => e.kind !== 'fill' && Date.now() - e.t < 45000)
-    .slice(-3).reverse();
+    .slice(-2).reverse();
   if (!pending.length && !done.length) {
     el.classList.add('hidden');
     el.innerHTML = '';
     return;
   }
   el.className = 'tracker' + (pending.length ? '' : ' done-only');
+  if (!pending.length) {
+    const last = done[0];
+    el.innerHTML = `<div class="trk-line static"><span>${esc(inboundLine(last))}${done.length > 1 ? ` 외 ${done.length - 1}건` : ''}</span><span class="t">${timeAgo(last.t)}</span></div>`;
+    return;
+  }
+  const filled = pending.reduce((a, p) => a + p.filled, 0);
+  const total = pending.reduce((a, p) => a + p.orderQty, 0);
+  const waiting = pending.reduce((a, p) => a + p.remaining, 0);
+  const pctv = total ? Math.min(100, (filled / total) * 100) : 0;
   el.innerHTML = `
-    ${pending.length ? `<div class="trk-head">
-      <span class="trk-title">⏳ 인벤 입고 대기 중 <b>${pending.length}건</b></span>
-      <span class="trk-sub">체결될 때마다 실시간 반영</span>
-    </div>
-    <div class="trk-body">${pending.map(pendingCard).join('')}</div>` : ''}
-    ${done.length ? `<div class="trk-done">${done.map((e) => `<div class="trk-done-row"><span>${esc(inboundLine(e))}</span><span class="t">${timeAgo(e.t)}</span></div>`).join('')}</div>` : ''}`;
+    <button class="trk-line" data-trk-toggle aria-expanded="${state.trkOpen ? 'true' : 'false'}">
+      <span class="trk-title">⏳ 인벤 입고 대기 중</span>
+      <span class="trk-nums"><b>${compact(filled)}</b> / ${compact(total)}개 체결 · <span class="ib-wait">${compact(waiting)}개 대기</span></span>
+      <span class="trk-caret">${state.trkOpen ? '▴' : '▾'}</span>
+    </button>
+    <div class="ib-bar"><i style="width:${pctv.toFixed(1)}%"></i></div>
+    <div class="trk-body${state.trkOpen ? '' : ' hidden'}">${pending.map(pendingCard).join('')}</div>`;
 }
 
 // ── 헤더 ─────────────────────────────────────────────────────
@@ -328,16 +341,6 @@ function renderHeader() {
   $('#guild-pill').classList.toggle('gold', !!g);
   $('#live-text').textContent = state.connected ? 'LIVE' : '재연결';
   if (state.connected) $('#live').classList.remove('off');
-}
-
-function renderTicker() {
-  const s = state.data;
-  if (!s) return;
-  $('#ticker').innerHTML = s.market.map((m) => `
-    <div class="tick-item">${m.icon} <span>${esc(m.name)}</span>
-      <b>${priceFmt(m.last)}</b>
-      <span class="chg ${chgClass(m.changePct)}">${pct(m.changePct)}</span>
-    </div>`).join('');
 }
 
 // ── 탭 ──────────────────────────────────────────────────────
@@ -357,6 +360,7 @@ function renderActive() {
 
 function switchTab(tab) {
   state.tab = tab;
+  closeSymbolSheet();
   $$('.tabbar button').forEach((b) => b.classList.toggle('on', b.dataset.tab === tab));
   $$('.tab-panel').forEach((p) => p.classList.toggle('active', p.id === 'panel-' + tab));
   window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -383,44 +387,66 @@ function visibleSymbols(s) {
 }
 
 function renderExchange(s) {
-  const tf = $('#tier-filters');
-  if (tf) tf.innerHTML = tierChipHtml(state.tier, 'tier');
-
-  const list = visibleSymbols(s);
-  let m = s.market.find((x) => x.key === state.symbol);
-  if (m && !list.some((x) => x.key === m.key)) m = list[0] || m;
-  if (!m) {
-    $('#symbol-chips').innerHTML = '<div class="sym-empty">해당 티어·검색어에 맞는 재료가 없습니다</div>';
-    return;
-  }
+  const m = s.market.find((x) => x.key === state.symbol) || s.market[0];
+  if (!m) return;
   state.symbol = m.key;
 
-  $('#symbol-chips').innerHTML = list.length ? list.map((x) => `
-    <button class="chip ${x.key === m.key ? 'on' : ''}" data-symbol="${x.key}">
-      <span>${x.icon}</span><span>${esc(x.name)}</span>
-      <span class="cp chg ${chgClass(x.changePct)}">${priceFmt(x.last)}</span>
-    </button>`).join('') : '<div class="sym-empty">해당 티어·검색어에 맞는 재료가 없습니다</div>';
-
+  // 종목 선택 바 (탭하면 바텀시트)
+  $('#sb-ico').textContent = m.icon;
   $('#sym-name').textContent = m.name;
-  const pulse = m.pulse;
-  $('#sym-sub').innerHTML = `기초 재료 · Tier ${m.tier} · 통합 거래소${pulse ? ` · <span class="${pulse.dir > 0 ? 'up' : 'down'}">${pulse.dir > 0 ? '🔥 수요 급증' : '🧊 투매세'}</span>` : ''}`;
   $('#sym-price').innerHTML = `${priceFmt(m.last)}<small> G</small>`;
-  const chg = $('#sym-change');
-  chg.textContent = pct(m.changePct);
-  chg.className = 'chg ' + chgClass(m.changePct);
+  const barChg = $('#sym-change');
+  barChg.textContent = pct(m.changePct);
+  barChg.className = 'sb-chg chg ' + chgClass(m.changePct);
+
+  const pulse = m.pulse;
+  $('#sym-sub').innerHTML = `T${m.tier} · 기초 재료${pulse ? ` · <span class="${pulse.dir > 0 ? 'up' : 'down'}">${pulse.dir > 0 ? '🔥 수요 급증' : '🧊 투매세'}</span>` : ''}`;
   $('#sym-volume').textContent = `24h 거래량 ${compact(m.volume24)}`;
   const pctLeft = m.total ? (m.supply / m.total) * 100 : 0;
   $('#sym-supply').textContent = `세계 잔여 ${compact(m.supply)} (${pctLeft.toFixed(1)}%)`;
 
-  drawChart(m);
+  if (state.sheetOpen) renderSymbolSheet(s);
 
+  drawChart(m);
+  renderBook(m);
+  renderBookView();
+  renderMyOrders(s);
+  renderTradeFeed(s);
+  updateOrderForm(m, s);
+}
+
+// 종목 선택 바텀시트 내용 — 티어 + 검색 + 32종 목록
+function renderSymbolSheet(s) {
+  const tf = $('#tier-filters');
+  if (tf) tf.innerHTML = tierChipHtml(state.tier, 'tier');
+  const list = visibleSymbols(s);
+  $('#symbol-chips').innerHTML = list.length ? list.map((x) => `
+    <button class="sym-item ${x.key === state.symbol ? 'on' : ''}" data-symbol="${x.key}">
+      <span class="si-ico">${x.icon}</span>
+      <span class="si-main"><span class="si-name">${esc(x.name)}</span><span class="si-sub">T${x.tier}</span></span>
+      <span class="si-right"><b>${priceFmt(x.last)}</b><span class="chg ${chgClass(x.changePct)}">${pct(x.changePct)}</span></span>
+    </button>`).join('') : '<div class="sym-empty">해당 티어·검색어에 맞는 재료가 없습니다</div>';
+}
+
+function openSymbolSheet() {
+  state.sheetOpen = true;
+  $('#sym-sheet').classList.remove('hidden');
+  if (state.data) renderSymbolSheet(state.data);
+}
+
+function closeSymbolSheet() {
+  state.sheetOpen = false;
+  $('#sym-sheet').classList.add('hidden');
+}
+
+function renderBook(m) {
   const maxQty = Math.max(1, ...m.asks.map((a) => a.qty), ...m.bids.map((b) => b.qty));
-  const asks = [...m.asks].reverse();
+  const asks = m.asks.slice(0, 6).reverse();
   $('#asks').innerHTML = asks.length ? asks.map((a) => `
     <div class="book-row ask" data-price="${a.price}" data-book="ask"><span class="depth" style="width:${(a.qty / maxQty) * 100}%"></span>
       <span class="bp">${priceFmt(a.price)}</span><span class="bq">${compact(a.qty)}</span></div>`).join('')
     : '<div class="book-empty">매도 호가 없음</div>';
-  $('#bids').innerHTML = m.bids.length ? m.bids.map((b) => `
+  $('#bids').innerHTML = m.bids.length ? m.bids.slice(0, 6).map((b) => `
     <div class="book-row bid" data-price="${b.price}" data-book="bid"><span class="depth bid" style="width:${(b.qty / maxQty) * 100}%"></span>
       <span class="bq">${compact(b.qty)}</span><span class="bp">${priceFmt(b.price)}</span></div>`).join('')
     : '<div class="book-empty">매수 호가 없음</div>';
@@ -428,10 +454,14 @@ function renderExchange(s) {
   $('#book-spread').textContent = spread != null
     ? `스프레드 ${priceFmt(spread)}G (${((spread / m.bestAsk) * 100).toFixed(2)}%)`
     : '호가 대기';
+}
 
-  renderMyOrders(s);
-  renderTradeFeed(s);
-  updateOrderForm(m, s);
+function renderBookView() {
+  const book = state.bookView === 'book';
+  $('#book-view').classList.toggle('hidden', !book);
+  $('#trades-view').classList.toggle('hidden', book);
+  $$('#book-tabs button').forEach((b) => b.classList.toggle('on', b.dataset.bk === state.bookView));
+  $('#book-spread').style.visibility = book ? '' : 'hidden';
 }
 
 let chartPts = [];
@@ -442,7 +472,7 @@ function drawChart(m) {
   const cv = $('#chart');
   const dpr = window.devicePixelRatio || 1;
   const w = cv.clientWidth || 340;
-  const h = 132;
+  const h = 112;
   if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) {
     cv.width = Math.round(w * dpr);
     cv.height = Math.round(h * dpr);
@@ -544,12 +574,15 @@ function drawChart(m) {
 function renderMyOrders(s) {
   const list = s.me.orders || [];
   const pending = s.me.pending || [];
+  const cardEl = $('#my-orders-card');
+  if (cardEl) cardEl.classList.toggle('hidden', !list.length);
   const hint = $('#pending-hint');
   if (hint) {
     hint.textContent = pending.length ? `⏳ 입고 대기 ${pending.length}건` : '';
     hint.classList.toggle('wait', pending.length > 0);
   }
-  $('#my-orders').innerHTML = list.length ? list.slice(0, 8).map((o) => {
+  if (!list.length) { $('#my-orders').innerHTML = ''; return; }
+  $('#my-orders').innerHTML = list.slice(0, 6).map((o) => {
     const isBuy = o.side === 'buy';
     const filled = Math.max(0, (o.qty || 0) - (o.remaining || 0));
     const pctv = o.qty ? Math.min(100, (filled / o.qty) * 100) : 0;
@@ -562,7 +595,7 @@ function renderMyOrders(s) {
       </div>
       <button class="mini-btn danger" data-act="cancelOrder" data-id="${o.id}">취소</button>
     </div>`;
-  }).join('') : '<div class="empty">미체결 주문이 없습니다</div>';
+  }).join('');
 }
 
 function renderTradeFeed(s) {
@@ -712,16 +745,15 @@ async function loadMarket(page = 0) {
 
 function renderMarket(s) {
   const items = state.marketRows || s.listings || [];
-  const totalValue = items.reduce((a, b) => a + (b.item ? b.item.value : 0), 0);
   const avg = items.length ? Math.round(items.reduce((a, b) => a + b.price, 0) / items.length) : 0;
   const recent = s.itemTrades || [];
   const avgRecent = recent.length ? Math.round(recent.reduce((a, b) => a + b.price, 0) / recent.length) : 0;
 
   const totalCount = state.marketRows ? state.marketTotal : items.length;
   $('#market-stats').innerHTML = `
-    <div class="mstat"><div class="v">${totalCount}</div><div class="k">등록 매물</div></div>
-    <div class="mstat"><div class="v">${compact(avg)}</div><div class="k">평균 호가 G</div></div>
-    <div class="mstat"><div class="v">${compact(avgRecent || avg)}</div><div class="k">최근 체결 G</div></div>`;
+    <span><b>${compact(totalCount)}</b>건 등록</span>
+    <span><b>${compact(avg)}</b>G 평균</span>
+    <span><b>${compact(avgRecent || avg)}</b>G 체결</span>`;
 
   $('#market-filters').innerHTML = groupChips(state.marketType, 'mfilter');
 
@@ -759,13 +791,6 @@ function renderMarket(s) {
       <div class="item-actions"><button class="mini-btn danger" data-act="cancelListing" data-id="${l.id}">회수</button></div>
     </div>`;
   }).join('') : '<div class="empty">등록한 매물이 없습니다</div>';
-
-  $('#item-trades').innerHTML = recent.length ? recent.map((t) => `
-    <div class="feed-row">
-      <span class="t">${timeAgo(t.t)}</span>
-      <span>${esc(t.typeName || (s.market && t.type))} ${t.quality}% ${t.enh ? '+' + t.enh : ''}</span>
-      <span class="amt"><b>${priceFmt(t.price)}G</b></span>
-    </div>`).join('') : '<div class="empty">아직 완제품 거래가 없습니다</div>';
 }
 
 function listingCard(l, s) {
@@ -793,19 +818,15 @@ function listingCard(l, s) {
         <span>품질 <b style="color:${gr.color}">${it.quality}%</b></span>
         <span class="passive">${esc(passiveName(s, it.passive))}</span>
       </div>
-      <div class="qbar" style="${gradeStyle(gr.color)}"><i style="width:${it.quality}%"></i></div>
-      <div class="mmeta" style="margin-top:5px">
+      <div class="mmeta">
         <span class="deal-tag ${deal.cls}">${deal.text}</span>
-        <span class="value-tag">적정가 ${compact(it.value)}G</span>
-      </div>
-      <div class="mmeta" style="margin-top:3px">
+        <span class="value-tag">적정 ${compact(it.value)}G</span>
         <span class="seller">${disp ? `<span class="disp" style="background:${disp.color}">${disp.short}</span>` : ''}${esc(l.seller)}</span>
-        <span class="value-tag">등록 ${timeAgo(l.createdAt)}</span>
       </div>
     </div>
     <div class="right">
       <div class="price">${priceFmt(l.price)}<span style="font-size:9px;color:var(--dim)"> G</span></div>
-      <button class="buy-btn" data-act="buyListing" data-id="${l.id}" ${mineListing || !afford ? 'disabled' : ''}>${mineListing ? '내 매물' : afford ? '즉시 구매' : '골드 부족'}</button>
+      <button class="buy-btn" data-act="buyListing" data-id="${l.id}" ${mineListing || !afford ? 'disabled' : ''}>${mineListing ? '내 매물' : afford ? '구매' : '골드 부족'}</button>
     </div>
   </div>`;
 }
@@ -891,21 +912,21 @@ function renderCraft(s) {
   const types = marketTypesFor(state.craftGroup);
   const recipes = allRecipes.filter(([key]) => !types || types.includes(key));
   const cnt = $('#recipe-count');
-  if (cnt) cnt.textContent = `${recipes.length} / ${allRecipes.length}종 · 재료는 영구 소모`;
+  if (cnt) cnt.textContent = `${recipes.length} / ${allRecipes.length}종`;
   $('#recipes').innerHTML = recipes.map(([key, r]) => {
     const mats = r.recipe.map((m) => {
       const have = s.me.inv[m.key] || 0;
       return `<span class="mat-chip ${have >= m.qty ? 'ok' : 'lack'}">${m.icon} ${m.name} ${num(have)}/${num(m.qty)}</span>`;
     }).join('');
     const can = r.recipe.every((m) => (s.me.inv[m.key] || 0) >= m.qty);
-    return `<div class="recipe">
+    return `<div class="recipe${can ? ' can' : ''}">
       <div class="recipe-top">
-        <div class="ico">${r.icon}</div>
-        <div class="rname">${r.name}${r.tier ? `<span class="rtier">T${r.tier}</span>` : ''}</div>
-        <div class="rval">기본가 ${compact(r.base)}G</div>
+        <span class="ico">${r.icon}</span>
+        <span class="rname">${r.name}${r.tier ? `<span class="rtier">T${r.tier}</span>` : ''}</span>
+        <span class="rval">${compact(r.base)}G</span>
+        <button class="mini-btn ${can ? 'buy' : ''}" data-craft="${key}" ${can ? '' : 'disabled'}>제작</button>
       </div>
       <div class="mats">${mats}</div>
-      <button class="btn ${can ? 'primary' : 'ghost'}" data-craft="${key}" ${can ? '' : 'disabled'}>즉시 제작</button>
     </div>`;
   }).join('');
 
@@ -914,7 +935,7 @@ function renderCraft(s) {
   $('#craft-items').innerHTML = items.length ? items.map((it) => itemRow(it, s, true)).join('')
     : '<div class="empty">장신구가 없습니다. 거래소에서 재료를 사서 제작해 보세요</div>';
   const qhint = $('#ticket-hint');
-  if (qhint) qhint.textContent = `품질 상향권 ${compact(s.me.inv.quality_ticket || 0)}개 · 강화석 ${compact(s.me.inv.enhance_stone || 0)}개 보유`;
+  if (qhint) qhint.textContent = `상향권 ${compact(s.me.inv.quality_ticket || 0)} · 강화석 ${compact(s.me.inv.enhance_stone || 0)}`;
 
   $('#supply-list').innerHTML = (s.economy.supply || []).map((x) => {
     const pctLeft = x.total ? (x.remaining / x.total) * 100 : 0;
@@ -990,12 +1011,14 @@ function renderAssets(s) {
   const mul = s.me.guildPassive || (guild ? guild.passive : 1);
   $('#income-breakdown').innerHTML = `
     <div class="income-grid">
-      <div class="ig"><div class="k">기본 급여</div><div class="v">${base * mul} /s</div></div>
-      <div class="ig"><div class="k">착용 패시브 (${s.me.equipped.length}개)</div><div class="v up">+${(equippedInc * mul).toFixed(1)} /s</div></div>
-      <div class="ig"><div class="k">보유 보너스 (10%)</div><div class="v up">+${(heldInc * mul).toFixed(1)} /s</div></div>
+      <div class="ig"><div class="k">기본</div><div class="v">${base * mul} /s</div></div>
+      <div class="ig"><div class="k">착용 ${s.me.equipped.length}개</div><div class="v up">+${(equippedInc * mul).toFixed(1)}</div></div>
+      <div class="ig"><div class="k">보유 10%</div><div class="v up">+${(heldInc * mul).toFixed(1)}</div></div>
       <div class="ig"><div class="k">길드 배율</div><div class="v">×${mul.toFixed(2)}</div></div>
     </div>
-    <div class="isub" style="margin-top:8px;font-size:9.5px;color:var(--dim)">아이템을 팔면 패시브는 즉시 새 소유자에게 넘어갑니다. 착용 중인 아이템은 판매 등록이 차단됩니다.</div>`;
+    <details class="fold inline"><summary>ℹ️ 수익 계산 방식</summary>
+      <div class="fold-note">아이템을 팔면 패시브는 즉시 새 소유자에게 넘어갑니다. 착용 중인 아이템은 판매 등록이 차단됩니다.</div>
+    </details>`;
 
   const slots = [];
   for (let i = 0; i < s.me.slots; i++) {
@@ -1041,10 +1064,7 @@ function renderAssets(s) {
     <div class="rep-line"><span>현재 명성</span><b>${num(rep)}</b></div>
     <div class="rep-bar"><i style="width:${progress}%"></i></div>
     <div class="rep-line"><span>${next ? `${next.name}까지` : '최상위 길드 달성'}</span>
-      <b>${next ? num(next.minRep - rep) + ' 남음' : 'MAX'}</b></div>
-    <div class="isub" style="font-size:9.5px;color:var(--dim);margin-top:6px">
-      명성은 착용한 장신구의 품질·강화 수치로 올라갑니다. 슬롯을 채우고 강화하면 길드가 열립니다.
-    </div>`;
+      <b>${next ? num(next.minRep - rep) + ' 남음' : 'MAX'}</b></div>`;
 }
 
 // ── 내 자산 · 입고 현황 ─────────────────────────────────────
@@ -1052,8 +1072,10 @@ function renderInboundPanel(s) {
   const el = $('#inbound-panel');
   if (!el) return;
   const pending = (s.me.pending || []).filter((p) => p.remaining > 0);
-  const recent = (s.me.inbound || []).slice(-6).reverse();
+  const recent = (s.me.inbound || []).slice(-4).reverse();
   const rows = recent.map((e) => `<div class="trk-done-row"><span>${esc(inboundLine(e))}</span><span class="t">${timeAgo(e.t)}</span></div>`).join('');
+  const cardEl = $('#inbound-card');
+  if (cardEl) cardEl.classList.toggle('hidden', !pending.length && !recent.length);
   el.innerHTML = `
     ${pending.length ? `<div class="trk-title">⏳ 인벤 입고 대기 중 ${pending.length}건</div>
       <div class="ib-list">${pending.map(pendingCard).join('')}</div>` : ''}
@@ -1082,18 +1104,11 @@ function renderGuild(s) {
     <div class="card">
       <div class="card-title">내 길드 <span class="hint">다음 배당 ${timers.dividendIn}초</span></div>
       <div class="gcard mine" style="${gradeStyle(myGuild.color)}">
-        <div class="gname"><span style="color:${myGuild.color}">◈</span> ${esc(myGuild.name)}</div>
-        <div class="gmotto">${esc(myGuild.motto)}</div>
-        <div class="gperks">
-          <span class="gperk gold">수수료 배당 ${(myGuild.dividend * 100).toFixed(0)}%</span>
-          <span class="gperk gold">패시브 ×${myGuild.passive.toFixed(2)}</span>
-          <span class="gperk gold">슬롯 ${myGuild.slots}</span>
-          <span class="gperk">멤버 ${myGuild.memberCount}명</span>
-        </div>
+        <div class="gname"><span style="color:${myGuild.color}">◈</span> ${esc(myGuild.name)}<span class="gmember-count">멤버 ${myGuild.memberCount}</span></div>
+        <div class="gperk-line">배당 ${(myGuild.dividend * 100).toFixed(0)}% · 패시브 ×${myGuild.passive.toFixed(2)} · 슬롯 ${myGuild.slots}</div>
         <div class="gstats">
           <div><span class="k">내 누적 배당</span><b class="gold">${compact(s.me.dividendEarned || 0)}G</b></div>
           <div><span class="k">길드 누적 배당</span><b>${compact(myGuild.dividendsPaid)}G</b></div>
-          <div><span class="k">다음 배당까지</span><b>${timers.dividendIn}초</b></div>
         </div>
         <div class="gfoot">
           <span class="gmembers">가입 조건 명성 ${num(myGuild.minRep)}</span>
@@ -1107,14 +1122,8 @@ function renderGuild(s) {
     const mine = g.id === s.me.guildId;
     const pctv = Math.min(100, (s.me.reputation / Math.max(1, g.minRep)) * 100);
     return `<div class="gcard ${mine ? 'mine' : ''}" style="${gradeStyle(g.color)}">
-      <div class="gname"><span style="color:${g.color}">◈</span> ${esc(g.name)}</div>
-      <div class="gmotto">${esc(g.motto)}</div>
-      <div class="gperks">
-        <span class="gperk gold">슬롯 ${g.slots}</span>
-        <span class="gperk gold">패시브 ×${g.passive.toFixed(2)}</span>
-        <span class="gperk">배당 ${(g.dividend * 100).toFixed(0)}%</span>
-        <span class="gperk">멤버 ${g.memberCount}</span>
-      </div>
+      <div class="gname"><span style="color:${g.color}">◈</span> ${esc(g.name)}<span class="gmember-count">멤버 ${g.memberCount}</span></div>
+      <div class="gperk-line">슬롯 ${g.slots} · 패시브 ×${g.passive.toFixed(2)} · 배당 ${(g.dividend * 100).toFixed(0)}%</div>
       <div class="rep-mini"><i style="width:${pctv.toFixed(1)}%;background:${g.color}"></i></div>
       <div class="gfoot">
         <span class="gmembers">명성 ${num(s.me.reputation)} / ${num(g.minRep)} ${can ? '· 충족' : `· ${num(g.minRep - s.me.reputation)} 부족`}</span>
@@ -1161,30 +1170,39 @@ function renderGuild(s) {
       <span>${esc(d.desc)}</span>
     </div>`).join('');
 
-  $('#ai-log').innerHTML = (s.aiLog || []).slice(0, 24).map((l) => `
+  $('#ai-log').innerHTML = (s.aiLog || []).slice(0, 10).map((l) => `
     <div class="feed-row log-row"><span class="t">${timeAgo(l.t)}</span><span class="log-ico">${logIcon(l.text)}</span><span>${esc(l.text)}</span></div>`).join('');
 
   const e = s.economy;
   $('#world-stats').innerHTML = `
-    <div class="ws"><div class="k">참가자</div><div class="v">${e.players}명 <span style="font-size:9px;color:var(--dim)">(사람 ${e.humans})</span></div></div>
-    <div class="ws"><div class="k">총 체결</div><div class="v">${num(e.stats.exchangeTrades + e.stats.itemTrades)}건</div></div>
-    <div class="ws"><div class="k">수수료 풀</div><div class="v">${compact(e.feePool)} G</div></div>
-    <div class="ws"><div class="k">오픈마켓 매물</div><div class="v">${num(e.listings)}</div></div>
-    <div class="ws"><div class="k">미체결 주문</div><div class="v">${num(e.openOrders)}</div></div>
+    <div class="ws"><div class="k">참가자</div><div class="v">${e.players}<span class="u">명</span></div></div>
+    <div class="ws"><div class="k">총 체결</div><div class="v">${num(e.stats.exchangeTrades + e.stats.itemTrades)}</div></div>
+    <div class="ws"><div class="k">수수료 풀</div><div class="v">${compact(e.feePool)}</div></div>
+    <div class="ws"><div class="k">오픈마켓</div><div class="v">${num(e.listings)}</div></div>
+    <div class="ws"><div class="k">미체결</div><div class="v">${num(e.openOrders)}</div></div>
     <div class="ws"><div class="k">제작 누계</div><div class="v">${num(e.stats.crafts)}</div></div>`;
 }
 
 // ── 이벤트 ──────────────────────────────────────────────────
 document.addEventListener('click', (e) => {
-  const t = e.target.closest('[data-act], [data-symbol], [data-tab], [data-mfilter], [data-side], [data-type], [data-pct], [data-craft], [data-price], [data-slot], [data-mtype], [data-tier], [data-atier], [data-cgroup]');
+  if (e.target.closest('[data-sheet-close]')) return closeSymbolSheet();
+  const t = e.target.closest('[data-act], [data-symbol], [data-tab], [data-mfilter], [data-side], [data-type], [data-pct], [data-craft], [data-price], [data-slot], [data-mtype], [data-tier], [data-atier], [data-cgroup], [data-bk], [data-trk-toggle]');
   if (!t) return;
 
+  if (t.dataset.trkToggle != null) {
+    state.trkOpen = !state.trkOpen;
+    return renderTracker();
+  }
+  if (t.dataset.bk) {
+    state.bookView = t.dataset.bk;
+    return renderBookView();
+  }
   if (t.dataset.tab) return switchTab(t.dataset.tab);
   if (t.dataset.price) return pickBookPrice(Number(t.dataset.price), t.dataset.book);
   if (t.dataset.slot != null) return openEquipPicker(Number(t.dataset.slot));
   if (t.dataset.tier != null && t.dataset.tier !== '') {
     state.tier = Number(t.dataset.tier);
-    return renderExchange(state.data);
+    return renderSymbolSheet(state.data);
   }
   if (t.dataset.atier != null && t.dataset.atier !== '') {
     state.assetTier = Number(t.dataset.atier);
@@ -1204,6 +1222,7 @@ document.addEventListener('click', (e) => {
     state.symbol = t.dataset.symbol;
     $('#order-price').value = '';
     $('#order-qty').value = '';
+    closeSymbolSheet();
     return renderExchange(state.data);
   }
   if (t.dataset.mfilter) {
@@ -1245,7 +1264,8 @@ $('#order-submit').addEventListener('click', submitOrder);
 $('#order-qty').addEventListener('input', () => updateOrderForm(state.data.market.find((x) => x.key === state.symbol), state.data));
 $('#order-price').addEventListener('input', () => updateOrderForm(state.data.market.find((x) => x.key === state.symbol), state.data));
 $('#market-sort').addEventListener('change', (e) => { state.sort = e.target.value; state.marketRows = null; loadMarket(0); });
-$('#sym-search').addEventListener('input', (e) => { state.symQuery = e.target.value || ''; renderExchange(state.data); });
+$('#sym-search').addEventListener('input', (e) => { state.symQuery = e.target.value || ''; renderSymbolSheet(state.data); });
+$('#symbol-bar').addEventListener('click', openSymbolSheet);
 
 // 차트 터치/호버 → 십자선 + 시세 툴팁 (터치로 고정, 다른 곳을 누르면 해제)
 const chartEl = $('#chart');
@@ -1425,12 +1445,61 @@ document.addEventListener('visibilitychange', () => {
   }
 });
 
-// 첫 방문 가이드
-if (localStorage.getItem('aurelia_onboard') === 'done') $('#onboard').classList.add('hidden');
-$('#onboard-close').addEventListener('click', () => {
-  $('#onboard').classList.add('hidden');
-  localStorage.setItem('aurelia_onboard', 'done');
-});
+// ── 전체화면 토글 ⛶ ────────────────────────────────────────
+// 안드로이드 크롬/데스크톱은 표준 Fullscreen API, 미지원(iOS 사파리 등)은
+// 주소창 최소화 + 전체화면 모드 클래스(100dvh, 상단 여백 최적화)로 대체한다.
+function fsActive() {
+  return !!(document.fullscreenElement || document.webkitFullscreenElement);
+}
+function fsFallback() {
+  return document.body.classList.contains('fs-fallback');
+}
+function syncFsBtn() {
+  const btn = $('#fs-btn');
+  if (!btn) return;
+  const on = fsActive() || fsFallback();
+  btn.classList.toggle('on', on);
+  btn.textContent = on ? '⤢' : '⛶';
+  btn.setAttribute('aria-label', on ? '전체화면 끄기' : '전체화면');
+}
+async function toggleFullscreen() {
+  const el = document.documentElement;
+  if (fsActive()) {
+    try {
+      if (document.exitFullscreen) await document.exitFullscreen();
+      else if (document.webkitExitFullscreen) document.webkitExitFullscreen();
+    } catch (e) { /* 무시 */ }
+    document.body.classList.remove('fs-fallback');
+    syncFsBtn();
+    return;
+  }
+  if (fsFallback()) {
+    document.body.classList.remove('fs-fallback');
+    syncFsBtn();
+    return;
+  }
+  try {
+    if (el.requestFullscreen) await el.requestFullscreen({ navigationUI: 'hide' });
+    else if (el.webkitRequestFullscreen) el.webkitRequestFullscreen();
+    else throw new Error('unsupported');
+    if (!fsActive()) throw new Error('rejected');
+  } catch (e) {
+    // 미지원/거부 → 화면 모드 클래스로 대체
+    document.body.classList.add('fs-fallback');
+  }
+  // iOS 주소창 접기 시도
+  if (!fsActive()) setTimeout(() => window.scrollTo(0, 1), 40);
+  syncFsBtn();
+}
+$('#fs-btn').addEventListener('click', toggleFullscreen);
+syncFsBtn();
+['fullscreenchange', 'webkitfullscreenchange'].forEach((ev) =>
+  document.addEventListener(ev, () => {
+    if (!fsActive()) document.body.classList.remove('fs-fallback');
+    syncFsBtn();
+  }));
+
+// 첫 방문 가이드(폐기) — 앱은 안내 문구 없이 바로 쓰도록 구성됨
 
 connect();
 setInterval(() => { if (state.connected && state.data) renderHeader(); }, 5000);

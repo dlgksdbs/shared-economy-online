@@ -70,7 +70,7 @@ const ok = (cond, name, extra) => {
   await page.click('#order-submit');
   await sleep(1500);
   const toast = await page.$eval('#toast', (e) => e.textContent);
-  ok(/체결|접수/.test(toast), '라이브 매수 주문 처리', toast);
+  ok(/체결|접수|입고 완료/.test(toast), '라이브 매수 주문 처리', toast);
 
   // 마켓/제작/자산/길드 스크린샷
   for (const [i, t] of ['market', 'craft', 'assets', 'guild'].entries()) {

@@ -314,7 +314,7 @@ function quoteAction(w, agent) {
   const dev = mid / def.base;
 
   // 1) 파동 방향으로 시장가 공격 (파동이 셀수록 자주·크게)
-  if (w.rng() < 0.18 + pw * 0.34) {
+  if (w.rng() < 0.22 + pw * 0.40) {
     if (attackOne(w, agent, key, dir, lvl)) return true;
   }
 

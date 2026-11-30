@@ -284,7 +284,7 @@ class World {
       const step = Math.max(1, Math.round(mid * 0.0025));
       // 유동성 풀은 최우선 호가보다 바깥(±1.2% 이상)에만 깔린다.
       // 안쪽은 AI 호가가 싸우게 두고, 여기는 '바닥' 역할만 한다.
-      const edge = 0.012;
+      const edge = 0.007;
 
       // 시세에서 멀리 남은 내 호가 회수 (재중심)
       for (const side of ['bids', 'asks']) {

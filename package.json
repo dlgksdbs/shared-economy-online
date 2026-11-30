@@ -7,11 +7,12 @@
   "scripts": {
     "start": "node server.js",
     "dev": "node server.js",
-    "test": "node --test test/economy.test.js",
+    "test": "node --test test/economy.test.js && node test/cache.js",
     "test:engine": "node --test test/economy.test.js",
+    "test:cache": "node test/cache.js",
     "test:mobile": "node test/mobile.js",
     "test:live": "node test/live.js",
-    "test:all": "node --test test/economy.test.js && node test/mobile.js"
+    "test:all": "node --test test/economy.test.js && node test/cache.js && node test/mobile.js"
   },
   "engines": {
     "node": ">=18"

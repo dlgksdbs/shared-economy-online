@@ -3,6 +3,7 @@
 const path = require('path');
 const fs = require('fs');
 const http = require('http');
+const crypto = require('crypto');
 const express = require('express');
 const { WebSocketServer } = require('ws');
 
@@ -23,13 +24,86 @@ if (!world) {
 }
 console.log(`[aurelia] world ready: ${world.players.size} players · ${world.listings.size} listings · tick ${world.tick}`);
 
+// ────────────────────────────────────────────────────────────────
+// 캐시 무효화 — index.html / style.css / app.js 는 절대 브라우저에 저장되지 않는다.
+// (이전 배포의 index.html 만 새로 받고 옛 css·js 를 캐시에서 쓰는 사고를 막는다)
+// ────────────────────────────────────────────────────────────────
+const NO_STORE = 'no-store, no-cache, must-revalidate, proxy-revalidate';
+const PUBLIC_DIR = path.join(__dirname, 'public');
+const INDEX_FILE = path.join(PUBLIC_DIR, 'index.html');
+
+// 배포마다 바뀌는 에셋 버전: css·js 내용 해시 (내용이 그대로면 같은 값)
+function computeAssetVersion() {
+  const h = crypto.createHash('sha1');
+  for (const f of ['style.css', 'app.js']) {
+    h.update(f);
+    try { h.update(fs.readFileSync(path.join(PUBLIC_DIR, f))); } catch (e) { h.update('missing'); }
+  }
+  return 'b' + h.digest('hex').slice(0, 12);
+}
+const ASSET_VERSION = process.env.ASSET_VERSION || computeAssetVersion();
+
+function applyNoStore(res) {
+  res.setHeader('Cache-Control', NO_STORE);
+  res.setHeader('Pragma', 'no-cache');
+  res.setHeader('Expires', '0');
+  res.setHeader('Surrogate-Control', 'no-store');
+}
+
 const app = express();
+app.disable('etag');
+// 모든 응답(HTML·CSS·JS·API·404 포함)에 캐시 금지 헤더를 강제한다.
+app.use((req, res, next) => { applyNoStore(res); next(); });
 app.use(express.json({ limit: '64kb' }));
-app.use(express.static(path.join(__dirname, 'public'), { maxAge: '1h', etag: true }));
+
+// index.html 은 요청 시점에 에셋 버전을 주입해서 내려준다.
+function sendHtml(req, res, file) {
+  fs.readFile(file, 'utf8', (err, html) => {
+    if (err) { res.status(404).type('text/plain').send('not found'); return; }
+    applyNoStore(res);
+    res.type('text/html; charset=utf-8');
+    res.send(html.split('__ASSET_VERSION__').join(ASSET_VERSION));
+  });
+}
+app.get(['/', '/index.html'], (req, res) => sendHtml(req, res, INDEX_FILE));
+app.get(/\.html?$/, (req, res) => {
+  const rel = decodeURIComponent(req.path).replace(/^\/+/, '');
+  const file = path.join(PUBLIC_DIR, rel);
+  if (!file.startsWith(PUBLIC_DIR)) { res.status(404).type('text/plain').send('not found'); return; }
+  sendHtml(req, res, file);
+});
+
+// 이전 프로젝트가 남긴 Service Worker 대비: 스스로 캐시를 지우고 등록 해제하는 sw.js 를 내려준다.
+app.get('/sw.js', (req, res) => {
+  applyNoStore(res);
+  res.type('application/javascript');
+  res.send([
+    "self.addEventListener('install', () => self.skipWaiting());",
+    "self.addEventListener('activate', (e) => e.waitUntil((async () => {",
+    "  try { const keys = await caches.keys(); await Promise.all(keys.map((k) => caches.delete(k))); } catch (err) {}",
+    "  try { await self.registration.unregister(); } catch (err) {}",
+    "})()));",
+  ].join('\n'));
+});
+
+// 정적 파일(style.css · app.js 등)도 캐시 금지. etag/last-modified 도 끄고 항상 200 full body.
+app.use(express.static(PUBLIC_DIR, {
+  index: false,
+  etag: false,
+  lastModified: false,
+  cacheControl: false,
+  maxAge: 0,
+  setHeaders: (res) => { applyNoStore(res); },
+}));
+
+app.get('/asset-version', (req, res) => {
+  applyNoStore(res);
+  res.json({ ok: true, assetVersion: ASSET_VERSION, noStore: NO_STORE });
+});
 
 app.get('/healthz', (req, res) => {
   res.json({
-    ok: true, name: 'aurelia-exchange', version: '1.0.0',
+    ok: true, name: 'aurelia-exchange', version: '1.0.0', assetVersion: ASSET_VERSION,
     uptime: Math.floor(process.uptime()), tick: world.tick,
     players: world.players.size, humans: [...world.players.values()].filter((p) => p.kind === 'human').length,
     listings: world.listings.size, items: world.items.size,

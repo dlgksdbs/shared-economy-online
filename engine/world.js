@@ -1423,7 +1423,7 @@ class World {
         pts.push({
           t: now() - i * C.HISTORY_EVERY * 1000,
           p: Math.round(price),
-          v: Math.round((v24 / 17280) * (0.15 + this.rng() * 2.6) * 100) / 100,
+          v: Math.round((v24 / 120) * (0.15 + this.rng() * 2.6)),
         });
       }
       this.history[key] = pts.slice(-C.HISTORY_POINTS);

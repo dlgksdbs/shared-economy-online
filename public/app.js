@@ -1029,7 +1029,9 @@ function drawChart(m) {
 
   // ── 거래량 미니 히스토그램 ──
   if (volOn) {
-    const vmax = Math.max(1, ...pts.map((p) => p.v || 0));
+    const nz = pts.map((p) => p.v || 0).filter((v) => v > 0).sort((a, b) => a - b);
+    const p90 = nz.length ? nz[Math.min(nz.length - 1, Math.floor(nz.length * 0.9))] : 1;
+    const vmax = Math.max(0.001, p90);
     const baseY = h - 3;
     const volTop = plotB + 7;
     const group = Math.max(2, Math.round(pts.length / 30));
@@ -1041,7 +1043,7 @@ function drawChart(m) {
     const bw = Math.max(1.6, (plotR / Math.max(1, bars.length)) * 0.44);
     for (const b of bars) {
       if (!b.v) continue;
-      const norm = Math.sqrt(b.v / vmax);
+      const norm = Math.min(1, Math.sqrt(b.v / vmax));
       const bhh = Math.max(1.4, norm * (baseY - volTop));
       const x0 = (X(b.i) + X(Math.min(pts.length - 1, b.i + b.n - 1))) / 2;
       const gr = ctx.createLinearGradient(0, baseY - bhh, 0, baseY);

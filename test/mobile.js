@@ -585,6 +585,33 @@ async function pickSymbol(page, key) {
     icon: document.querySelector('#fs-btn').textContent.trim(),
   }));
   ok(!fsOff.api && !fsOff.cls && !fsOff.on && fsOff.icon === '⛶', '전체화면 버튼 OFF', fsOff);
+
+  // Fullscreen API 미지원 환경(아이폰 사파리 등) → 폴백 모드 클래스·상태 표시
+  await page.evaluate(() => {
+    window.__fsBak = Element.prototype.requestFullscreen;
+    window.__fsBakWk = Element.prototype.webkitRequestFullscreen;
+    Element.prototype.requestFullscreen = undefined;
+    Element.prototype.webkitRequestFullscreen = undefined;
+  });
+  await page.click('#fs-btn');
+  await sleep(500);
+  const fsFb = await page.evaluate(() => ({
+    api: !!document.fullscreenElement,
+    cls: document.body.classList.contains('fs-fallback'),
+    on: document.querySelector('#fs-btn').classList.contains('on'),
+    icon: document.querySelector('#fs-btn').textContent.trim(),
+  }));
+  ok(!fsFb.api && fsFb.cls && fsFb.on && fsFb.icon === '⤢', '전체화면 미지원 → 폴백 모드(fs-fallback) 동작', fsFb);
+  await page.screenshot({ path: path.join(OUT, '15b-fullscreen-fallback.png') });
+  await page.click('#fs-btn');
+  await sleep(400);
+  const fsFbOff = await page.evaluate(() => ({
+    cls: document.body.classList.contains('fs-fallback'),
+    on: document.querySelector('#fs-btn').classList.contains('on'),
+    icon: document.querySelector('#fs-btn').textContent.trim(),
+  }));
+  ok(!fsFbOff.cls && !fsFbOff.on && fsFbOff.icon === '⛶', '폴백 전체화면 다시 누르면 해제', fsFbOff);
+  await page.evaluate(() => { Element.prototype.requestFullscreen = window.__fsBak; Element.prototype.webkitRequestFullscreen = window.__fsBakWk; });
   ok(errors.length === 0, '전체화면 토글 뒤에도 콘솔 오류 0', errors.slice(0, 5));
   await page.screenshot({ path: path.join(OUT, '16-after-fullscreen.png') });
 

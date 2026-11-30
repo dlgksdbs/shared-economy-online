@@ -50,7 +50,7 @@ body {
 }
 
 /* 전체화면 모드(폴백: iOS 등) — 주소창 최소화·상단 여백 최적화 */
-body.fs-fallback #app { height: 100dvh; min-height: 100dvh; }
+body.fs-fallback #app { min-height: 100dvh; }
 body.fs-fallback .topbar { padding-top: max(4px, env(safe-area-inset-top)); }
 
 /* ── 컴팩트 상단 바 ── */

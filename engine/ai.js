@@ -73,6 +73,12 @@ function ensureMaterials(w, agent, type, budgetRatio = 0.4) {
 // 자기 자금 대비 배율(성향별) 안에서 감당할 수 있는 대상만 노린다. 기존 물건은 영향 없음.
 const AI_TARGET_FLOOR = 5000000; // 기존 상위 장신구(성유물·성좌의 왕관 등)는 예전처럼 계속 노린다
 const RECIPE_COST = {};
+const RECIPE_ENTRIES = {};
+function recipeEntries(type) {
+  let e = RECIPE_ENTRIES[type];
+  if (!e) { e = Object.entries(C.ITEM_TYPES[type].recipe); RECIPE_ENTRIES[type] = e; }
+  return e;
+}
 function recipeCost(type) {
   if (RECIPE_COST[type] != null) return RECIPE_COST[type];
   const def = C.ITEM_TYPES[type];
@@ -118,8 +124,11 @@ function craftAction(w, agent) {
   if (agent.items.length >= C.AI_ITEM_CAP) return false;
   const affordable = [];
   for (const type of C.ITEM_TYPE_KEYS) {
-    const def = C.ITEM_TYPES[type];
-    if (Object.entries(def.recipe).every(([k, q]) => (agent.inv[k] || 0) >= q)) affordable.push(type);
+    let can = true;
+    for (const [k, q] of recipeEntries(type)) {
+      if ((agent.inv[k] || 0) < q) { can = false; break; }
+    }
+    if (can) affordable.push(type);
   }
   if (!affordable.length) {
     // 부족한 자재를 사들인다 (전문 제작형·부자형은 상위 완제품을 노린다)
@@ -155,12 +164,18 @@ function listAction(w, agent) {
     candidates = owned.filter((it) => it.quality < 82 || it.enh < 3);
     if (!candidates.length) return false; // 최상급은 보유
   }
+  // 후보를 최대 24개만 표본으로 뽑아 가치를 계산한다 (수백 개 아이템 정렬로 틱이 무거워지지 않게)
+  let pool = candidates;
+  if (pool.length > 24) {
+    pool = [];
+    for (let i = 0; i < 24; i++) pool.push(candidates[Math.floor(w.rng() * candidates.length)]);
+  }
   // 부자형·제작형은 높은 가치의 유물도 바로 내놓아 상위 유물 거래가 활발해진다
-  candidates = candidates.slice().sort((a, b) => U.itemValue(b, w) - U.itemValue(a, w));
+  pool = pool.slice().sort((a, b) => U.itemValue(b, w) - U.itemValue(a, w));
   const pickIdx = agent.disposition === 'rich' || agent.disposition === 'artisan'
-    ? Math.floor(w.rng() * Math.min(candidates.length, 6))
-    : Math.floor(w.rng() * candidates.length);
-  const item = candidates[pickIdx];
+    ? Math.floor(w.rng() * Math.min(pool.length, 6))
+    : Math.floor(w.rng() * pool.length);
+  const item = pool[pickIdx];
   const value = U.itemValue(item, w);
   const mult = {
     normal: 0.99 + w.rng() * 0.09,
@@ -306,12 +321,25 @@ function enhanceAction(w, agent) {
     return false;
   }
   const target = { rich: 25, artisan: 22, collector: 18, normal: 12, greedy: 10, desperate: 6 }[agent.disposition] || 10;
-  const owned = agent.items.map((u) => w.items.get(u))
-    .filter((it) => it && !it.listed && it.enh < target);
-  if (!owned.length) return false;
-  // 장착 중이고 가치가 높은 유물을 먼저 강화한다 — 명성·파워 경쟁의 핵심
-  owned.sort((a, b) => (b.equipped - a.equipped) || U.itemValue(b, w) - U.itemValue(a, w));
-  const item = owned[0];
+  // 강화 대상 — 착용 중인 것을 먼저, 없으면 가치가 높은 것 (최대 30개만 본다)
+  let item = null; let bestScore = -Infinity;
+  let seen = 0;
+  for (const u of agent.equipped) {
+    const it = w.items.get(u);
+    if (!it || it.listed || it.enh >= target) continue;
+    const sc = 1e15 + U.itemValue(it, w);
+    if (sc > bestScore) { bestScore = sc; item = it; }
+  }
+  if (!item) {
+    for (const u of agent.items) {
+      if (++seen > 60) break;
+      const it = w.items.get(u);
+      if (!it || it.equipped || it.listed || it.enh >= target) continue;
+      const sc = U.itemValue(it, w);
+      if (sc > bestScore) { bestScore = sc; item = it; }
+    }
+  }
+  if (!item) return false;
   const cost = w.enhanceCost(item);
   if (agent.gold < cost.gold * 3) return false; // 생활비 여유
   let guard = 0;

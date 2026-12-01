@@ -1965,6 +1965,12 @@ class World {
           const cap = Math.floor(C.AI_TICK_BUDGET_MS / this.aiCostMs);
           if (cap < target) perSec = Math.max(Math.min(C.AI_MIN_TICK_PER_SEC, target), cap);
         }
+        // 최근 틱이 무거웠으면 그만큼만 돌린다 — 1초 틱을 절대 놓치지 않게(1.10).
+        // 세계가 가벼워지면 5틱마다 1명씩 서서히 되돌린다.
+        if (this.aiSlow) {
+          if (perSec > this.aiSlow) perSec = this.aiSlow;
+          else this.aiSlow = Math.min(target, this.aiSlow + 1);
+        }
         const t0 = process.hrtime.bigint();
         for (let i = 0; i < perSec; i++) {
           const agent = ais[this.aiCursor % total];
@@ -1972,10 +1978,12 @@ class World {
           try { agentsModule.aiTick(this, agent); } catch (e) { /* AI 격리 */ }
         }
         const ms = Number(process.hrtime.bigint() - t0) / 1e6;
-        // 예산을 크게 넘긴 틱(GC·일시 정지)은 비용 추정에서 빼서, 한 번의 튐으로 활동량이 줄지 않게 한다.
-        if (ms <= C.AI_TICK_BUDGET_MS * 1.2) {
-          const perAction = ms / perSec;
-          this.aiCostMs = this.aiCostMs > 0 ? this.aiCostMs * 0.82 + perAction * 0.18 : perAction;
+        // AI 한 명당 비용 추정 — 아주 큰 튐(GC)은 3배로 잘라 반영한다.
+        const perAction = Math.min(ms / Math.max(1, perSec), C.AI_TICK_BUDGET_MS);
+        this.aiCostMs = this.aiCostMs > 0 ? this.aiCostMs * 0.82 + perAction * 0.18 : perAction;
+        // 오래 걸린 틱이면 다음 틱부터 감속한다
+        if (ms > C.AI_TICK_BUDGET_MS * 4) {
+          this.aiSlow = Math.max(C.AI_MIN_TICK_PER_SEC, Math.floor(perSec * 0.75));
         }
         this.aiStats = { perSec, target, lastMs: U.round(ms, 2), costMs: U.round(this.aiCostMs, 3) };
       }

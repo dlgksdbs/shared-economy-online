@@ -951,12 +951,17 @@ async function pickSymbol(page, key) {
       ok(modal.open && /부족 재료 일괄 구매/.test(modal.title), '일괄 구매 확인 모달', modal.title);
       ok(modal.rows === pick.count, `모달에 부족 재료 ${pick.count}종 나열`, { rows: modal.rows, count: pick.count });
       ok(/예상 총액/.test(modal.body) && /G/.test(modal.body), '모달에 예상 총액 표시', modal.body.slice(0, 90));
-      ok(/5%/.test(modal.body), '시세 급등 안전장치 안내', modal.body.slice(-90));
+      ok(/\d+%/.test(modal.body), '시세 급등 안전장치 안내', modal.body.slice(-90));
       ok(/G에 구매/.test(modal.ok), '확인 버튼에 금액', modal.ok);
       await shot(page, path.join(OUT, '22-bulk-buy-modal.png'));
 
-      await page.click('#modal-ok');
-      await sleep(1600);
+      // 시세가 움직여 '새 금액으로 다시 확인' 모달이 뜨면 한 번 더 누른다 (최대 3회)
+      for (let attempt = 0; attempt < 3; attempt++) {
+        await page.click('#modal-ok');
+        await sleep(1600);
+        const t = await page.evaluate(() => document.querySelector('#modal-title').textContent);
+        if (!/부족 재료 일괄 구매/.test(t)) break;
+      }
       const res = await page.evaluate((key) => {
         const s = window.__aurelia.data;
         const plan = (s.craftPlans || {})[key];

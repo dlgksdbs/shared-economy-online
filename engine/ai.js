@@ -182,8 +182,8 @@ function listAction(w, agent) {
     greedy: 1.22 + w.rng() * 0.22,
     desperate: 0.80 + w.rng() * 0.10,
     collector: 1.12 + w.rng() * 0.10,
-    artisan: 1.02 + w.rng() * 0.09,
-    rich: 1.14 + w.rng() * 0.12,
+    artisan: 1.08 + w.rng() * 0.12,
+    rich: 1.20 + w.rng() * 0.16,
   }[agent.disposition] || 1;
   const price = Math.max(10, Math.round(value * mult));
   const res = w.listItem(agent.id, item.uid, price);
@@ -204,9 +204,10 @@ function listAction(w, agent) {
 function buyListingAction(w, agent) {
   const every = (agent.disposition === 'rich' || agent.disposition === 'artisan') ? 1 : 2;
   if (!ready(w, agent, 'buyListing', every)) return false;
+  // 매물을 남겨 두는 쪽으로 조정 — 사고 싶은 것만 사서 오픈마켓이 늘 비어 보이지 않게(1.10)
   const baseThreshold = {
-    normal: 1.25, greedy: 1.12, desperate: 1.2, collector: 1.6, artisan: 1.35, rich: 1.8,
-  }[agent.disposition] || 1.15;
+    normal: 1.10, greedy: 1.02, desperate: 1.08, collector: 1.30, artisan: 1.18, rich: 1.35,
+  }[agent.disposition] || 1.08;
   // 전체 매물을 매번 다시 계산하지 않고, 틱마다 한 번 만든 '가성비 순' 창을 본다(사람 매물 포함).
   const watch = w.listingWatch();
   let bought = 0;
@@ -222,7 +223,7 @@ function buyListingAction(w, agent) {
       const item = row.item;
       const value = row.value;
       // 아주 비싼 유물(50억G 이상)은 살 때도 신중하게 — 매물이 생기자마자 사라지지 않게
-      const threshold = value > 5000000000 ? Math.min(baseThreshold, 1.16) : baseThreshold;
+      const threshold = value > 5000000000 ? Math.min(baseThreshold, 1.10) : baseThreshold;
       if (l.price > value * threshold) continue;
       if (agent.gold < l.price) continue;
       let score = (value - l.price) / Math.max(1, value);

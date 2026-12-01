@@ -2256,3 +2256,23 @@ html { scroll-padding-bottom: 64px; }
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 6px 14px -9px rgba(61, 220, 151, 0.9);
   letter-spacing: 0.02em;
 }
+
+/* v17.6 — 등급 액센트 톤다운 · 미보유 재료 타일 차분하게 */
+.mcard::before { opacity: 0.5; }
+.mcard[data-grade="전설"], .mcard[data-grade="신화"] {
+  border-color: color-mix(in srgb, var(--grade) 24%, rgba(255, 255, 255, 0.05));
+}
+.mcard[data-grade="전설"]::after, .mcard[data-grade="신화"]::after { opacity: 0.5; }
+.mcard[data-grade="전설"] .ico, .mcard[data-grade="신화"] .ico {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1), 0 0 14px color-mix(in srgb, var(--grade) 26%, transparent);
+}
+.item-row[data-grade="영웅"], .item-row[data-grade="전설"], .item-row[data-grade="신화"] {
+  border-color: color-mix(in srgb, var(--grade) 22%, rgba(255, 255, 255, 0.05));
+}
+.material.zero {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.012), rgba(0, 0, 0, 0.12));
+  border-color: rgba(255, 255, 255, 0.035);
+}
+.material.zero .mn { color: #66738a; }
+.material.zero .mv { color: #748095; font-weight: 700; }
+.material.zero .mic { opacity: 0.6; }

@@ -1988,9 +1988,9 @@ function renderAssets(s) {
     const have = s.me.inv[m.key] || 0;
     const pend = pendingBy[m.key] || 0;
     const fresh = have > 0 && isFresh(state.newMats, m.key);
-    return `<div class="material${fresh ? ' fresh' : ''}${pend ? ' waiting' : ''}">
+    return `<div class="material${have ? '' : ' zero'}${fresh ? ' fresh' : ''}${pend ? ' waiting' : ''}">
       <div class="mtop"><span class="mic">${ico('mat', m.key, m.icon)}</span><span class="mn">${esc(m.name)}${fresh ? ' <span class="new-badge">NEW</span>' : ''}</span></div>
-      <div class="mrow"><span class="mv">${num(have)}</span><span class="mval">≈ ${compact(have * m.last)} G</span></div>
+      <div class="mrow"><span class="mv">${num(have)}</span>${have ? `<span class="mval">≈ ${compact(have * m.last)} G</span>` : ''}</div>
       ${pend ? `<div class="mpend">+${num(pend)}개 미체결</div>` : ''}
     </div>`;
   }).join('');

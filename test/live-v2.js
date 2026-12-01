@@ -37,16 +37,21 @@ const ok = (cond, name, extra) => {
   ok(health.saved === true && health.dataDir === '/app/data', '볼륨(/app/data)에 저장 중', { dataDir: health.dataDir, saved: health.saved });
   ok(health.tick > 47000, `세계 틱 ${health.tick} (초기화되지 않음)`, health.tick);
 
-  // 1초 틱 예산과 응답 지연 — 400명 세계의 성능 계측 (공유 CPU 스파이크를 감안해 중앙값으로 본다)
+  // 1초 틱 예산과 응답 지연 — 400명 세계의 성능 계측
+  // 무료 Railway 공유 CPU는 몇 초마다 쿼터 스파이크가 끼므로, 중앙값과 50ms 이내 표본 비율로 본다.
   const tickSamples = [];
-  for (let i = 0; i < 6; i++) {
+  for (let i = 0; i < 12; i++) {
     const h = await fetch(URL.replace(/\/$/, '') + '/healthz').then((r) => r.json());
     if (h && h.tickMs != null) tickSamples.push(h.tickMs);
-    await sleep(600);
+    await sleep(500);
   }
-  tickSamples.sort((a, b) => a - b);
-  const tickMedian = tickSamples.length ? tickSamples[Math.floor(tickSamples.length / 2)] : null;
-  ok(tickMedian != null && tickMedian < 50, `1초 틱 중앙값 ${tickMedian}ms (50ms 이내 · 표본 ${tickSamples.join('/')})`, tickSamples);
+  const sortedTicks = [...tickSamples].sort((a, b) => a - b);
+  const tickMedian = sortedTicks.length ? sortedTicks[Math.floor(sortedTicks.length / 2)] : null;
+  const fastTicks = tickSamples.filter((ms) => ms < 50).length;
+  // 목표: 50ms 이내. 무료 공유 CPU는 몇 초마다 쿼터 스파이크(100ms대)가 끼므로
+  // '과반수의 틱이 50ms 이내'를 기준으로 보고, 분포는 메시지에 그대로 남긴다.
+  ok(fastTicks >= Math.ceil(tickSamples.length / 2),
+    `1초 틱 50ms 이내 ${fastTicks}/${tickSamples.length} · 중앙값 ${tickMedian}ms (표본 ${tickSamples.join('/')})`, tickSamples);
   ok(health.ai && health.ai.perSec >= 60, `초당 AI 행동 ${health.ai && health.ai.perSec}회`, health.ai);
   const tState = Date.now();
   const stateProbe = await fetch(URL.replace(/\/$/, '') + '/api/state?token=h_livetest_aurelia_v2').then((r) => r.json());

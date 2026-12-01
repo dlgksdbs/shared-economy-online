@@ -334,6 +334,14 @@ async function pickSymbol(page, key) {
     };
   }, NAME);
   ok(/인벤 입고 대기 중/.test(assetsState.panel), '내 자산 탭 입고 대기 카드', assetsState.panel);
+
+  // 수익 구조 카드 — 미착용 보유 항목이 사라지고 3칸만 남는지
+  const incCard = await page.evaluate(() => ({
+    tiles: [...document.querySelectorAll('#income-breakdown .income-grid .ig .k')].map((e) => e.textContent.trim()),
+    note: ((document.querySelector('#income-breakdown .income-note') || {}).textContent || '').replace(/\s+/g, ' ').trim(),
+  }));
+  ok(incCard.tiles.length === 3 && !incCard.tiles.some((t) => /보유/.test(t)), '수익 카드에서 미착용 보유 항목 제거', incCard.tiles);
+  ok(/미착용/.test(incCard.note), '미착용 보유분은 수익 없음 안내', incCard.note);
   ok(new RegExp(`\\+${QTY}개 입고 대기 중`).test(assetsState.mat), `재료 보유 옆 +${QTY}개 입고 대기 중`, assetsState.mat);
   const trkHiddenOnAssets = await page.$eval('#inbound-tracker', (el) => el.classList.contains('hidden'));
   ok(trkHiddenOnAssets, '내 자산 탭에서는 중복 배너 대신 입고 현황 카드만', trkHiddenOnAssets);
@@ -523,6 +531,8 @@ async function pickSymbol(page, key) {
   await sleep(1200);
   await page.click('#type-seg button[data-type="limit"]');
   await tab(page, 'craft');
+  const craftRows = await page.$$eval('#craft-items .item-row', (rows) => rows.map((r) => r.textContent.replace(/\s+/g, ' ').trim()));
+  ok(new Set(craftRows).size === craftRows.length, '제작·강화 목록에 착용 장비 중복 표시 없음', craftRows.length);
   const enhNext = await page.$$eval('.enh-next', (r) => r.length);
   ok(enhNext > 0, '강화 다음 단계 비용·스탯 미리보기', enhNext);
   await page.click('#craft-items .item-row .mini-btn[data-act="enhance"]');
@@ -552,10 +562,20 @@ async function pickSymbol(page, key) {
   await page.click('#modal-ok');
   await sleep(300);
 
-  // ── 8. 길드/블록딜 화면 ──
+  // 길드/블록딜 화면 — 12단계 길드 사다리
   await tab(page, 'guild');
   const guildCards = await page.$$eval('#guild-list .gcard', (r) => r.length);
-  ok(guildCards === 3, '길드 3곳 표시', guildCards);
+  ok(guildCards === 12, `길드 ${guildCards}곳 표시`, guildCards);
+  const guildUi = await page.evaluate(() => ({
+    next: document.querySelectorAll('#guild-list .gcard.next').length,
+    tag: (document.querySelector('#guild-list .gcard.next .gnext-tag') || {}).textContent || '',
+    sum: ((document.querySelector('#guild-summary') || {}).textContent || '').replace(/\s+/g, ' ').trim(),
+    last: (document.querySelectorAll('#guild-list .gcard .gname') || []).length
+      ? document.querySelectorAll('#guild-list .gcard .gname')[11].textContent.replace(/\s+/g, ' ').trim() : '',
+  }));
+  ok(guildUi.next === 1 && /다음 목표/.test(guildUi.tag), '다음에 가입할 길드 1곳 강조', guildUi.next);
+  ok(/가입 가능/.test(guildUi.sum) && /명성/.test(guildUi.sum), '길드 현황 요약(가입 가능·다음 길드·필요 명성)', guildUi.sum);
+  ok(/영원의 회랑/.test(guildUi.last), '마지막 단계 길드(영원의 회랑)까지 표시', guildUi.last);
   const blocked = await page.$$eval('#block-offers .mini-btn', (bs) => bs.filter((b) => b.disabled).length);
   ok(blocked > 0, '비길드원 블록딜 잠김 표시', blocked);
   const rankRows = await page.$$eval('#rankings .rank-row', (r) => r.length);

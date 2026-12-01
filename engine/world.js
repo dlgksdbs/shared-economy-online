@@ -11,6 +11,11 @@ function emptyInv() {
   return o;
 }
 
+// 길드 금고 배분 가중치 — 단계가 높을수록 금고가 두껍다(1.00 → 2.98).
+function guildTreasuryWeights(list) {
+  return list.map((g, i) => 1 + 0.18 * i);
+}
+
 // 재료별 수요 파동을 하나 뽑는다 — 급등(1) · 투매(-1) · 잠잠(0)
 function nextPulse(w, tick) {
   const r = w.rng();
@@ -99,16 +104,20 @@ class World {
     }
     return Math.round(rep);
   }
+  // 초당 골드 — 오직 '장착한' 장신구만 반영한다(AURELIA 1.3: 미착용 보유분 수익 폐지).
+  // 보유만 한 장신구는 팔거나 장착하기 전까지 아무 수익도 내지 않는다.
   incomeOf(p) {
     let inc = C.BASE_SALARY;
     for (const uid of p.equipped) {
       const it = this.items.get(uid);
       if (it) inc += U.itemIncome(it);
     }
-    for (const uid of p.items) {
-      if (p.equipped.includes(uid)) continue;
-      const it = this.items.get(uid);
-      if (it) inc += U.itemIncome(it) * C.HOLD_RATIO;
+    if (C.HOLD_RATIO > 0) {
+      for (const uid of p.items) {
+        if (p.equipped.includes(uid)) continue;
+        const it = this.items.get(uid);
+        if (it) inc += U.itemIncome(it) * C.HOLD_RATIO;
+      }
     }
     const g = this.guildOf(p);
     if (g) inc *= g.passive;
@@ -211,6 +220,7 @@ class World {
 
   migrate() {
     this.pulses = this.pulses || {};
+    this.ensureGuildStates();
     this.mm = this.players.get('mm_pool') || null;
     if (!this.mm) {
       this.mm = {
@@ -285,6 +295,40 @@ class World {
     return added;
   }
 
+  // 길드가 늘어난 뒤 예전 저장본을 처음 불러올 때, 없는 길드 금고를 만들어 준다.
+  // 세계 재료 총량을 늘리지 않기 위해 기존 길드 금고에서 30%를 떼어 새 길드들에 고르게 나눈다.
+  // (금고는 화면에 수치로 노출되지 않고, 블록딜 재고의 원천으로만 쓰인다)
+  ensureGuildStates(takeRatio = 0.30) {
+    this.guilds = this.guilds || {};
+    const known = new Set(C.GUILDS.map((g) => g.id));
+    const missing = C.GUILDS.filter((g) => !this.guilds[g.id]);
+    if (!missing.length) return 0;
+    const created = missing.map((g) => {
+      const state = { treasury: emptyInv(), members: [], dividendsPaid: 0, blockOffers: [] };
+      this.guilds[g.id] = state;
+      return state;
+    });
+    const donors = Object.entries(this.guilds)
+      .filter(([id, st]) => known.has(id) && !missing.some((g) => g.id === id) && st && st.treasury);
+    if (donors.length) {
+      const perGuild = takeRatio / created.length;
+      for (const [, d] of donors) {
+        for (const k of C.MATERIAL_KEYS) {
+          const have = d.treasury[k] || 0;
+          const give = Math.floor(have * perGuild);
+          if (give <= 0) continue;
+          d.treasury[k] = have - give;
+          const each = Math.floor(give / created.length);
+          for (const s of created) s.treasury[k] += each;
+          const rest = give - each * created.length;
+          if (rest > 0) created[0].treasury[k] += rest;
+        }
+      }
+    }
+    this.dirty = true;
+    return created.length;
+  }
+
   // 구버전 세계(재료 6종 시절)를 불러올 때, 새로 추가된 재료를 창세기와 같은 비율로 배분한다
   seedMissingMaterials() {
     const ais = [...this.players.values()].filter((p) => p.kind === 'ai');
@@ -308,9 +352,10 @@ class World {
       }
       if (left > 0 && ais[0]) ais[0].inv[k] += left;
       if (mm) mm.inv[k] = (mm.inv[k] || 0) + bookShare;
-      const parts = [0.5, 0.3, 0.2];
+      const gw = guildTreasuryWeights(C.GUILDS);
+      const gwSum = gw.reduce((a, b) => a + b, 0);
       C.GUILDS.forEach((g, i) => {
-        const q = Math.floor(guildShare * parts[i]);
+        const q = Math.floor(guildShare * gw[i] / gwSum);
         if (this.guilds[g.id]) this.guilds[g.id].treasury[k] = (this.guilds[g.id].treasury[k] || 0) + q;
       });
       this.log(`${C.MATERIALS[k].name} 신규 재료가 세계에 공급되었습니다`, 'system');
@@ -898,7 +943,7 @@ class World {
     if (!p || !g) return { ok: false, error: '길드를 찾을 수 없습니다' };
     if (p.guildId === guildId) return { ok: false, error: '이미 가입되어 있습니다' };
     const rep = this.reputationOf(p);
-    if (rep < g.minRep) return { ok: false, error: `명성 ${g.minRep} 이상 필요 (현재 ${rep})` };
+    if (rep < g.minRep) return { ok: false, error: `명성 ${g.minRep.toLocaleString('ko-KR')} 이상 필요 (현재 ${rep.toLocaleString('ko-KR')})` };
     if (p.guildId) this.leaveGuild(playerId, true);
     p.guildId = guildId;
     this.guilds[guildId].members.push(p.id);
@@ -1076,10 +1121,16 @@ class World {
 
   payDividends() {
     if (this.feePool <= 1) return;
-    for (const g of C.GUILDS) {
-      const state = this.guilds[g.id];
-      if (!state.members.length) continue;
-      const share = Math.floor(this.feePool * g.dividend);
+    // 배당은 '가중치 비율'로 나눈다 — 길드가 늘어나도 위 단계 길드가 더 많이 받고,
+    // 뒤에 계산되는 길드가 빈 풀을 받는 일이 없다(예전엔 남은 풀에서 차례로 %를 뺐다).
+    const active = C.GUILDS
+      .map((g) => ({ g, state: this.guilds[g.id] }))
+      .filter(({ state }) => state && state.members.length);
+    const totalWeight = active.reduce((a, { g }) => a + Math.max(0, g.dividend), 0);
+    if (totalWeight <= 0) return;
+    const pool = Math.floor(this.feePool);
+    for (const { g, state } of active) {
+      const share = Math.floor(pool * Math.max(0, g.dividend) / totalWeight);
       if (share <= 0) continue;
       const per = Math.floor(share / state.members.length);
       if (per <= 0) continue;
@@ -1229,10 +1280,13 @@ class World {
       }));
 
     const guilds = C.GUILDS.map((g) => ({
-      id: g.id, name: g.name, minRep: g.minRep, slots: g.slots, passive: g.passive,
+      id: g.id, tier: g.tier, name: g.name, short: g.short || g.name, minRep: g.minRep, slots: g.slots, passive: g.passive,
       dividend: g.dividend, color: g.color, motto: g.motto,
       memberCount: this.guilds[g.id].members.length,
-      treasury: C.MATERIAL_KEYS.map((k) => ({ key: k, name: C.MATERIALS[k].name, qty: this.guilds[g.id].treasury[k] || 0 })).filter((x) => x.qty > 0),
+      // 금고는 내 길드 것만 보낸다(길드 12곳 시대 — 매 1.5초 스냅샷을 가볍게 유지).
+      treasury: me && me.guildId === g.id
+        ? C.MATERIAL_KEYS.map((k) => ({ key: k, name: C.MATERIALS[k].name, qty: this.guilds[g.id].treasury[k] || 0 })).filter((x) => x.qty > 0)
+        : [],
       dividendsPaid: this.guilds[g.id].dividendsPaid,
     }));
 
@@ -1420,10 +1474,11 @@ class World {
       }
       if (left > 0) ais[0].inv[key] += left;
 
-      // 길드 금고
-      const gParts = [0.5, 0.3, 0.2];
+      // 길드 금고 — 위 단계 길드일수록 두껍게
+      const gw = guildTreasuryWeights(C.GUILDS);
+      const gwSum = gw.reduce((a, b) => a + b, 0);
       C.GUILDS.forEach((g, i) => {
-        const q = Math.floor(guildShare * gParts[i]);
+        const q = Math.floor(guildShare * gw[i] / gwSum);
         this.guilds[g.id].treasury[key] += q;
       });
 

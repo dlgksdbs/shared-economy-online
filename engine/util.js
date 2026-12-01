@@ -58,7 +58,7 @@ function enhFeeMul(enh) {
   return 1 + ENH_STEP * e;
 }
 
-// 완제품의 초당 패시브 수입 (착용 시 100%, 보유 시 HOLD_RATIO)
+// 완제품의 초당 패시브 수입 (장착했을 때만 반영 — 미착용 보유분 수익은 AURELIA 1.3에서 폐지)
 // 기본치는 품질 비례, 강화는 1.1 이전처럼 +1당 +2.2 (황금 수급은 +0.05 추가) + 단계 보너스.
 function itemIncome(item) {
   const t = ITEM_TYPES[item.type];

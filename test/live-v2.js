@@ -154,9 +154,24 @@ const ok = (cond, name, extra) => {
   }
   await page.screenshot({ path: path.join(OUT, '17-live-enhance-preview.png') });
 
-  // AI 100명 · 랭킹
+  // AI 100명 · 랭킹 · 12단계 길드
   await tab('guild');
   await sleep(1000);
+  const guildLive = await page.evaluate(() => {
+    const cards = [...document.querySelectorAll('#guild-list .gcard')];
+    return {
+      cards: cards.length,
+      sum: ((document.querySelector('#guild-summary') || {}).textContent || '').replace(/\s+/g, ' ').trim(),
+      nextTag: ((document.querySelector('#guild-list .gcard.next .gnext-tag') || {}).textContent || ''),
+      last: cards.length ? cards[cards.length - 1].querySelector('.gname').textContent.replace(/\s+/g, ' ').trim() : '',
+      tiers: new Set(cards.map((c) => (c.querySelector('.gtier') || {}).textContent)).size,
+      blockCards: document.querySelectorAll('#block-offers .block-card').length,
+    };
+  });
+  ok(guildLive.cards === 12, `라이브 길드 ${guildLive.cards}단계 표시`, guildLive.cards);
+  ok(/가입 가능/.test(guildLive.sum), '라이브 길드 현황 요약', guildLive.sum);
+  ok(/영원의 회랑/.test(guildLive.last), '라이브 마지막 길드(영원의 회랑)', guildLive.last);
+  ok(guildLive.blockCards <= 6, '블록딜 목록이 내 길드 것만 (길드 12곳에도 짧다)', guildLive.blockCards);
   const aiCount = await page.evaluate(() => {
     const t = (document.querySelector('#world-stats') || {}).textContent || '';
     return t.replace(/\s+/g, ' ').trim().slice(0, 160);

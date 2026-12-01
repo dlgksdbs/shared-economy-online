@@ -8,7 +8,7 @@
 const TICK_MS = 1000;
 const START_GOLD = 300000;
 const BASE_SALARY = 20;           // 초당 기본 수입(골드)
-const HOLD_RATIO = 0.1;           // 미착용 보유 아이템의 패시브 비율
+const HOLD_RATIO = 0;             // 미착용 보유 아이템의 패시브 비율 — AURELIA 1.3에서 0. 장착한 장신구만 수익을 낸다
 const EXCHANGE_FEE = 0.015;       // 통합 거래소 수수료(매도자)
 const MARKET_FEE = 0.03;          // 오픈마켓 수수료(판매자)
 const BASE_SLOTS = 3;             // 기본 장신구 슬롯
@@ -121,21 +121,69 @@ const GRADES = [
   { min: 0,  name: '일반', color: '#9aa4b2' },
 ];
 
+// 길드 12곳 — 명성 120(실버 크레인)부터 명성 50만(영원의 회랑)까지 한 단계씩 쌓아 올린다.
+// 아래 세 곳(silver-crane·golden-lotus·astra)의 id·조건은 기존 가입자 데이터를 깨지 않도록 그대로 둔다.
+// dividend 는 '수수료 풀 배분 가중치'다 — 멤버가 있는 길드들의 가중치 합으로 나눠 배분한다(engine/world.js payDividends).
 const GUILDS = [
   {
-    id: 'silver-crane', name: '실버 크레인 상단', minRep: 120, slots: 4,
+    id: 'silver-crane', tier: 1, name: '실버 크레인 상단', short: '실버 크레인', minRep: 120, slots: 4,
     passive: 1.15, dividend: 0.20, color: '#c9d6e5',
     motto: '정직한 시세, 안정적인 유통',
   },
   {
-    id: 'golden-lotus', name: '골든 로터스', minRep: 320, slots: 5,
+    id: 'golden-lotus', tier: 2, name: '골든 로터스', short: '골든 로터스', minRep: 320, slots: 5,
     passive: 1.32, dividend: 0.35, color: '#f0c96b',
     motto: '황금은 흐르는 자에게 머문다',
   },
   {
-    id: 'astra', name: '아스트라 연합', minRep: 700, slots: 5,
+    id: 'astra', tier: 3, name: '아스트라 연합', short: '아스트라', minRep: 700, slots: 5,
     passive: 1.55, dividend: 0.50, color: '#b47cff',
     motto: '세계의 모든 거래는 우리를 거쳐 간다',
+  },
+  {
+    id: 'obsidian-vow', tier: 4, name: '흑요석 서약단', short: '흑요석', minRep: 1500, slots: 6,
+    passive: 1.75, dividend: 0.58, color: '#8b9bb4',
+    motto: '침묵은 가장 값비싼 계약이다',
+  },
+  {
+    id: 'jade-compact', tier: 5, name: '비취 협의회', short: '비취', minRep: 3000, slots: 6,
+    passive: 2.00, dividend: 0.64, color: '#3ddc97',
+    motto: '초록빛 저울은 흔들리지 않는다',
+  },
+  {
+    id: 'sapphire-dominion', tier: 6, name: '사파이어 지배령', short: '사파이어', minRep: 6000, slots: 7,
+    passive: 2.30, dividend: 0.70, color: '#5aa9ff',
+    motto: '모든 항로의 값은 바다가 정한다',
+  },
+  {
+    id: 'eclipse-syndicate', tier: 7, name: '일식 신디케이트', short: '일식', minRep: 12000, slots: 7,
+    passive: 2.65, dividend: 0.76, color: '#ff5c6c',
+    motto: '해가 가려질 때 진짜 시세가 드러난다',
+  },
+  {
+    id: 'stellar-ascendancy', tier: 8, name: '성좌 승천회', short: '성좌', minRep: 25000, slots: 8,
+    passive: 3.00, dividend: 0.82, color: '#7fe7ff',
+    motto: '우리는 별의 궤도로 시세를 읽는다',
+  },
+  {
+    id: 'dragonhoard-covenant', tier: 9, name: '용의 금고 성약', short: '용의 금고', minRep: 50000, slots: 8,
+    passive: 3.50, dividend: 0.88, color: '#ffb347',
+    motto: '용은 금을 세지 않고 잠근다',
+  },
+  {
+    id: 'aurelian-apex', tier: 10, name: '아우렐리아 정점', short: '아우렐리아', minRep: 100000, slots: 9,
+    passive: 4.00, dividend: 0.94, color: '#ffe066',
+    motto: '세계의 이름은 우리 이름에서 시작된다',
+  },
+  {
+    id: 'mythic-zenith', tier: 11, name: '신화의 정점', short: '신화', minRep: 250000, slots: 10,
+    passive: 4.60, dividend: 1.00, color: '#ff4d6d',
+    motto: '신화는 기록되지 않고 인용된다',
+  },
+  {
+    id: 'eternum-conclave', tier: 12, name: '영원의 회랑', short: '영원', minRep: 500000, slots: 10,
+    passive: 5.20, dividend: 1.06, color: '#d8b4ff',
+    motto: '영원은 우리가 정한 단위다',
   },
 ];
 

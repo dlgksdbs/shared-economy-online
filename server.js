@@ -129,7 +129,7 @@ app.get('/healthz', (req, res) => {
   const humans = [...world.players.values()].filter((p) => p.kind === 'human').length;
   const ais = [...world.players.values()].filter((p) => p.kind === 'ai').length;
   res.json({
-    ok: true, name: 'aurelia-exchange', version: '1.2.0', assetVersion: ASSET_VERSION,
+    ok: true, name: 'aurelia-exchange', version: '1.3.0', assetVersion: ASSET_VERSION,
     uptime: Math.floor(process.uptime()), tick: world.tick,
     players: world.players.size, humans, ais,
     listings: world.listings.size, items: world.items.size,

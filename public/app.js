@@ -447,7 +447,8 @@ function renderHeader() {
   $('#rep-pill').textContent = `명성 ${num(s.me.reputation)}`;
   $('#rep-pill').classList.toggle('gold', s.me.reputation >= 120);
   const g = s.guilds.find((x) => x.id === s.me.guildId);
-  $('#guild-pill').textContent = g ? g.name : '무소속';
+  $('#guild-pill').textContent = g ? (g.short || g.name) : '무소속';
+  $('#guild-pill').title = g ? g.name : '무소속';
   $('#guild-pill').classList.toggle('gold', !!g);
   $('#live-text').textContent = state.connected ? 'LIVE' : '재연결';
   if (state.connected) $('#live').classList.remove('off');
@@ -824,11 +825,13 @@ function rollGold(to) {
   if (!roll.gold) {
     roll.gold = to;
     el.innerHTML = `${num(to)}<small> G</small>`;
+    fitGold(el);
     return;
   }
   if (Math.abs(to - roll.gold) < 1) {
     roll.gold = to;
     el.innerHTML = `${num(to)}<small> G</small>`;
+    fitGold(el);
     return;
   }
   if (roll.raf) return;
@@ -842,9 +845,16 @@ function rollGold(to) {
     roll.gold = v;
     el.innerHTML = `${num(v)}<small> G</small>`;
     if (t < 1 && Math.abs(roll.target - from) > 0.5) roll.raf = requestAnimationFrame(step);
-    else { roll.gold = roll.target; roll.raf = 0; el.innerHTML = `${num(roll.target)}<small> G</small>`; }
+    else { roll.gold = roll.target; roll.raf = 0; el.innerHTML = `${num(roll.target)}<small> G</small>`; fitGold(el); }
   };
   roll.raf = requestAnimationFrame(step);
+}
+
+// 골드가 커지면 상단 바가 넘치지 않게 글자를 한 단계 줄인다(자릿수 기준).
+function fitGold(el) {
+  const len = (el.textContent || '').replace(/[^0-9]/g, '').length;
+  el.classList.toggle('sm', len >= 8);
+  el.classList.toggle('xs', len >= 10);
 }
 
 // ── 차트 엔진 ────────────────────────────────────────────────
@@ -1712,7 +1722,7 @@ function renderCraft(s) {
     </div>`;
   }).join('');
 
-  const items = [...(s.me.equipped || []), ...(s.me.items || []).filter((i) => !i.listed)]
+  const items = [...(s.me.equipped || []), ...(s.me.items || []).filter((i) => !i.listed && !i.equipped)]
     .sort((a, b) => b.value - a.value);
   $('#craft-items').innerHTML = items.length ? items.map((it) => itemRow(it, s, true)).join('')
     : '<div class="empty">장신구가 없습니다. 거래소에서 재료를 사서 제작해 보세요</div>';
@@ -1799,16 +1809,15 @@ function renderAssets(s) {
   if (unchanged('assets', asig)) return;
   const guild = s.guilds.find((g) => g.id === s.me.guildId);
   const equippedInc = (s.me.equipped || []).reduce((a, b) => a + b.income, 0);
-  const heldInc = (s.me.items || []).filter((i) => !i.equipped).reduce((a, b) => a + b.income * 0.1, 0);
   const base = s.me.baseIncome || 20;
   const mul = s.me.guildPassive || (guild ? guild.passive : 1);
   $('#income-breakdown').innerHTML = `
     <div class="income-grid">
       <div class="ig"><div class="k">기본</div><div class="v">${base * mul} /s</div></div>
       <div class="ig"><div class="k">착용 ${s.me.equipped.length}개</div><div class="v up">+${(equippedInc * mul).toFixed(1)}</div></div>
-      <div class="ig"><div class="k">보유 10%</div><div class="v up">+${(heldInc * mul).toFixed(1)}</div></div>
       <div class="ig"><div class="k">길드 배율</div><div class="v">×${mul.toFixed(2)}</div></div>
     </div>
+    <div class="income-note">미착용 보유 장신구는 수익이 없습니다 — <b>착용한 장신구만</b> 초당 골드에 반영됩니다.</div>
     <details class="fold inline"><summary>ℹ️ 수익 계산 방식</summary>
       <div class="fold-note">아이템을 팔면 패시브는 즉시 새 소유자에게 넘어갑니다. 착용 중인 아이템은 판매 등록이 차단됩니다.</div>
     </details>`;
@@ -1913,13 +1922,30 @@ function logKind(text) {
 
 function renderGuild(s) {
   const myGuild = s.guilds.find((g) => g.id === s.me.guildId);
+  const rep = s.me.reputation;
+  const joinable = s.guilds.filter((g) => rep >= g.minRep);
+  const next = s.guilds.filter((g) => rep < g.minRep).sort((a, b) => a.minRep - b.minRep)[0];
   const timers = s.timers || { dividendIn: 0, blockIn: 0 };
+
+  // 길드 12곳 현황 — 지금 어느 단계까지 왔는지 한 줄로
+  const sumEl = $('#guild-summary');
+  if (sumEl) {
+    sumEl.innerHTML = `
+      <div class="guild-sum">
+        <div class="gs-item"><span class="k">가입 가능</span><b>${joinable.length} <i>/ ${s.guilds.length}곳</i></b></div>
+        <div class="gs-item"><span class="k">${next ? '다음 길드' : '최상위 길드'}</span><b style="color:${next ? next.color : '#f0c96b'}">${next ? esc(next.name) : '도달'}</b></div>
+        <div class="gs-item"><span class="k">${next ? '필요 명성' : '명성'}</span><b>${next ? num(next.minRep - rep) + ' 남음' : num(rep)}</b></div>
+      </div>
+      ${next ? `<div class="rep-bar guild-rep"><i style="width:${Math.min(100, (rep / next.minRep) * 100).toFixed(1)}%"></i></div>` : ''}`;
+  }
+
   $('#my-guild').innerHTML = myGuild ? `
     <div class="card">
       <div class="card-title">내 길드 <span class="hint">다음 배당 ${timers.dividendIn}초</span></div>
       <div class="gcard mine" style="${gradeStyle(myGuild.color)}">
-        <div class="gname"><span style="color:${myGuild.color}">◈</span> ${esc(myGuild.name)}<span class="gmember-count">멤버 ${myGuild.memberCount}</span></div>
+        <div class="gname"><span class="gtier">Lv.${myGuild.tier}</span><span style="color:${myGuild.color}">◈</span> ${esc(myGuild.name)}<span class="gmember-count">멤버 ${myGuild.memberCount}</span></div>
         <div class="gperk-line">배당 ${(myGuild.dividend * 100).toFixed(0)}% · 패시브 ×${myGuild.passive.toFixed(2)} · 슬롯 ${myGuild.slots}</div>
+        <div class="gmotto">${esc(myGuild.motto || '')}</div>
         <div class="gstats">
           <div><span class="k">내 누적 배당</span><b class="gold">${compact(s.me.dividendEarned || 0)}G</b></div>
           <div><span class="k">길드 누적 배당</span><b>${compact(myGuild.dividendsPaid)}G</b></div>
@@ -1932,15 +1958,17 @@ function renderGuild(s) {
     </div>` : '';
 
   $('#guild-list').innerHTML = s.guilds.map((g) => {
-    const can = s.me.reputation >= g.minRep;
+    const can = rep >= g.minRep;
     const mine = g.id === s.me.guildId;
-    const pctv = Math.min(100, (s.me.reputation / Math.max(1, g.minRep)) * 100);
-    return `<div class="gcard ${mine ? 'mine' : ''}" style="${gradeStyle(g.color)}">
-      <div class="gname"><span style="color:${g.color}">◈</span> ${esc(g.name)}<span class="gmember-count">멤버 ${g.memberCount}</span></div>
+    const isNext = !!next && g.id === next.id;
+    const pctv = Math.min(100, (rep / Math.max(1, g.minRep)) * 100);
+    return `<div class="gcard ${mine ? 'mine' : ''}${isNext ? ' next' : ''}${can ? '' : ' locked'}" style="${gradeStyle(g.color)}">
+      <div class="gname"><span class="gtier">Lv.${g.tier}</span><span style="color:${g.color}">◈</span> ${esc(g.name)}${isNext ? '<span class="gnext-tag">다음 목표</span>' : ''}<span class="gmember-count">멤버 ${g.memberCount}</span></div>
       <div class="gperk-line">슬롯 ${g.slots} · 패시브 ×${g.passive.toFixed(2)} · 배당 ${(g.dividend * 100).toFixed(0)}%</div>
+      <div class="gmotto">${esc(g.motto || '')}</div>
       <div class="rep-mini"><i style="width:${pctv.toFixed(1)}%;background:${g.color}"></i></div>
       <div class="gfoot">
-        <span class="gmembers">명성 ${num(s.me.reputation)} / ${num(g.minRep)} ${can ? '· 충족' : `· ${num(g.minRep - s.me.reputation)} 부족`}</span>
+        <span class="gmembers">명성 ${num(rep)} / ${num(g.minRep)} ${can ? '· 충족' : `· ${num(g.minRep - rep)} 부족`}</span>
         ${mine ? '<span class="mini-btn">가입됨</span>'
           : `<button class="mini-btn ${can ? 'gold' : ''}" data-act="joinGuild" data-id="${g.id}" ${can ? '' : 'disabled'}>${can ? '가입' : '명성 부족'}</button>`}
       </div>
@@ -1950,7 +1978,13 @@ function renderGuild(s) {
   const bt = $('#block-timer');
   if (bt) bt.textContent = `새 재고 ${timers.blockIn}초 후`;
   const blocks = s.blockOffers || [];
-  $('#block-offers').innerHTML = blocks.length ? blocks.map((b) => `
+  const mineBlocks = blocks.filter((b) => b.available);
+  // 내 길드 매물만 보여 준다. 무소속이면 다음에 가입할 길드 매물을 미리 보여 준다.
+  const shownBlocks = mineBlocks.length ? mineBlocks
+    : blocks.filter((b) => next && b.guildId === next.id).slice(0, 4);
+  const blockNote = mineBlocks.length || !shownBlocks.length ? ''
+    : `<div class="block-note">${esc(next.name)}에 가입하면 바로 체결할 수 있습니다</div>`;
+  $('#block-offers').innerHTML = shownBlocks.length ? blockNote + shownBlocks.map((b) => `
     <div class="block-card">
       <span class="block-ico">${b.iconKey ? ico(b.kind === 'material' ? 'mat' : 'item', b.iconKey, '') : ''}</span>
       <div class="bmain">

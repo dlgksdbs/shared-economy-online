@@ -163,10 +163,14 @@ body.fs-fallback .topbar { padding-top: max(4px, env(safe-area-inset-top)); }
   -webkit-background-clip: text; background-clip: text; color: transparent;
   font-variant-numeric: tabular-nums;
   filter: drop-shadow(0 0 10px rgba(240, 201, 107, 0.16));
+  white-space: nowrap;
 }
+.tb-stats .gold.sm { font-size: 17px; }
+.tb-stats .gold.xs { font-size: 15px; }
 .tb-stats .gold small { font-size: 11px; -webkit-text-fill-color: var(--gold2); }
 .tb-stats .income { font-size: 10.5px; font-weight: 700; color: var(--up); text-shadow: 0 0 10px rgba(61, 220, 151, 0.3); }
 .tb-stats .income b { font-weight: 800; }
+.tb-stats .pill { font-size: 9px; padding: 3px 7px; }
 .pill {
   font-size: 9.5px; color: var(--muted);
   border: 1px solid var(--line);
@@ -175,6 +179,7 @@ body.fs-fallback .topbar { padding-top: max(4px, env(safe-area-inset-top)); }
   white-space: nowrap;
 }
 .pill.gold { color: var(--gold); border-color: var(--line2); box-shadow: 0 0 12px rgba(240, 201, 107, 0.12); }
+#guild-pill { max-width: 128px; overflow: hidden; text-overflow: ellipsis; }
 
 /* ── main / 카드 ── */
 main { padding: 10px 12px 8px; }
@@ -743,7 +748,9 @@ main { padding: 10px 12px 8px; }
 .supply-row .consumed { color: var(--down); }
 
 /* ── 내 자산 ── */
-.income-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; }
+.income-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; }
+.income-note { font-size: 9px; color: var(--dim); margin-top: 6px; line-height: 1.45; }
+.income-note b { color: var(--gold); font-weight: 800; }
 .ig {
   border: 1px solid var(--line); border-radius: 9px; padding: 7px 8px;
   background: linear-gradient(180deg, rgba(255, 255, 255, 0.04), rgba(0, 0, 0, 0.22));
@@ -791,11 +798,28 @@ main { padding: 10px 12px 8px; }
 .rep-mini i { display: block; height: 100%; opacity: 0.9; }
 
 /* ── 길드 ── */
+.guild-sum { display: grid; grid-template-columns: 1fr 1.3fr 1fr; gap: 5px; margin-bottom: 7px; }
+.guild-sum .gs-item {
+  border: 1px solid var(--line); border-radius: 9px; padding: 6px 8px;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.04), rgba(0, 0, 0, 0.22));
+  min-width: 0;
+}
+.guild-sum .k { display: block; font-size: 8px; color: var(--dim); }
+.guild-sum b { font-size: 11px; font-weight: 800; font-variant-numeric: tabular-nums; display: block; margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.guild-sum b i { font-style: normal; font-size: 8.5px; color: var(--dim); font-weight: 600; }
+.rep-bar.guild-rep { margin-bottom: 10px; }
 .guild-list { display: flex; flex-direction: column; gap: 6px; }
 .gcard {
   border: 1px solid var(--line); border-radius: 12px; padding: 9px 11px;
   background: linear-gradient(180deg, rgba(255, 255, 255, 0.032), rgba(0, 0, 0, 0.2));
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.035);
+}
+.gcard.locked { opacity: 0.82; }
+.gcard.next {
+  border-color: rgba(240, 201, 107, 0.45);
+  background:
+    radial-gradient(220px 90px at 100% 0%, rgba(240, 201, 107, 0.14), transparent 70%),
+    linear-gradient(160deg, rgba(240, 201, 107, 0.07), rgba(0, 0, 0, 0.2));
 }
 .gcard.mine {
   border-color: var(--line2);
@@ -803,6 +827,18 @@ main { padding: 10px 12px 8px; }
     radial-gradient(200px 90px at 0% 0%, rgba(240, 201, 107, 0.12), transparent 70%),
     linear-gradient(150deg, rgba(240, 201, 107, 0.1), rgba(0, 0, 0, 0.18));
 }
+.gtier {
+  font-size: 7.5px; font-weight: 900; letter-spacing: 0.03em; color: var(--dim);
+  border: 1px solid var(--line); border-radius: 4px; padding: 0 3px; line-height: 1.5; font-variant-numeric: tabular-nums;
+}
+.gcard.next .gtier { color: #1a1405; background: linear-gradient(100deg, #ffe9a8, var(--gold)); border-color: transparent; }
+.gnext-tag {
+  font-size: 7.5px; font-weight: 900; color: #1a1405; border-radius: 4px; padding: 0 4px; line-height: 1.6;
+  background: linear-gradient(100deg, #ffe9a8, var(--gold));
+  box-shadow: 0 0 10px rgba(240, 201, 107, 0.35);
+}
+.gmotto { font-size: 8.5px; color: var(--dim); margin-top: 3px; line-height: 1.35; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.block-note { font-size: 8.5px; color: var(--dim); margin-bottom: 6px; }
 .gcard .gname { font-size: 12px; font-weight: 800; display: flex; align-items: center; gap: 5px; }
 .gmember-count { margin-left: auto; font-size: 8.5px; color: var(--dim); font-weight: 600; }
 .gperk-line { font-size: 9px; color: var(--gold); margin-top: 3px; font-variant-numeric: tabular-nums; }

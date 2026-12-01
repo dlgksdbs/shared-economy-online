@@ -291,21 +291,108 @@ test('패시브 — 판매 시 기존 소유자 효과 제거, 새 소유자에�
   w.unequip(a.id, item.uid);
   const afterUnequip = w.incomeOf(a);
   assert.ok(afterUnequip < withItem, '해제하면 착용 효과가 줄어든다');
-  assert.ok(afterUnequip > baseIncome, '미착용 보유 보너스는 남는다');
+  assert.equal(afterUnequip, baseIncome, '미착용 보유분은 수익을 내지 않는다 (1.3)');
 
   const l = w.listItem(a.id, item.uid, 100000);
   assert.equal(l.ok, true);
-  assert.equal(w.incomeOf(a), baseIncome, '등록하면 보유 효과도 사라져야 한다');
+  assert.equal(w.incomeOf(a), baseIncome, '등록해도 당연히 수익 없음');
 
   assert.equal(w.buyListing(b.id, l.listing.id).ok, true);
   assert.equal(w.incomeOf(a), baseIncome, '판매 후 기존 소유자 효과 제거');
-  const bBefore = w.incomeOf(b);
-  assert.ok(bBefore > baseIncome, '새 소유자는 보유 보너스를 받는다');
+  assert.equal(w.incomeOf(b), baseIncome, '새 소유자도 장착 전에는 수익이 없다 (1.3)');
   assert.equal(w.equip(b.id, item.uid).ok, true);
   assert.ok(w.incomeOf(b) > bIncomeBase(w), '새 소유자 착용 효과');
 });
 
 function bIncomeBase(w) { return C.BASE_SALARY; }
+
+// ── 길드 사다리 (AURELIA 1.3) ────────────────────────────────
+test('길드 사다리 — 12단계, 기존 id 유지, 위로 갈수록 조건·혜택 상승', () => {
+  const ids = C.GUILDS.map((g) => g.id);
+  assert.ok(C.GUILDS.length >= 8, `길드 ${C.GUILDS.length}곳`);
+  assert.equal(new Set(ids).size, ids.length, '길드 id 중복 없음');
+  for (const id of ['silver-crane', 'golden-lotus', 'astra']) {
+    assert.ok(ids.includes(id), `기존 길드 ${id} 유지`);
+  }
+  for (let i = 1; i < C.GUILDS.length; i++) {
+    const a = C.GUILDS[i - 1];
+    const b = C.GUILDS[i];
+    assert.ok(b.minRep > a.minRep, `${b.name} 명성 조건 ${b.minRep} > ${a.minRep}`);
+    assert.ok(b.slots >= a.slots, `${b.name} 슬롯`);
+    assert.ok(b.passive > a.passive, `${b.name} 패시브`);
+    assert.ok(b.dividend >= a.dividend, `${b.name} 배당`);
+    assert.ok(b.color && b.motto, `${b.name} 색·모토`);
+  }
+  assert.equal(C.HOLD_RATIO, 0, '미착용 보유 수익 폐지');
+});
+
+test('길드 — 상위 길드 가입 → 슬롯 확장 → 다음 단계 해금', () => {
+  const w = makeWorld();
+  const p = guy(w, 'climber', 5000000);
+  for (let i = 0; i < 3; i++) {
+    const it = addItem(w, p, { type: 'relic', quality: 100, enh: 25 });
+    assert.equal(w.equip(p.id, it.uid).ok, true);
+  }
+  const rep1 = w.reputationOf(p);
+  assert.ok(rep1 >= 1500, `명성 ${rep1} (흑요석 서약단 해금)`);
+  assert.equal(w.joinGuild(p.id, 'obsidian-vow').ok, true);
+  assert.equal(w.slotsFor(p), 6, '흑요석 서약단 슬롯 6');
+  assert.ok(w.incomeOf(p) > C.BASE_SALARY, '길드 패시브가 수입에 반영');
+
+  for (let i = 0; i < 3; i++) {
+    const it = addItem(w, p, { type: 'aurelia_relic', quality: 100, enh: 25 });
+    assert.equal(w.equip(p.id, it.uid).ok, true);
+  }
+  const rep2 = w.reputationOf(p);
+  assert.ok(rep2 >= 3000, `명성 ${rep2} (비취 협의회 해금)`);
+  assert.equal(w.joinGuild(p.id, 'jade-compact').ok, true, '다음 단계 길드로 이적');
+  assert.equal(w.slotsFor(p), 6);
+  assert.equal(w.guilds['obsidian-vow'].members.length, 0, '이적 시 이전 길드에서 빠진다');
+  assert.deepEqual(w.guilds['jade-compact'].members, [p.id]);
+
+  // 배당 — 가중치 비율로 나뉘고 풀이 바닥나도 뒤 길드가 굶지 않는다
+  const q = guy(w, 'silver-mate', 1000);
+  const itq = addItem(w, q, { type: 'relic', quality: 100, enh: 5 });
+  w.equip(q.id, itq.uid);
+  assert.equal(w.joinGuild(q.id, 'silver-crane').ok, true);
+  w.feePool = 1000000;
+  const pBefore = p.gold;
+  const qBefore = q.gold;
+  w.payDividends();
+  const gainP = p.gold - pBefore;
+  const gainQ = q.gold - qBefore;
+  assert.ok(gainP > 0 && gainQ > 0, '두 길드 모두 배당');
+  assert.ok(gainP > gainQ, `비취 협의회(${Math.round(gainP)}) > 실버 크레인(${Math.round(gainQ)})`);
+  assert.ok(w.feePool >= 0, '수수료 풀이 음수가 되지 않는다');
+});
+
+test('길드 — 예전 3길드 저장본을 불러오면 새 길드 금고가 생기고 기존 가입자는 그대로', () => {
+  const w = new World({ seed: 31 });
+  const p = guy(w, 'old-astra', 5000000);
+  for (let i = 0; i < 3; i++) {
+    const it = addItem(w, p, { type: 'relic', quality: 100, enh: 10 });
+    w.equip(p.id, it.uid);
+  }
+  assert.equal(w.joinGuild(p.id, 'astra').ok, true);
+
+  const oldIds = ['silver-crane', 'golden-lotus', 'astra'];
+  const astraMembersBefore = [...w.guilds['astra'].members];
+  for (const g of C.GUILDS) if (!oldIds.includes(g.id)) delete w.guilds[g.id];
+  const sum = () => Object.values(w.guilds).reduce((a, st) => a + Object.values(st.treasury).reduce((x, y) => x + (y || 0), 0), 0);
+  const before = sum();
+
+  w.migrate();
+
+  for (const g of C.GUILDS) assert.ok(w.guilds[g.id], `${g.name} 금고 생성`);
+  assert.deepEqual(w.guilds['astra'].members, astraMembersBefore, '기존 가입자 유지');
+  assert.ok(w.guilds['astra'].members.includes(p.id));
+  assert.equal(p.guildId, 'astra');
+  assert.equal(sum(), before, '재료 총량은 그대로 (기존 금고에서 덜어 나눔)');
+  assert.ok(w.refreshBlockOffers() === undefined);
+  const newOffers = C.GUILDS.filter((g) => !oldIds.includes(g.id))
+    .reduce((a, g) => a + w.guilds[g.id].blockOffers.length, 0);
+  assert.ok(newOffers > 0, `새 길드도 블록딜 재고 ${newOffers}건`);
+});
 
 test('길드 — 명성 조건, 블록딜 차단/허용, 수수료 배당', () => {
   const w = makeWorld();

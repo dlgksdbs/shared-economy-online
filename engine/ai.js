@@ -30,7 +30,13 @@ function ensureMaterials(w, agent, type, budgetRatio = 0.4) {
   if (!def) return false;
   let ok = true;
   const d = agent.disposition;
-  for (const [key, need] of Object.entries(def.recipe)) {
+  // 한 번에 너무 많은 종목을 주문하지 않는다 — 44종 레시피를 매번 전부 주문하면 1초 틱이 무거워진다.
+  // (높은 티어부터 채워, 상위 유물에 필요한 희귀 재료가 먼저 모이게 한다)
+  const missingRows = Object.entries(def.recipe)
+    .filter(([key, need]) => (agent.inv[key] || 0) < need)
+    .sort((a, b) => ((C.MATERIALS[b[0]] || {}).tier || 0) - ((C.MATERIALS[a[0]] || {}).tier || 0))
+    .slice(0, 12);
+  for (const [key, need] of missingRows) {
     const have = agent.inv[key] || 0;
     if (have >= need) continue;
     const missing = need - have;
@@ -191,8 +197,8 @@ function buyListingAction(w, agent) {
   let bought = 0;
   const skip = new Set();
   // 부자형은 한 번에 여러 점을 크게 담는다 (자금이 넉넉하다)
-  const passes = agent.disposition === 'rich' ? 10 : agent.disposition === 'collector' ? 6
-    : agent.disposition === 'artisan' ? 5 : 3;
+  const passes = agent.disposition === 'rich' ? 5 : agent.disposition === 'collector' ? 5
+    : agent.disposition === 'artisan' ? 4 : 3;
   for (let pass = 0; pass < passes; pass++) {
     let best = null; let bestScore = -Infinity;
     for (const row of watch) {

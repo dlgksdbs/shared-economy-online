@@ -181,12 +181,17 @@ function guildAction(w, agent) {
 }
 
 // ── 착용 최적화 ─────────────────────────────────────────────
+// 다음 길드까지 조금만 남았으면 명성 높은 장신구를 우선 착용한다(승급을 노리는 선택).
 function equipBest(w, agent) {
   const slots = w.slotsFor(agent);
   const owned = agent.items.map((u) => w.items.get(u)).filter((it) => it && !it.listed);
   if (!owned.length) return;
-  const equipped = owned.filter((it) => it.equipped).sort((a, b) => U.itemValue(a, w) - U.itemValue(b, w));
-  const free = owned.filter((it) => !it.equipped).sort((a, b) => U.itemValue(b, w) - U.itemValue(a, w));
+  const cur = w.guildOf(agent);
+  const next = C.GUILDS.find((g) => g.tier > (cur ? cur.tier : 0));
+  const chasing = !!(next && w.reputationOf(agent) >= next.minRep * 0.65);
+  const scoreOf = (it) => U.itemValue(it, w) + (chasing ? U.itemReputation(it) * 600 : 0);
+  const equipped = owned.filter((it) => it.equipped).sort((a, b) => scoreOf(a) - scoreOf(b));
+  const free = owned.filter((it) => !it.equipped).sort((a, b) => scoreOf(b) - scoreOf(a));
   while (agent.equipped.length < slots && free.length) {
     const it = free.shift();
     w.equip(agent.id, it.uid);
@@ -194,7 +199,7 @@ function equipBest(w, agent) {
   if (agent.equipped.length >= slots && free.length && equipped.length) {
     const bestFree = free[0];
     const weakest = equipped[0];
-    if (U.itemValue(bestFree, w) > U.itemValue(weakest, w) * 1.12) {
+    if (scoreOf(bestFree) > scoreOf(weakest) * 1.12) {
       w.unequip(agent.id, weakest.uid);
       w.equip(agent.id, bestFree.uid);
     }

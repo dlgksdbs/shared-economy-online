@@ -313,6 +313,13 @@ const AI_ROSTER = [
   ['레오폴드', 'rich'], ['발렌시아', 'rich'], ['아스테르', 'rich'], ['로스차일드', 'rich'], ['모르가나', 'rich'],
   ['세레스틴', 'rich'], ['오벨리아', 'rich'], ['하이델', 'rich'], ['골든레이', 'rich'], ['실버문', 'rich'],
   ['아르젠트', 'rich'], ['다이아나', 'rich'], ['플래티나', 'rich'], ['엘도라도', 'rich'], ['판도라', 'rich'],
+  // ── 400명 확장분 · 부자형(큰손) 30명 추가 (부자형 20명 → 50명) ──
+  ['크로이소스', 'rich'], ['아우룸', 'rich'], ['데나리우스', 'rich'], ['세스테르티우스', 'rich'], ['아르기로스', 'rich'],
+  ['오리할콤', 'rich'], ['엘렉트룸', 'rich'], ['아다만트', 'rich'], ['오팔리아', 'rich'], ['루비나', 'rich'],
+  ['사파이리나', 'rich'], ['에메랄드', 'rich'], ['토파지아', 'rich'], ['제이드리아', 'rich'], ['펄문', 'rich'],
+  ['문스톤', 'rich'], ['아메티스타', 'rich'], ['시트린', 'rich'], ['온익스', 'rich'], ['바론', 'rich'],
+  ['마르퀴스', 'rich'], ['듀크', 'rich'], ['아치듀크', 'rich'], ['콘테사', 'rich'], ['임페리알', 'rich'],
+  ['소브린', 'rich'], ['리젠트', 'rich'], ['마그나트', 'rich'], ['타이쿤', 'rich'], ['골드만', 'rich'],
 ];
 
 // AI 초기 자금 (성향별)
@@ -322,7 +329,10 @@ const AI_START_GOLD = {
   desperate: [400000, 950000],
   collector: [6000000, 14000000],
   artisan: [2800000, 7000000],
-  rich: [50000000, 120000000],
+  // 부자형(큰손) — 20명 시절(5,000만~1억 2,000만)보다 두 배 이상 큰 자금으로 시작한다.
+  // 라이브 세계에 이미 3억G대 자금을 쌓은 급전형 AI들이 있어, 큰손다운 위세를 보이도록 1억~2억 5,000만G.
+  // 세계 24시간 거래대금(약 570억G)의 10% 남짓만 새로 풀리는 수준이라 인플레는 감당 범위.
+  rich: [100000000, 250000000],
 };
 
 // ── 거래소 호가창·시세 변동성 ──────────────────────────────
@@ -335,6 +345,19 @@ const BOOK_ASK_LEVELS = 10;        // 창세기 매도 시드 단계 수
 // 부족 재료 일괄 매수 — 클라이언트가 본 예상가보다 이만큼 넘게 오르면 실행을 멈추고 새 금액을 안내한다.
 const MISSING_SLIP_MAX = 0.05;
 const BOOK_BID_LEVELS = 8;         // 창세기 매수 시드 단계 수
+
+// ── 유동성 풀(아우렐리아 유동성 풀) — "재료가 바로바로 사지고 팔리도록" ──
+// 양쪽 호가를 깊게 유지하고, 그래도 모자라는 시장가 잔량은 풀이 마지막 상대로 받아준다.
+const MM_LADDER_LEVELS = 9;          // 호가창 양쪽에 유지하는 호가 단계 수
+const MM_LEVEL_MULT = 2.1;          // 한 단계 잔량 배율(기본 bookLevelQty 의 2.1배)
+const MM_EDGE = 0.006;              // 최우선 호가에서 바깥으로 띄우는 간격
+const MM_REFRESH_EVERY = 2;          // 초 단위 호가 재보충 주기(얇아지면 1초마다)
+const MM_SEED_GOLD = 200000000;      // 새 세계 유동성 풀 운영 자금
+const MM_GOLD_FLOOR = 40000000;      // 풀 자금이 이 아래로 떨어지면
+const MM_GOLD_TARGET = 160000000;    // 이만큼 보충해 깊은 매수 호가를 계속 유지한다
+const MM_FUND_TIER = 1;              // player.fundTier — 기존 세계 한 번 자금 보충 표시
+const MM_BACKSTOP_MAX_G = 300000000; // 시장가 잔량을 풀이 즉시 받아주는 주문당 상한
+const MM_BACKSTOP_SLIP = 0.004;      // 잔량 체결 가격 슬리피지(±0.4%)
 const HISTORY_EVERY = 5;           // 초 단위 시세 샘플링 주기 (차트)
 const HISTORY_POINTS = 72;         // 보관·전송하는 시세 포인트 수 (5초 × 72 = 6분)
 
@@ -357,8 +380,10 @@ const ENH_BONUS_CAP = 25;         // 보너스가 붙는 강화 단계 상한 (�
 const ENH_FEE = 0.002;            // 수수료 감소 — 강화 +1당 +0.2%p (1.1 이전과 동일)
 const ENH_STEP = 0.06;            // 수수료 감소 — 강화 +1당 기본 성능의 6% (1.1에서도 예전보다 높았다)
 const ENH_VALUE_STEP = 0.14;      // 시세(가치)에 반영되는 강화 배율 (1.1 이전 0.135)
-const AI_TARGET_COUNT = 370;      // 세계를 굴리는 AI 수 (N·G·D 각 70 · 수집형 40 · 전문 제작형 100 · 부자형 20)
-const AI_TICK_PER_SEC = 100;      // 1초에 활동하는 AI 수 상한 (라운드로빈) — 370명이면 한 AI가 약 3.7초마다 한 번 행동
+const AI_TARGET_COUNT = 400;      // 세계를 굴리는 AI 수 (N·G·D 각 70 · 수집형 40 · 전문 제작형 100 · 부자형 50)
+const AI_TICK_PER_SEC = 100;      // 1초에 활동하는 AI 수 상한 (라운드로빈) — 400명이면 한 AI가 약 4초마다 한 번 행동
+// 부자형이 기존 세계(5,000만 설정 시절)에 감액 없이 들어와 있던 경우, 새 하한까지 한 번만 채워 준다.
+const RICH_TOPUP_TIER = 2;        // player.richTier 가 이 값이면 이미 증액 완료
 // 틱(1초) 안에서 AI 활동에 쓸 시간 예산(ms). 실측 비용이 이 값을 넘으면 다음 틱부터
 // 라운드로빈 인원을 자동으로 줄여 1초 틱이 50ms를 넘지 않게 한다(engine/world.js advance).
 const AI_TICK_BUDGET_MS = 26;
@@ -377,6 +402,7 @@ module.exports = {
   AI_ITEM_CAP, AI_ORDER_CAP, AI_LISTING_CAP, AI_CRAFT_COST_CAP,
   ENH_INCOME, ENH_INCOME_PASSIVE, ENH_REP, ENH_REP_PASSIVE, ENH_BONUS, ENH_BONUS_CAP, ENH_FEE, ENH_STEP, ENH_VALUE_STEP,
   AI_TARGET_COUNT, AI_TICK_PER_SEC, AI_TICK_BUDGET_MS, AI_MIN_TICK_PER_SEC, AI_NEWCOMER_GOLD, MM_ORDER_PER_SYMBOL, POWER_WEIGHT,
+  MM_LADDER_LEVELS, MM_LEVEL_MULT, MM_EDGE, MM_REFRESH_EVERY, MM_SEED_GOLD, MM_GOLD_FLOOR, MM_GOLD_TARGET, MM_FUND_TIER, MM_BACKSTOP_MAX_G, MM_BACKSTOP_SLIP, RICH_TOPUP_TIER,
   BOOK_LEVEL_NOTIONAL, BOOK_MIN_QTY, BOOK_MAX_QTY, BOOK_ASK_LEVELS, BOOK_BID_LEVELS, MISSING_SLIP_MAX,
   HISTORY_EVERY, HISTORY_POINTS,
 };

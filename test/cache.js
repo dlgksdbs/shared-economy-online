@@ -174,7 +174,15 @@ const ok = (cond, name, extra) => {
   ok(tradesView.visible && (feedRows > 0 || /첫 거래/.test(tradesView.text)), '최근 체결 탭 렌더(행 또는 빈 상태)', { feedRows, tradesView });
   await page.evaluate(() => document.querySelector('#book-tabs [data-bk="book"]').click());
   await sleep(400);
-  ok(ui.price > 0, '지정가 기본값 채워짐(0 아님)', ui.price);
+  const typeOn = await page.evaluate(() => {
+    const b = document.querySelector('#type-seg button.on');
+    return b ? b.dataset.type : null;
+  });
+  ok(typeOn === 'market', '기본 주문 유형은 시장가(바로 체결)', typeOn);
+  await page.evaluate(() => document.querySelector('#type-seg button[data-type="limit"]').click());
+  await sleep(400);
+  const limitPrice = await page.evaluate(() => Number((document.querySelector('#order-price') || {}).value || 0));
+  ok(limitPrice > 0, '지정가 전환 시 기본 가격 채워짐(0 아님)', limitPrice);
   ok(ui.scrollW <= ui.innerW + 1, '가로 스크롤 없음', { sw: ui.scrollW, iw: ui.innerW });
 
   await page.screenshot({ path: path.join(OUT, '01-cache-fixed-top.png') });

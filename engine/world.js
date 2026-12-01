@@ -227,11 +227,18 @@ class World {
     if (!this.mm) {
       this.mm = {
         id: 'mm_pool', name: '아우렐리아 유동성 풀', kind: 'mm', disposition: null,
-        gold: 12000000, inv: emptyInv(), items: [], equipped: [], guildId: null,
+        gold: C.MM_SEED_GOLD, fundTier: C.MM_FUND_TIER, inv: emptyInv(), items: [], equipped: [], guildId: null,
         orders: [], listings: [], createdAt: now(), lastActive: now(),
         incomeCache: 0, totalEarned: 0, totalSpent: 0, sells: 0, buys: 0,
       };
       this.players.set(this.mm.id, this.mm);
+    }
+    // 기존 세계의 유동성 풀 운영 자금을 한 번 크게 늘린다 — 깊은 매수 호가·잔량 보증으로
+    // "재료가 바로바로 팔리는" 환경을 만든다(선수 자금이 1,200만G뿐이라 큰 매도가 막혔다).
+    if ((this.mm.fundTier || 0) < C.MM_FUND_TIER) {
+      this.mm.gold = Math.max(this.mm.gold, C.MM_GOLD_TARGET);
+      this.mm.fundTier = C.MM_FUND_TIER;
+      this.dirty = true;
     }
     for (const k of C.MATERIAL_KEYS) {
       if (!this.books[k]) this.books[k] = { bids: [], asks: [] };
@@ -267,7 +274,7 @@ class World {
   }
 
   // ── AI 로스터 동기화 (인원 보충 + 성향 변경 반영) ────────
-  // 로스터에 새로 생긴 AI(부자형 20명 등)는 모자란 만큼 추가하고,
+  // 로스터에 새로 생긴 AI(부자형 30명 등)는 모자란 만큼 추가하고,
   // 기존 세계의 AI 성향은 로스터 정의를 따라간다(수집형 일부 → 전문 제작형 전환 등).
   // 기존 AI의 이름·골드·인벨·장바구니는 그대로 유지한다.
   ensureAiRoster(target = C.AI_TARGET_COUNT) {
@@ -282,13 +289,17 @@ class World {
       if (want && p.disposition !== want) { p.disposition = want; synced += 1; }
     }
     if (synced > 0) this.dirty = true;
-    // 2) 부자형은 신규 합류 감액 없이 처음부터 큰 자금을 들고 온다(사용자 요청: 5,000만~1억 2,000만 G).
-    //    기존 세계에 감액된 자금으로 들어와 있던 부자형은 한 번만 범위 하한까지 채워 준다(재부팅마다 반복 금지).
+    // 2) 부자형은 신규 합류 감액 없이 큰 자금을 들고 온다.
+    //    부자형 50명 증원(AURELIA 1.6)에서 시작 자금이 1억~2억 5,000만G로 올라갔으므로,
+    //    예전 5,000만G 설정으로 들어와 있던 부자형도 한 번만 새 하한까지 채워 준다.
+    //    (재부팅마다 반복하지 않도록 richTier 로 표시 — richBooted 는 1.5 호환용)
     let topped = 0;
+    const richLow = (C.AI_START_GOLD.rich || [100000000])[0];
     for (const p of this.players.values()) {
-      if (p.kind !== 'ai' || p.disposition !== 'rich' || p.richBooted) continue;
-      const low = (C.AI_START_GOLD.rich || [50000000])[0];
-      if (p.gold < low) { p.gold = low; topped += 1; }
+      if (p.kind !== 'ai' || p.disposition !== 'rich') continue;
+      if ((p.richTier || 0) >= C.RICH_TOPUP_TIER) continue;
+      if (p.gold < richLow) { p.gold = richLow; topped += 1; }
+      p.richTier = C.RICH_TOPUP_TIER;
       p.richBooted = true;
     }
     if (topped > 0) {
@@ -308,6 +319,7 @@ class World {
       const freshGold = disposition === 'rich' ? 1 : C.AI_NEWCOMER_GOLD;
       const p = {
         id: 'ai_' + U.uid('a').slice(-8), name, kind: 'ai', disposition, richBooted: disposition === 'rich',
+        richTier: disposition === 'rich' ? C.RICH_TOPUP_TIER : 0,
         gold: Math.round((range[0] + this.rng() * (range[1] - range[0])) * freshGold),
         inv: emptyInv(), items: [], equipped: [], guildId: null,
         orders: [], listings: [], createdAt: now(), lastActive: now(),
@@ -408,16 +420,16 @@ class World {
     const mm = this.mm || this.players.get('mm_pool');
     if (!mm) return;
     this.mm = mm;
-    const LADDER = 5;
+    const LADDER = C.MM_LADDER_LEVELS;
     for (const key of C.MATERIAL_KEYS) {
       const book = this.books[key];
       if (!book) continue;
       const lvl = this.bookLevelQty(key);
       const mid = Math.max(1, Math.round(this.midPrice(key)));
       const step = Math.max(1, Math.round(mid * 0.0025));
-      // 유동성 풀은 최우선 호가보다 바깥(±1.2% 이상)에만 깔린다.
+      // 유동성 풀은 최우선 호가보다 바깥(±0.6% 이상)에만 깔린다.
       // 안쪽은 AI 호가가 싸우게 두고, 여기는 '바닥' 역할만 한다.
-      const edge = 0.007;
+      const edge = C.MM_EDGE;
 
       // 시세에서 멀리 남은 내 호가 회수 (재중심)
       for (const side of ['bids', 'asks']) {
@@ -434,7 +446,7 @@ class World {
         const price = Math.round(mid * (1 + edge) + step * i);
         if (haveAt('asks', price)) { askLv++; continue; }
         if (askLv >= LADDER) break;
-        const qty = Math.max(1, Math.round(lvl * (0.45 + this.rng() * 0.7)));
+        const qty = Math.max(1, Math.round(lvl * C.MM_LEVEL_MULT * (0.55 + this.rng() * 0.7)));
         if ((mm.inv[key] || 0) < qty) break;
         if (this.bestBid(key) != null && price <= this.bestBid(key)) continue;
         const r = this.placeOrder(mm.id, { symbol: key, side: 'sell', price, qty });
@@ -445,7 +457,7 @@ class World {
         const price = Math.max(1, Math.round(mid * (1 - edge) - step * i));
         if (haveAt('bids', price)) { bidLv++; continue; }
         if (bidLv >= LADDER) break;
-        const qty = Math.max(1, Math.round(lvl * (0.45 + this.rng() * 0.7)));
+        const qty = Math.max(1, Math.round(lvl * C.MM_LEVEL_MULT * (0.55 + this.rng() * 0.7)));
         if (mm.gold < price * qty) break;
         if (this.bestAsk(key) != null && price >= this.bestAsk(key)) continue;
         const r = this.placeOrder(mm.id, { symbol: key, side: 'buy', price, qty });
@@ -453,6 +465,20 @@ class World {
       }
     }
     this.dirty = true;
+  }
+
+  // 유동성 풀 운영 자금 — 매수 호가가 바닥나 큰 매도가 막히면 바닥을 다시 깔아 준다.
+  // (게임 안의 '세계 은행' 역할: 풀 자금이 4천만G 아래로 떨어질 때만 1억 6천만G까지 보충)
+  fundPool() {
+    const mm = this.mm || this.players.get('mm_pool');
+    if (!mm) return false;
+    if (mm.gold >= C.MM_GOLD_FLOOR) return false;
+    const add = Math.max(0, Math.round(C.MM_GOLD_TARGET - mm.gold));
+    if (add <= 0) return false;
+    mm.gold += add;
+    mm.fundedTotal = (mm.fundedTotal || 0) + add;
+    this.dirty = true;
+    return true;
   }
 
   // ── 주문/거래소 ───────────────────────────────────────────
@@ -562,16 +588,106 @@ class World {
       createdAt: now(), seq: this.seq, status: 'open',
     };
     const fills = this.match(taker);
+    // 호가를 다 훑고도 남은 수량은 유동성 풀이 바로 받아준다 — "바로바로 다 팔리고 다 들어오게".
+    const poolFill = this.poolBackstop(p, taker, side, fills);
     if (side === 'sell' && taker.remaining > 0) {
       p.inv[symbol] = (p.inv[symbol] || 0) + taker.remaining;
     }
     const spent = fills.reduce((s, f) => s + f.price * f.qty, 0);
+    const gotQty = fills.reduce((s, f) => s + f.qty, 0);
     taker.status = taker.remaining === 0 ? 'filled' : 'partial';
     this.dirty = true;
     return {
       ok: true, fills, filled: qty - taker.remaining, unfilled: taker.remaining,
-      avgPrice: fills.length ? Math.round(spent / fills.reduce((s, f) => s + f.qty, 0)) : null,
+      side, avgPrice: gotQty ? Math.round(spent / gotQty) : null,
+      poolFill: poolFill || null,
     };
+  }
+
+
+  // ── 유동성 풀 잔량 보증 ───────────────────────────────
+  // 시장가 주문이 호가창을 다 먹고 남은 수량을 풀이 마지막 상대로 받아준다.
+  //  · 매도 잔량 → 풀이 지금 시세에서 0.4% 낮은 가격에 전량 매수
+  //  · 매수 잔량 → 풀이 보유 재료를 0.4% 높은 가격에 전량 매도(재료는 즉시 인벤 입고)
+  // 주문당 상한(3억G)과 풀 자금·재고 안에서만 동작한다.
+  poolBackstop(p, taker, side, fills) {
+    const mm = this.mm || this.players.get('mm_pool');
+    if (!mm || !taker || taker.remaining <= 0 || mm.id === p.id) return null;
+    const symbol = taker.symbol;
+    const last = fills.length ? fills[fills.length - 1].price : null;
+    const cap = Math.max(1, Math.floor(C.MM_BACKSTOP_MAX_G));
+    const t = now();
+
+    if (side === 'sell') {
+      const ref = last || this.bestBid(symbol) || this.lastPrice[symbol] || C.MATERIALS[symbol].base;
+      const price = Math.max(1, Math.round(ref * (1 - C.MM_BACKSTOP_SLIP)));
+      const qty = Math.min(taker.remaining, Math.floor(cap / price), Math.floor(mm.gold / price));
+      if (qty <= 0) return null;
+      const gross = price * qty;
+      const fee = Math.max(0, Math.round(gross * C.EXCHANGE_FEE));
+      mm.gold -= gross;
+      mm.inv[symbol] = (mm.inv[symbol] || 0) + qty;
+      mm.buys += 1;
+      p.gold += gross - fee;
+      p.totalEarned += gross - fee;
+      p.sells += 1;
+      this.feePool += fee;
+      this.feesCollected += fee;
+      taker.remaining -= qty;
+      this.recordVolume(symbol, qty, gross, t);
+      this.histVol[symbol] = (this.histVol[symbol] || 0) + qty;
+      this.lastPrice[symbol] = price;
+      this.trades.push({
+        id: 'tr_' + (this.seq++).toString(36), symbol, price, qty, gross,
+        buyerId: mm.id, sellerId: p.id, buyerName: mm.name, sellerName: p.name,
+        side: 'sell', t: t, buyOrderId: null, sellOrderId: null, pool: true,
+      });
+      if (this.trades.length > 400) this.trades.shift();
+      this.stats.exchangeTrades += 1;
+      const rec = { price, qty, symbol, makerId: mm.id, pool: true };
+      fills.push(rec);
+      return rec;
+    }
+
+    const have = Math.floor(mm.inv[symbol] || 0);
+    if (have <= 0) return null;
+    const ref = last || this.bestAsk(symbol) || this.lastPrice[symbol] || C.MATERIALS[symbol].base;
+    const price = Math.max(1, Math.round(ref * (1 + C.MM_BACKSTOP_SLIP)));
+    const qty = Math.min(taker.remaining, have, Math.floor(cap / price), Math.floor(p.gold / price));
+    if (qty <= 0) return null;
+    const gross = price * qty;
+    const fee = Math.max(0, Math.round(gross * C.EXCHANGE_FEE));
+    mm.inv[symbol] = have - qty;
+    mm.gold += gross - fee;
+    mm.totalEarned += gross - fee;
+    mm.sells += 1;
+    p.gold -= gross;
+    p.totalSpent += gross;
+    p.inv[symbol] = (p.inv[symbol] || 0) + qty;
+    p.buys += 1;
+    this.feePool += fee;
+    this.feesCollected += fee;
+    taker.remaining -= qty;
+    const mdef = C.MATERIALS[symbol] || { name: symbol, icon: '📦' };
+    this.noteInbound(p, {
+      kind: 'instant',
+      symbol, name: mdef.name, icon: mdef.icon, qty,
+      orderQty: taker.qty, filled: taker.qty - taker.remaining, remaining: Math.max(0, taker.remaining),
+      price,
+    });
+    this.recordVolume(symbol, qty, gross, t);
+    this.histVol[symbol] = (this.histVol[symbol] || 0) + qty;
+    this.lastPrice[symbol] = price;
+    this.trades.push({
+      id: 'tr_' + (this.seq++).toString(36), symbol, price, qty, gross,
+      buyerId: p.id, sellerId: mm.id, buyerName: p.name, sellerName: mm.name,
+      side: 'buy', t: t, buyOrderId: null, sellOrderId: null, pool: true,
+    });
+    if (this.trades.length > 400) this.trades.shift();
+    this.stats.exchangeTrades += 1;
+    const rec = { price, qty, symbol, makerId: mm.id, pool: true };
+    fills.push(rec);
+    return rec;
   }
 
   match(taker) {
@@ -764,6 +880,19 @@ class World {
         left -= q; levels += 1; worst = o.price;
       }
     }
+    // 호가가 모자라면 유동성 풀 잔량 보증까지 견적에 넣는다 — "바로바로 다 사진다"
+    const mm = this.mm || this.players.get('mm_pool');
+    if (left > 0 && mm) {
+      const price = Math.max(1, Math.round(
+        (this.bestAsk(symbol) || this.lastPrice[symbol] || C.MATERIALS[symbol].base) * (1 + C.MM_BACKSTOP_SLIP)));
+      const q = Math.min(left, Math.floor(mm.inv[symbol] || 0),
+        Math.floor(Math.min(C.MM_BACKSTOP_MAX_G, mm.gold) / price));
+      if (q > 0) {
+        if (top == null) top = price;
+        got += q; cost += q * price;
+        left -= q; levels += 1; worst = price;
+      }
+    }
     return { qty: got, cost: Math.round(cost), levels, top, worst, avg: got ? Math.round(cost / got) : null };
   }
 
@@ -835,7 +964,7 @@ class World {
         continue;
       }
       const before = p.gold;
-      const out = this.marketOrder(p, it.key, 'buy', it.avail);
+      const out = this.marketOrder(p, it.key, 'buy', it.need);
       const qty = out && out.ok ? (out.filled || 0) : 0;
       const use = before - p.gold;
       rows.push({
@@ -873,6 +1002,14 @@ class World {
         left -= q; levels += 1; worst = o.price;
       }
     }
+    // 호가가 모자라면 유동성 풀이 받아 주는 몫까지 계산한다 — "바로바로 다 팔린다"
+    const mm = this.mm || this.players.get('mm_pool');
+    if (left > 0 && mm) {
+      const price = Math.max(1, Math.round(
+        (this.bestBid(symbol) || this.lastPrice[symbol] || C.MATERIALS[symbol].base) * (1 - C.MM_BACKSTOP_SLIP)));
+      const q = Math.min(left, Math.floor(Math.min(C.MM_BACKSTOP_MAX_G, mm.gold) / price));
+      if (q > 0) { got += q; cost += q * price; left -= q; levels += 1; worst = price; }
+    }
     return { qty: got, cost: Math.round(cost), levels, worst, avg: got ? Math.round(cost / got) : null };
   }
 
@@ -900,7 +1037,7 @@ class World {
         continue;
       }
       const before = p.gold;
-      const out = this.marketOrder(p, key, 'sell', quote.qty);
+      const out = this.marketOrder(p, key, 'sell', have);
       const got = p.gold - before;
       const qty = out && out.ok ? (out.filled || 0) : 0;
       rows.push({
@@ -1025,6 +1162,57 @@ class World {
     p.equipped = p.equipped.filter((x) => x !== uid);
     this.dirty = true;
     return { ok: true };
+  }
+
+  // ── 최적 자동 장착 (“템 가장 좋은 걸로 바로 맞추기”) ──
+  // 착용 중 + 인벤토리 전체를 종합 성능(카드의 ⚡ 파워 = itemPower) 순으로 정렬해
+  // 허용 슬롯만큼 한 번에 갈아입힌다. 밀려난 장신구는 인벤토리로 내려간다.
+  autoEquipBest(playerId) {
+    const p = this.players.get(playerId);
+    if (!p) return { ok: false, error: '플레이어를 찾을 수 없습니다' };
+    const slots = this.slotsFor(p);
+    const seen = new Set();
+    const pool = [];
+    for (const uid of [...p.equipped, ...p.items]) {
+      if (seen.has(uid)) continue;
+      seen.add(uid);
+      const it = this.items.get(uid);
+      if (!it || it.ownerId !== p.id || it.listed) continue;
+      pool.push(it);
+    }
+    if (!pool.length) return { ok: false, error: '장착할 장신구가 없습니다', slots };
+    const byPower = (a, b) => (U.itemPower(b) - U.itemPower(a))
+      || (U.itemIncome(b) - U.itemIncome(a))
+      || (U.itemReputation(b) - U.itemReputation(a));
+    const best = pool.slice().sort(byPower).slice(0, slots);
+    const bestIds = new Set(best.map((it) => it.uid));
+    const beforeIds = new Set(p.equipped);
+    const changed = [...bestIds].filter((uid) => !beforeIds.has(uid)).length;
+    const removed = [...beforeIds].filter((uid) => !bestIds.has(uid)).length;
+    const before = { income: this.incomeOf(p), reputation: this.reputationOf(p) };
+    if (!changed && !removed) {
+      return {
+        ok: true, changed: 0, removed: 0, slots, equipped: p.equipped.slice(),
+        best: best.map((it) => this.viewItem(it, p)),
+        before, after: before, delta: { income: 0, reputation: 0 },
+        message: '이미 가장 좋은 장비로 장착되어 있습니다',
+      };
+    }
+    for (const uid of p.equipped) {
+      const it = this.items.get(uid);
+      if (it) it.equipped = false;
+    }
+    p.equipped = [];
+    for (const it of best) { it.equipped = true; p.equipped.push(it.uid); }
+    this.dirty = true;
+    const after = { income: this.incomeOf(p), reputation: this.reputationOf(p) };
+    this.log(`${p.name} 님이 가장 좋은 장신구 ${best.length}개로 자동 장착했습니다`, 'human');
+    return {
+      ok: true, changed, removed, slots, equipped: p.equipped.slice(),
+      best: best.map((it) => this.viewItem(it, p)),
+      before, after,
+      delta: { income: U.round(after.income - before.income, 2), reputation: after.reputation - before.reputation },
+    };
   }
 
   // ── 오픈마켓 ──────────────────────────────────────────────
@@ -1413,8 +1601,10 @@ class World {
     if (this.tick % C.BLOCK_REFRESH_EVERY === 0) this.refreshBlockOffers();
     // 9) 종료 주문 정리
     if (this.tick % 120 === 0) this.prune();
-    // 10) 호가창 유동성 유지 (4초 주기 · 즉시 되채우지 않게)
-    if (this.tick % 4 === 0) this.stabilizeBook();
+    // 10) 호가창 유동성 유지 (2초 주기 — 얕아지면 바로 되채워 "바로 팔리게")
+    if (this.tick % C.MM_REFRESH_EVERY === 0) this.stabilizeBook();
+    // 11) 유동성 풀 운영 자금 보충 (30초) — 큰 매도도 받아줄 수 있게 바닥을 만든다
+    if (this.tick % 30 === 0) this.fundPool();
     this.dirty = true;
   }
 
@@ -1886,6 +2076,7 @@ class World {
       const range = C.AI_START_GOLD[disposition];
       const p = {
         id: 'ai_' + U.uid('a').slice(-8), name, kind: 'ai', disposition,
+        richTier: disposition === 'rich' ? C.RICH_TOPUP_TIER : 0, richBooted: disposition === 'rich',
         gold: Math.round(range[0] + this.rng() * (range[1] - range[0])),
         inv: emptyInv(), items: [], equipped: [], guildId: null,
         orders: [], listings: [], createdAt: now(), lastActive: now(),
@@ -1898,7 +2089,7 @@ class World {
     // 호가창 유동성 풀 — 세계 재료 4%와 운영 골드를 보유한 마켓 메이커
     const mm = {
       id: 'mm_pool', name: '아우렐리아 유동성 풀', kind: 'mm', disposition: null,
-      gold: 15000000, inv: emptyInv(), items: [], equipped: [], guildId: null,
+      gold: C.MM_SEED_GOLD, fundTier: C.MM_FUND_TIER, inv: emptyInv(), items: [], equipped: [], guildId: null,
       orders: [], listings: [], createdAt: now(), lastActive: now(),
       incomeCache: 0, totalEarned: 0, totalSpent: 0, sells: 0, buys: 0,
     };

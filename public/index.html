@@ -120,8 +120,8 @@
             <button data-side="sell">매도</button>
           </div>
           <div class="seg small" id="type-seg">
-            <button data-type="limit" class="on">지정가</button>
-            <button data-type="market">시장가</button>
+            <button data-type="limit">지정가</button>
+            <button data-type="market" class="on">시장가</button>
           </div>
         </div>
         <div class="order-row">
@@ -220,8 +220,11 @@
       </div>
 
       <div class="card">
-        <div class="card-title">착용 장신구 <span class="hint" id="slot-info"></span></div>
+        <div class="card-title">착용 장신구 <span class="hint" id="slot-info"></span>
+          <button class="mini-btn gold title-btn" data-act="autoEquipBest" id="auto-equip">⚡ 최적 자동 장착</button>
+        </div>
         <div id="equipped" class="equip-slots"></div>
+        <div class="income-note">⚡ 파워(초당 수입·명성·수수료 종합)가 가장 높은 장신구로 한 번에 갈아입힙니다.</div>
       </div>
 
       <div class="card">

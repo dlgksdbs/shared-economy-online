@@ -134,7 +134,7 @@ app.get('/healthz', (req, res) => {
   for (const k of Object.keys(C.DISPOSITIONS)) dispositions[k] = 0;
   for (const p of aisPlayers) dispositions[p.disposition] = (dispositions[p.disposition] || 0) + 1;
   res.json({
-    ok: true, name: 'aurelia-exchange', version: '1.5.0', assetVersion: ASSET_VERSION,
+    ok: true, name: 'aurelia-exchange', version: '1.6.0', assetVersion: ASSET_VERSION,
     uptime: Math.floor(process.uptime()), tick: world.tick,
     players: world.players.size, humans, ais,
     listings: world.listings.size, items: world.items.size,
@@ -219,6 +219,7 @@ function doAction(player, action, payload) {
     case 'upgrade': return world.upgradeQuality(player.id, payload.uid);
     case 'equip': return world.equip(player.id, payload.uid);
     case 'unequip': return world.unequip(player.id, payload.uid);
+    case 'autoEquipBest': return world.autoEquipBest(player.id);
     case 'list': return world.listItem(player.id, payload.uid, payload.price);
     case 'cancelListing': return world.cancelListing(player.id, payload.listingId);
     case 'buyListing': return world.buyListing(player.id, payload.listingId);

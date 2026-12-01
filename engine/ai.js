@@ -126,19 +126,19 @@ function listAction(w, agent) {
 }
 
 // ── 오픈마켓 구매 ───────────────────────────────────────────
-// 300명 세계에서는 매물을 자주 훑는다 — 적정가 근처면 바로 사고, 한 번에 두 점까지 담는다.
-// 사람이 올린 매물은 점수에 약간 가산해 먼저 눈에 들어오게 한다(값이 적정가 근처일 때만).
+// "바로바로 팔리게" — AI들은 2초마다 매물을 훑고, 성능 대비 적정가 매물은 바로 집어간다.
+// 사람이 올린 매물은 점수에 가산해 먼저 눈에 들어오게 한다(값이 적정가 근처일 때만).
 function buyListingAction(w, agent) {
-  if (!ready(w, agent, 'buyListing', 3)) return false;
+  if (!ready(w, agent, 'buyListing', 2)) return false;
   const threshold = {
-    normal: 1.06, greedy: 0.95, desperate: 1.06, collector: 1.25, artisan: 1.03, rich: 1.18,
-  }[agent.disposition] || 1.05;
+    normal: 1.12, greedy: 1.00, desperate: 1.12, collector: 1.35, artisan: 1.10, rich: 1.30,
+  }[agent.disposition] || 1.08;
   // 전체 매물을 매번 다시 계산하지 않고, 틱마다 한 번 만든 '가성비 순' 창을 본다(사람 매물 포함).
   const watch = w.listingWatch();
   let bought = 0;
   const skip = new Set();
   // 부자형은 한 번에 여러 점을 크게 담는다 (자금이 넉넉하다)
-  const passes = agent.disposition === 'rich' ? 4 : 2;
+  const passes = agent.disposition === 'rich' ? 6 : 3;
   for (let pass = 0; pass < passes; pass++) {
     let best = null; let bestScore = -Infinity;
     for (const row of watch) {
@@ -154,7 +154,7 @@ function buyListingAction(w, agent) {
       // 부자형은 '싸고 좋은 것'보다 '비싸고 최고인 것'에 돈을 쓴다
       if (agent.disposition === 'rich') score += Math.min(0.9, value / 4000000) + item.quality / 260 + item.enh / 80;
       const seller = w.players.get(l.sellerId);
-      if (seller && seller.kind === 'human') score += 0.04;
+      if (seller && seller.kind === 'human') score += 0.10;
       if (score > bestScore) { best = row; bestScore = score; }
     }
     if (!best) break;

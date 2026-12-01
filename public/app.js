@@ -12,7 +12,7 @@ const state = {
   tab: 'exchange',
   symbol: 'iron_ore',
   side: 'buy',
-  type: 'limit',
+  type: 'market',
   marketType: 'all',
   sort: 'power',
   tier: 0,            // 거래소 티어 필터 (0 = 전체)
@@ -243,15 +243,25 @@ function resultMessage(action, r) {
   switch (action) {
     case 'placeOrder': {
       const filled = (r.fills || []).reduce((s, f) => s + f.qty, 0);
-      const side = r.order ? r.order.side : (r.filled != null ? 'buy' : 'buy');
+      const side = r.order ? r.order.side : (r.side || 'buy');
       const rest = r.order ? r.order.remaining : (r.unfilled || 0);
-      if (side === 'sell') return filled ? `매도 ${num(filled)}개 체결 · 주문 처리` : '매도 주문이 접수되었습니다';
+      if (side === 'sell') {
+        const gross = (r.fills || []).reduce((s, f) => s + f.price * f.qty, 0);
+        return filled ? `매도 ${num(filled)}개 체결 · ${compact(gross)}G` : '매도 주문이 접수되었습니다';
+      }
       if (rest > 0) {
         return filled
-          ? `${num(filled)}개 체결 · ${num(rest)}개 인벤 입고 대기 ⏳`
-          : `⏳ ${num(rest)}개 인벤 입고 대기 주문 접수`;
+          ? `${num(filled)}개 체결 · ${num(rest)}개 미체결 주문`
+          : `${num(rest)}개 미체결 매수 주문 접수`;
       }
       return filled ? `✅ ${num(filled)}개 인벤토리 입고 완료!` : '주문이 접수되었습니다';
+    }
+    case 'autoEquipBest': {
+      if (!r.changed && !r.removed) return '이미 가장 좋은 장비로 장착되어 있습니다';
+      const d = r.delta || {};
+      const inc = d.income ? `${d.income > 0 ? '+' : ''}${(Math.round(d.income * 100) / 100)}/s` : '변동 없음';
+      const rep = d.reputation ? ` · 명성 ${d.reputation > 0 ? '+' : ''}${d.reputation}` : '';
+      return `⚡ 가장 좋은 장신구 ${r.equipped ? r.equipped.length : 0}개로 교체 · ${inc}${rep}`;
     }
     case 'cancelOrder': return '주문을 취소하고 잠금을 돌려받았습니다';
     case 'craft': return `${r.item.typeName} ${r.item.quality}% 제작 완료!`;
@@ -404,9 +414,9 @@ function pendingCard(p) {
   return `<div class="ib-card">
     <div class="ib-top">
       <span class="ib-name">${p.icon} ${esc(p.name)}</span>
-      <span class="ib-tag">⏳ 인벤 입고 대기 중</span>
+      <span class="ib-tag">⏳ 미체결 매수 주문</span>
     </div>
-    <div class="ib-nums"><b>${compact(p.filled)}</b> / ${compact(p.orderQty)}개 체결 · <span class="ib-wait">${compact(p.remaining)}개 대기</span></div>
+    <div class="ib-nums"><b>${compact(p.filled)}</b> / ${compact(p.orderQty)}개 체결 · <span class="ib-wait">${compact(p.remaining)}개 미체결</span></div>
     <div class="ib-bar"><i style="width:${pctv.toFixed(1)}%"></i></div>
     <div class="ib-foot"><span>지정가 ${priceFmt(unit)}G · 잠금 ${compact(p.locked)}G</span><span class="ib-cancels">${cancels}</span></div>
   </div>`;
@@ -418,7 +428,7 @@ function inboundLine(ev) {
   return `✅ ${esc(ev.name)} ×${num(qty)} 인벤토리 입고 완료`;
 }
 
-// 입고 트래커: 대기 중일 때만 한 줄 컴팩트 바. 탭하면 상세(카드·취소) 펼침.
+// 미체결 주문 트래커: 지정가 잔량이 있을 때만 한 줄 컴팩트 바. 탭하면 상세(카드·취소) 펼침.
 function renderTracker() {
   const el = $('#inbound-tracker');
   if (!el) return;
@@ -450,8 +460,8 @@ function renderTracker() {
   const pctv = total ? Math.min(100, (filled / total) * 100) : 0;
   el.innerHTML = `
     <button class="trk-line" data-trk-toggle aria-expanded="${state.trkOpen ? 'true' : 'false'}">
-      <span class="trk-title">⏳ 인벤 입고 대기 중</span>
-      <span class="trk-nums"><b>${compact(filled)}</b> / ${compact(total)}개 체결 · <span class="ib-wait">${compact(waiting)}개 대기</span></span>
+      <span class="trk-title">⏳ 미체결 매수 주문</span>
+      <span class="trk-nums"><b>${compact(filled)}</b> / ${compact(total)}개 체결 · <span class="ib-wait">${compact(waiting)}개 미체결</span></span>
       <span class="trk-caret">${state.trkOpen ? '▴' : '▾'}</span>
     </button>
     <div class="ib-bar"><i style="width:${pctv.toFixed(1)}%"></i></div>
@@ -1348,7 +1358,7 @@ function renderMyOrders(s) {
   if (cardEl) cardEl.classList.toggle('hidden', !list.length);
   const hint = $('#pending-hint');
   if (hint) {
-    hint.textContent = pending.length ? `⏳ 입고 대기 ${pending.length}건` : '';
+    hint.textContent = pending.length ? `⏳ 미체결 주문 ${pending.length}건` : '';
     hint.classList.toggle('wait', pending.length > 0);
   }
   if (!list.length) { $('#my-orders').innerHTML = ''; return; }
@@ -1360,7 +1370,7 @@ function renderMyOrders(s) {
     <div class="order-item">
       <div class="oi-main">
         <div class="oi-title">${isBuy ? '매수' : '매도'} · ${esc(o.symbolName)} <span class="${isBuy ? 'up' : 'down'}">${priceFmt(o.price)}G</span></div>
-        <div class="oi-sub">${filled ? `체결 ${compact(filled)} / ${compact(o.qty)}` : `잔량 ${compact(o.remaining)} / ${compact(o.qty)}`}${isBuy ? ` · <span class="ib-wait">${compact(o.remaining)}개 입고 대기</span>` : ''}${isBuy ? ` · 잠금 ${compact(o.price * o.remaining)}G` : ''}</div>
+        <div class="oi-sub">${filled ? `체결 ${compact(filled)} / ${compact(o.qty)}` : `잔량 ${compact(o.remaining)} / ${compact(o.qty)}`}${isBuy ? ` · <span class="ib-wait">${compact(o.remaining)}개 미체결</span>` : ''}${isBuy ? ` · 잠금 ${compact(o.price * o.remaining)}G` : ''}</div>
         ${isBuy ? `<div class="ib-bar small"><i style="width:${pctv.toFixed(1)}%"></i></div>` : ''}
       </div>
       <button class="mini-btn danger" data-act="cancelOrder" data-id="${o.id}">취소</button>
@@ -1412,7 +1422,7 @@ function updateOrderForm(m, s) {
   $('#order-submit').classList.toggle('sell', state.side === 'sell');
   $('#order-note').textContent = qty ? `· ${state.side === 'buy' ? '골드' : '수량'} 잠금` : '';
   if (state.type === 'market' && qty) {
-    $('#order-note').textContent = '· 체결 가능한 만큼 즉시 체결';
+    $('#order-note').textContent = '· 지금 바로 체결 · 모자란 잔량은 유동성 풀이 받아줌';
   }
   const hint = $('#quick-hint');
   if (hint) {
@@ -1983,7 +1993,7 @@ function renderAssets(s) {
     return `<div class="material${fresh ? ' fresh' : ''}${pend ? ' waiting' : ''}">
       <div class="mn"><span class="mic">${ico('mat', m.key, m.icon)}</span>${esc(m.name)}${fresh ? ' <span class="new-badge">NEW</span>' : ''}</div>
       <div class="mv">${num(have)}</div>
-      ${pend ? `<div class="mpend">+${num(pend)}개 입고 대기 중</div>` : ''}
+      ${pend ? `<div class="mpend">+${num(pend)}개 미체결</div>` : ''}
       <div class="mval">≈ ${compact(have * m.last)} G</div>
     </div>`;
   }).join('');
@@ -2030,7 +2040,7 @@ function renderInboundPanel(s) {
   const cardEl = $('#inbound-card');
   if (cardEl) cardEl.classList.toggle('hidden', !pending.length && !recent.length);
   el.innerHTML = `
-    ${pending.length ? `<div class="trk-title">⏳ 인벤 입고 대기 중 ${pending.length}건</div>
+    ${pending.length ? `<div class="trk-title">⏳ 미체결 매수 주문 ${pending.length}건</div>
       <div class="ib-list">${pending.map(pendingCard).join('')}</div>` : ''}
     ${recent.length ? `<div class="trk-sub" style="margin:${pending.length ? '10px' : '0'} 0 6px">최근 입고</div>
       <div class="trk-done-list">${rows}</div>` : ''}
@@ -2243,6 +2253,7 @@ document.addEventListener('click', (e) => {
   if (act === 'cancelListing') return sendAction('cancelListing', { listingId: t.dataset.id });
   if (act === 'equip') { closeModal(); return sendAction('equip', { uid: t.dataset.uid }); }
   if (act === 'unequip') return sendAction('unequip', { uid: t.dataset.uid });
+  if (act === 'autoEquipBest') return sendAction('autoEquipBest');
   if (act === 'craft') return sendAction('craft', { type: t.dataset.type });
   if (act === 'enhance') return sendAction('enhance', { uid: t.dataset.uid });
   if (act === 'upgrade') return sendAction('upgrade', { uid: t.dataset.uid });
@@ -2348,7 +2359,7 @@ function openBulkBuyModal(type, opts = {}) {
   const rows = (plan.items || []).map((it) => {
     const m = matMeta(s, it.key);
     return `<div class="bm-row">
-      <span class="bm-mat">${ico('mat', it.key, m.icon)}<b>${esc(m.name)}</b>${it.pending > 0 ? `<i class="bm-pend">입고대기 ${num(it.pending)}</i>` : ''}</span>
+      <span class="bm-mat">${ico('mat', it.key, m.icon)}<b>${esc(m.name)}</b>${it.pending > 0 ? `<i class="bm-pend">미체결 ${num(it.pending)}</i>` : ''}</span>
       <span class="bm-qty">${num(it.need)}개 필요${it.avail < it.need ? ` <i class="bm-short">호가 ${num(it.avail)}</i>` : ` <i>${it.avg ? priceFmt(it.avg) + 'G' : '—'}</i>`}</span>
       <span class="bm-cost">${it.avg ? priceFmt(it.cost) + 'G' : '—'}</span>
     </div>`;
@@ -2476,7 +2487,7 @@ function openCancelAllOrdersModal() {
         <span class="br-sub">잠긴 골드·수량이 그대로 돌아옵니다</span></div>
       <div class="bm-total"><span>돌려받는 잠금 골드</span><b>${priceFmt(locked)}G</b></div>
       ${sells > 0 ? `<div class="bm-after">매도 잔량 ${num(sells)}개도 인벤토리로 돌아옵니다</div>` : ''}
-      <div class="bm-note">입고 대기 중인 부분 체결분도 같이 정리됩니다. 이미 체결된 물량은 그대로입니다.</div>
+      <div class="bm-note">미체결 주문 잔량도 같이 정리됩니다. 이미 입고된 물량은 그대로입니다.</div>
     </div>`,
     okText: '전체 취소',
     onOk: () => sendAction('cancelAllOrders', {}),

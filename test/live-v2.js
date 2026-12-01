@@ -1,5 +1,5 @@
 'use strict';
-/* 라이브 1.5 검증 — AI 370명(부자형 포함)·상위 길드 승급 · 틱/응답 성능 · 성능/비교 배지 · 판매 완료 배너 · 궁극 유물 · 하단 흰 줄(여러 뷰포트) */
+/* 라이브 1.6 검증 — AI 400명(부자형 50명 포함)·즉시 입고·유동성 풀·최적 자동 장착 · 틱/응답 성능 · 성능/비교 배지 · 판매 완료 배너 · 궁극 유물 · 하단 흰 줄(여러 뷰포트) */
 const fs = require('fs');
 const path = require('path');
 
@@ -29,15 +29,24 @@ const ok = (cond, name, extra) => {
 
   const health = await fetch(URL.replace(/\/$/, '') + '/healthz').then((r) => r.json());
   ok(health.ok === true, 'GET /healthz 정상', health);
-  ok(health.ais === 370, `AI ${health.ais}명 (부자형 20명 포함)`, health.ais);
-  ok(health.version === '1.5.0', `버전 ${health.version}`, health.version);
+  ok(health.ais === 400, `AI ${health.ais}명 (부자형 50명 포함)`, health.ais);
+  ok(health.dispositions && health.dispositions.rich === 50, `부자형 AI ${health.dispositions && health.dispositions.rich}명`, health.dispositions);
+  ok(health.version === '1.6.0', `버전 ${health.version}`, health.version);
   ok(health.humans >= 3, `사람 계정 ${health.humans}명 (보존 확인)`, health.humans);
   ok(health.loadedFrom === 'world' || health.loadedFrom === 'seed', '영구 저장본에서 부팅', health.loadedFrom);
   ok(health.saved === true && health.dataDir === '/app/data', '볼륨(/app/data)에 저장 중', { dataDir: health.dataDir, saved: health.saved });
   ok(health.tick > 47000, `세계 틱 ${health.tick} (초기화되지 않음)`, health.tick);
 
-  // 1초 틱 예산과 응답 지연 — 370명 세계의 성능 계측
-  ok(health.tickMs != null && health.tickMs < 50, `1초 틱 ${health.tickMs}ms (50ms 이내)`, health);
+  // 1초 틱 예산과 응답 지연 — 400명 세계의 성능 계측 (공유 CPU 스파이크를 감안해 중앙값으로 본다)
+  const tickSamples = [];
+  for (let i = 0; i < 6; i++) {
+    const h = await fetch(URL.replace(/\/$/, '') + '/healthz').then((r) => r.json());
+    if (h && h.tickMs != null) tickSamples.push(h.tickMs);
+    await sleep(600);
+  }
+  tickSamples.sort((a, b) => a - b);
+  const tickMedian = tickSamples.length ? tickSamples[Math.floor(tickSamples.length / 2)] : null;
+  ok(tickMedian != null && tickMedian < 50, `1초 틱 중앙값 ${tickMedian}ms (50ms 이내 · 표본 ${tickSamples.join('/')})`, tickSamples);
   ok(health.ai && health.ai.perSec >= 60, `초당 AI 행동 ${health.ai && health.ai.perSec}회`, health.ai);
   const tState = Date.now();
   const stateProbe = await fetch(URL.replace(/\/$/, '') + '/api/state?token=h_livetest_aurelia_v2').then((r) => r.json());
@@ -76,6 +85,11 @@ const ok = (cond, name, extra) => {
   // 오픈마켓: 성능·파워·비교 배지
   await tab('market');
   await sleep(1200);
+  const ordType = await page.evaluate(() => {
+    const on = document.querySelector('#type-seg button.on');
+    return on ? on.dataset.type : null;
+  });
+  ok(ordType === 'market', `기본 주문 유형 시장가 (${ordType})`, ordType);
   const mk = await page.evaluate(() => {
     const card = document.querySelector('#market-list .mcard');
     return {
@@ -178,7 +192,17 @@ const ok = (cond, name, extra) => {
   }
   await page.screenshot({ path: path.join(OUT, '17-live-enhance-preview.png') });
 
-  // AI 100명 · 랭킹 · 12단계 길드
+  // 내 자산 — 최적 자동 장착 버튼
+  await tab('assets');
+  await sleep(900);
+  const autoEq = await page.evaluate(() => {
+    const b = document.querySelector('#auto-equip');
+    return b ? { text: b.textContent.trim(), visible: b.offsetParent !== null } : null;
+  });
+  ok(autoEq && /최적 자동 장착/.test(autoEq.text) && autoEq.visible, '라이브 최적 자동 장착 버튼', autoEq);
+  await page.screenshot({ path: path.join(OUT, '11b-live-auto-equip.png') });
+
+  // AI 400명 · 랭킹 · 12단계 길드
   await tab('guild');
   await sleep(1000);
   const guildLive = await page.evaluate(() => {

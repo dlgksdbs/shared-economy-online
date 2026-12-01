@@ -495,6 +495,107 @@ test('24시간 루프 — AI가 플레이어 없이도 거래/제작/시세를 �
   assert.ok(w.listings.size >= Math.min(startListings, 1));
 });
 
+test('유동성 풀 — 시장가 매도잔량을 바로 받아 전량 팔리고, 매수잔량도 바로 입고된다', () => {
+  const w = new World({ genesis: false });
+  // 유동성 풀을 직접 세운다(빈 호가창에서 잔량 보증만 검증한다)
+  w.mm = {
+    id: 'mm_pool', name: '아우렐리아 유동성 풀', kind: 'mm', disposition: null,
+    gold: 500000000, inv: {}, items: [], equipped: [], guildId: null,
+    orders: [], listings: [], createdAt: Date.now(), lastActive: Date.now(),
+    incomeCache: 0, totalEarned: 0, totalSpent: 0, sells: 0, buys: 0,
+  };
+  w.players.set(w.mm.id, w.mm);
+  const seller = guy(w, 'pool_seller', 1000);
+  const buyer = guy(w, 'pool_buyer', 1000000);
+  const other = guy(w, 'pool_other', 1000000);
+  give(seller, 'iron_ore', 500);
+  give(other, 'iron_ore', 50);
+  give(w.mm, 'iron_ore', 500);
+
+  // 매수 호가 100개뿐 — 나머지 400개는 풀이 받아준다
+  w.placeOrder(other.id, { symbol: 'iron_ore', side: 'buy', price: 200, qty: 100 });
+  const s1 = w.marketOrder(seller, 'iron_ore', 'sell', 500);
+  assert.equal(s1.ok, true);
+  assert.equal(s1.filled, 500, '잔량까지 전량 체결');
+  assert.equal(s1.unfilled, 0);
+  assert.equal(seller.inv.iron_ore, 0, '인벤에서 전량 빠짐');
+  assert.ok(s1.poolFill && s1.poolFill.qty === 400, `풀 체결 ${JSON.stringify(s1.poolFill)}`);
+  assert.equal(w.mm.inv.iron_ore, 900, '풀이 매도분을 받는다');
+
+  // 매도 호가 50개뿐 — 나머지 150개는 풀이 보유 재료로 바로 입고
+  w.placeOrder(other.id, { symbol: 'iron_ore', side: 'sell', price: 205, qty: 50 });
+  const b1 = w.marketOrder(buyer, 'iron_ore', 'buy', 200);
+  assert.equal(b1.ok, true);
+  assert.equal(b1.filled, 200, '잔량까지 전량 매수');
+  assert.equal(b1.unfilled, 0);
+  assert.equal(buyer.inv.iron_ore, 200, '체결 즉시 인벤토리 입고');
+  const lastEv = w.snapshot(buyer.id).me.inbound.slice(-1)[0];
+  assert.equal(lastEv.kind, 'instant');
+  assert.equal(lastEv.qty, 150);
+});
+
+test('최적 자동 장착 — ⚡파워 순으로 슬롯만큼 교체하고 변화량을 알려 준다', () => {
+  const w = makeWorld();
+  const p = guy(w, 'eq_best', 1000000);
+  const a = addItem(w, p, { type: 'ring', quality: 40, enh: 0, passive: 'income' });
+  const b = addItem(w, p, { type: 'crown', quality: 70, enh: 2, passive: 'income' });
+  const c = addItem(w, p, { type: 'relic', quality: 95, enh: 8, passive: 'income' });
+  const d = addItem(w, p, { type: 'worldheart', quality: 100, enh: 12, passive: 'income' });
+  // 처음엔 가장 약한 장신구 2개만 장착하고 시작
+  assert.equal(w.equip(p.id, a.uid).ok, true);
+  assert.equal(w.equip(p.id, b.uid).ok, true);
+  const before = w.incomeOf(p);
+
+  const r = w.autoEquipBest(p.id);
+  assert.equal(r.ok, true);
+  assert.equal(r.slots, C.BASE_SLOTS);
+  assert.equal(r.equipped.length, C.BASE_SLOTS);
+  const equipped = new Set(p.equipped);
+  for (const want of [b, c, d]) assert.ok(equipped.has(want.uid), `${want.type} 장착`);
+  assert.ok(!equipped.has(a.uid), '가장 약한 장신구는 인벤으로');
+  assert.equal(r.changed, 2, `새로 장착 ${r.changed}개`);
+  assert.ok(r.after.income > before, `초당 수입 ${before} → ${r.after.income}`);
+  assert.equal(r.delta.income, Math.round((r.after.income - before) * 100) / 100);
+  assert.equal(w.items.get(a.uid).equipped, false);
+
+  // 이미 최적이면 아무것도 바꾸지 않는다
+  const r2 = w.autoEquipBest(p.id);
+  assert.equal(r2.ok, true);
+  assert.equal(r2.changed, 0);
+  assert.equal(r2.message, '이미 가장 좋은 장비로 장착되어 있습니다');
+
+  // 판매 등록 중인 장신구는 후보에서 빠진다
+  const e = addItem(w, p, { type: 'star_crown', quality: 100, enh: 25, passive: 'income' });
+  assert.equal(w.listItem(p.id, e.uid, 99999999).ok, true);
+  const r3 = w.autoEquipBest(p.id);
+  assert.equal(r3.ok, true);
+  assert.equal(r3.changed, 0, '등록 중인 최고 장비는 장착하지 않는다');
+});
+
+test('이전 세계 마이그레이션 — 부자형 자금은 한 번만 채우고, 유동성 풀은 깊게 보충한다', () => {
+  const w = new World({ seed: 92 });
+  const rich = [...w.players.values()].find((p) => p.disposition === 'rich');
+  // 1.5 세계: 부자형이 5,000만G로 들어와 있고 richTier 표시가 없다
+  rich.gold = 50000000;
+  delete rich.richTier;
+  w.mm.gold = 12000000;
+  delete w.mm.fundTier;
+  w.ensureAiRoster();
+  assert.ok(rich.gold >= C.AI_START_GOLD.rich[0], `부자형 하한 보충 ${rich.gold}`);
+  assert.equal(rich.richTier, C.RICH_TOPUP_TIER);
+  w.migrate();
+  assert.ok(w.mm.gold >= C.MM_GOLD_TARGET, `유동성 풀 자금 ${w.mm.gold}`);
+  assert.equal(w.mm.fundTier, C.MM_FUND_TIER);
+
+  // 두 번째 부팅에서는 다시 채우지 않는다 (골드를 써도 그대로)
+  rich.gold = 30000000;
+  w.ensureAiRoster();
+  assert.equal(rich.gold, 30000000, '재부팅 반복 증액 금지');
+  w.mm.gold = 9000000;
+  w.migrate();
+  assert.ok(w.mm.gold < C.MM_GOLD_TARGET, `유동성 풀도 한 번만 보충 (${Math.round(w.mm.gold)})`);
+});
+
 test('저장/복원 — 상태가 그대로 재현된다', () => {
   const fs = require('fs');
   const os = require('os');
@@ -763,41 +864,41 @@ test('제작 — 궁극 유물은 T1~T5 32종 재료가 티어별로 여러 개�
   assert.ok(ult.base > C.ITEM_TYPES.world_seed.base * 1.8, '최상위 기본가');
 });
 
-test('AI — 370명 로스터 (N·G·D 70 · 수집 40 · 제작 100 · 부자 20) · 이름 중복 없음', () => {
+test('AI — 400명 로스터 (N·G·D 70 · 수집 40 · 제작 100 · 부자 50) · 이름 중복 없음', () => {
   const names = new Set(C.AI_ROSTER.map(([n]) => n));
-  assert.equal(C.AI_ROSTER.length, 370, `로스터 ${C.AI_ROSTER.length}명`);
-  assert.equal(names.size, 370, '이름 중복 없음');
+  assert.equal(C.AI_ROSTER.length, 400, `로스터 ${C.AI_ROSTER.length}명`);
+  assert.equal(names.size, 400, '이름 중복 없음');
   const by = {};
   for (const [, d] of C.AI_ROSTER) by[d] = (by[d] || 0) + 1;
-  const want = { normal: 70, greedy: 70, desperate: 70, collector: 40, artisan: 100, rich: 20 };
+  const want = { normal: 70, greedy: 70, desperate: 70, collector: 40, artisan: 100, rich: 50 };
   for (const k of Object.keys(want)) assert.equal(by[k], want[k], `${C.DISPOSITIONS[k].name} ${by[k]}명`);
   assert.equal(Object.keys(by).length, Object.keys(C.DISPOSITIONS).length, '모든 성향이 로스터에 있다');
-  assert.equal(C.AI_TARGET_COUNT, 370);
+  assert.equal(C.AI_TARGET_COUNT, 400);
   assert.ok(C.DISPOSITIONS.rich, '부자형 성향 정의');
-  assert.ok(C.AI_START_GOLD.rich[0] >= 50000000, '부자형 시작 골드 5천만 이상');
+  assert.ok(C.AI_START_GOLD.rich[0] >= 100000000, '부자형 시작 골드 1억 이상');
 
   const w = new World({ seed: 77 });
   const ais = [...w.players.values()].filter((p) => p.kind === 'ai');
-  assert.equal(ais.length, 370, '창세기 AI 370명');
+  assert.equal(ais.length, 400, '창세기 AI 400명');
   const rich = ais.filter((a) => a.disposition === 'rich');
-  assert.equal(rich.length, 20, '부자형 AI 20명');
-  assert.ok(rich.every((a) => a.gold >= 50000000), '부자형은 큰 자금으로 시작');
+  assert.equal(rich.length, 50, '부자형 AI 50명');
+  assert.ok(rich.every((a) => a.gold >= 100000000), '부자형은 1억G 이상으로 시작');
 });
 
-test('AI — 100명 세계를 불러오면 370명으로 보충되고 성향이 고르다', () => {
+test('AI — 100명 세계를 불러오면 400명으로 보충되고 성향이 고르다', () => {
   const w = new World({ seed: 77 });
   const before = [...w.players.values()].filter((p) => p.kind === 'ai');
   for (const [name] of C.AI_ROSTER) assert.ok(before.some((p) => p.name === name), `창세기 AI ${name}`);
 
-  // 구버전(100명) 세계를 흉내: AI 270명 제거 후 복원
-  const ids = before.slice(0, 270).map((p) => p.id);
+  // 구버전(100명) 세계를 흉내: AI 300명 제거 후 복원
+  const ids = before.slice(0, 300).map((p) => p.id);
   for (const id of ids) w.players.delete(id);
   assert.equal([...w.players.values()].filter((p) => p.kind === 'ai').length, 100);
 
   const added = w.topUpAI();
-  assert.equal(added, 270, `보충 ${added}명`);
+  assert.equal(added, 300, `보충 ${added}명`);
   const ais = [...w.players.values()].filter((p) => p.kind === 'ai');
-  assert.equal(ais.length, C.AI_TARGET_COUNT, 'AI 370명');
+  assert.equal(ais.length, C.AI_TARGET_COUNT, 'AI 400명');
   const byDisp = {};
   for (const p of ais) byDisp[p.disposition] = (byDisp[p.disposition] || 0) + 1;
   for (const k of Object.keys(C.DISPOSITIONS)) {
@@ -812,11 +913,11 @@ test('AI — 100명 세계를 불러오면 370명으로 보충되고 성향이 �
   assert.ok(w.players.get(h.id), '사람 유지');
 });
 
-test('AI — 350명 세계를 불러오면 부자형 20명만 새로 들어온다', () => {
+test('AI — 350명 세계를 불러오면 부자형 50명만 새로 들어온다', () => {
   const w = new World({ seed: 78 });
   const all = [...w.players.values()].filter((p) => p.kind === 'ai');
-  assert.equal(all.length, 370);
-  // 로스터 마지막 20명(부자형)을 지워 350명 세계로 만든다
+  assert.equal(all.length, 400);
+  // 로스터 마지막 50명(부자형)을 지워 350명 세계로 만든다
   const richNames = new Set(C.AI_ROSTER.filter(([, d]) => d === 'rich').map(([n]) => n));
   for (const p of all) if (richNames.has(p.name)) w.players.delete(p.id);
   const kept = [...w.players.values()].filter((p) => p.kind === 'ai');
@@ -824,15 +925,16 @@ test('AI — 350명 세계를 불러오면 부자형 20명만 새로 들어온�
   const goldBefore = new Map(kept.map((p) => [p.name, p.gold]));
 
   const added = w.ensureAiRoster();
-  assert.equal(added, 20, `보충 ${added}명`);
+  assert.equal(added, 50, `보충 ${added}명`);
   const ais = [...w.players.values()].filter((p) => p.kind === 'ai');
-  assert.equal(ais.length, 370, 'AI 370명');
+  assert.equal(ais.length, 400, 'AI 400명');
   // 기존 350명은 손대지 않는다(골드·이름 그대로)
   for (const p of ais) if (goldBefore.has(p.name)) assert.equal(p.gold, goldBefore.get(p.name), `기존 AI ${p.name} 유지`);
-  // 증원분은 부자형 20명
+  // 증원분은 부자형 50명
   const addedRows = ais.filter((p) => !goldBefore.has(p.name));
-  assert.equal(addedRows.length, 20);
+  assert.equal(addedRows.length, 50);
   assert.ok(addedRows.every((p) => p.disposition === 'rich' && richNames.has(p.name)), '증원분은 부자형');
+  assert.ok(addedRows.every((p) => p.gold >= 100000000), '새 부자형은 1억G 이상');
 });
 
 test('AI — 기존 세계의 성향도 로스터 변경(수집형→전문 제작형)을 따라간다', () => {
@@ -851,7 +953,7 @@ test('AI — 기존 세계의 성향도 로스터 변경(수집형→전문 제�
   for (const p of [...w.players.values()].filter((x) => x.kind === 'ai')) by[p.disposition] = (by[p.disposition] || 0) + 1;
   assert.equal(by.collector, 40, `수집형 ${by.collector}명`);
   assert.equal(by.artisan, 100, `전문 제작형 ${by.artisan}명`);
-  assert.equal(by.rich, 20, `부자형 ${by.rich}명`);
+  assert.equal(by.rich, 50, `부자형 ${by.rich}명`);
   assert.equal(by.normal, 70, `일반형 ${by.normal}명`);
 });
 
@@ -893,9 +995,9 @@ test('AI — 명성이 오르면 상위 길드(Lv.4+)로 자동 이적하고 장
   assert.equal(AI.guildAction(w, ai), false);
 });
 
-test('AI 370명 경제 — 1초 틱 시간 예산(50ms) 안에서 돌아간다', () => {
+test('AI 400명 경제 — 1초 틱 시간 예산(50ms) 안에서 돌아간다', () => {
   const w = new World({ seed: 91 });
-  assert.equal([...w.players.values()].filter((p) => p.kind === 'ai').length, 370);
+  assert.equal([...w.players.values()].filter((p) => p.kind === 'ai').length, 400);
   const times = [];
   for (let i = 0; i < 300; i++) {
     const t = process.hrtime.bigint();

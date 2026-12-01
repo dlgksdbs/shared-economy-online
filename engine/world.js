@@ -1227,6 +1227,23 @@ class World {
         const excess = rows.length - C.AI_ORDER_CAP;
         for (let i = 0; i < excess; i++) this.cancelOrder(p.id, rows[i].id, true);
       }
+      // 유동성 풀은 종목당 상한까지만 깔아 둔다 — 가격대가 움직이며 쌓인 옛 호가가 저장과 매칭을 무겁게 한다.
+      // 시세에서 먼 호가부터 회수해 mid 근처의 촘촘한 사다리는 그대로 남긴다.
+      if (p.kind === 'mm') {
+        const bySymbol = new Map();
+        for (const o of rows) {
+          let a = bySymbol.get(o.symbol);
+          if (!a) { a = []; bySymbol.set(o.symbol, a); }
+          a.push(o);
+        }
+        for (const [symbol, list] of bySymbol) {
+          if (list.length <= C.MM_ORDER_PER_SYMBOL) continue;
+          const mid = Math.max(1, this.midPrice(symbol));
+          list.sort((a, b) => Math.abs(b.price - mid) - Math.abs(a.price - mid));
+          const excess = list.length - C.MM_ORDER_PER_SYMBOL;
+          for (let i = 0; i < excess; i++) this.cancelOrder(p.id, list[i].id, true);
+        }
+      }
       p.orders = rows.filter((o) => o.status === 'open').map((o) => o.id);
     }
   }

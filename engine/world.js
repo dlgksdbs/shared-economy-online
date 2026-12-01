@@ -1600,7 +1600,7 @@ class World {
     // 8) 블록딜 재고 (120초)
     if (this.tick % C.BLOCK_REFRESH_EVERY === 0) this.refreshBlockOffers();
     // 9) 종료 주문 정리
-    if (this.tick % 120 === 0) this.prune();
+    if (this.tick % C.PRUNE_EVERY === 0) this.prune();
     // 10) 호가창 유동성 유지 (2초 주기 — 얕아지면 바로 되채워 "바로 팔리게")
     if (this.tick % C.MM_REFRESH_EVERY === 0) this.stabilizeBook();
     // 11) 유동성 풀 운영 자금 보충 (30초) — 큰 매도도 받아줄 수 있게 바닥을 만든다

@@ -148,6 +148,12 @@ app.get('/healthz', (req, res) => {
     // 길드 단계별 멤버 수 — 상위 길드에 AI가 올라오는지 바로 확인한다
     guildMembers: C.GUILDS.map((g) => ({ tier: g.tier, id: g.id, members: (world.guilds[g.id] || { members: [] }).members.length })),
     dispositions,
+    // 유동성 풀 상태 — 깊은 호가를 받쳐 줄 자금이 남아 있는지 바로 확인한다
+    pool: world.mm ? {
+      gold: Math.round(world.mm.gold),
+      funded: Math.round(world.mm.fundedTotal || 0),
+      openOrders: (world.mm.orders || []).length,
+    } : null,
     dataDir: DATA_DIR, saved: fs.existsSync(WORLD_FILE), loadedFrom: restoredFrom,
   });
 });

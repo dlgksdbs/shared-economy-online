@@ -76,8 +76,14 @@ const ok = (cond, name, extra) => {
   // 성능 높은순 정렬 + 필터 토글
   await page.select('#market-sort', 'power');
   await sleep(1500);
+  // 파워는 1만 이상이면 '1.3만'처럼 축약돼 나온다 — 축약 표기를 숫자로 되돌려 비교한다
   const sorted = await page.evaluate(() => [...document.querySelectorAll('#market-list .mcard .statline .pw')]
-    .slice(0, 6).map((e) => Number(e.textContent.replace(/[^0-9]/g, ''))));
+    .slice(0, 6).map((e) => {
+      const t = e.textContent.replace(/\s+/g, '');
+      const m = /([0-9.]+)(만|억)/.exec(t);
+      if (m) return Math.round(Number(m[1]) * (m[2] === '억' ? 1e8 : 1e4));
+      return Number(t.replace(/[^0-9]/g, ''));
+    }));
   ok(sorted.length > 1 && sorted[0] >= sorted[sorted.length - 1], '성능 높은순 정렬', sorted);
   await page.click('#market-better');
   await sleep(1600);

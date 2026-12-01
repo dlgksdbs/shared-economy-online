@@ -56,6 +56,12 @@ const MATERIALS = {
   abyss_core:     { name: '심연의 핵',   icon: '🌑', base: 21000, total: 380000,   tier: 5 },
   eternal_flame:  { name: '영원의 불꽃', icon: '🔆', base: 32000, total: 260000,   tier: 5 },
   world_tree_seed:{ name: '세계수의 씨앗', icon: '🌰', base: 55000, total: 150000,  tier: 5 },
+  // ── Tier 6 · 창세(초희귀) ──
+  // 세계 총수량이 몇천 개뿐인 극히 희귀한 재료. T1(3,400만 개)과 비교하면 수량이 거의 없다.
+  genesis_shard:  { name: '창세의 파편',   icon: '🪐', base: 96000,  total: 15000, tier: 6 },
+  star_heart:     { name: '별의 심장',     icon: '🌟', base: 132000, total: 9000,  tier: 6 },
+  infinity_crystal:{ name: '무한의 결정',  icon: '❇️', base: 178000, total: 6000,  tier: 6 },
+  genesis_ember:  { name: '태초의 불씨',   icon: '🌠', base: 240000, total: 4000,  tier: 6 },
 };
 
 const MATERIAL_KEYS = Object.keys(MATERIALS);
@@ -98,6 +104,22 @@ const ITEM_TYPES = {
       starlight_dust: 20, frost_crystal: 18, cursed_coin: 14, moonstone: 12, rune_stone: 10, vortex_shard: 9, ember_core: 8, blessing_scroll: 7, quality_ticket: 4,
       dragon_scale: 5, spirit_essence: 5, void_essence: 4, titan_bone: 3, star_metal: 3,
       phoenix_feather: 3, abyss_core: 2, eternal_flame: 2, world_tree_seed: 2,
+    },
+  },
+  // 창세 등급 — T6 초희귀 재료가 들어가는 새 최상위 장신구 2종.
+  // 세계에 몇천 개뿐인 T6 재료를 쓰기 때문에 지금까지 나온 어떤 장신구보다 강하다.
+  star_crown: {
+    name: '성좌의 왕관', icon: '⭐', base: 6200000, rarity: 3.4,
+    recipe: {
+      genesis_shard: 6, star_heart: 4, infinity_crystal: 2,
+      world_tree_seed: 5, eternal_flame: 8, star_metal: 12, moonstone: 20,
+    },
+  },
+  worldheart: {
+    name: '세계의 심장', icon: '🫀', base: 11500000, rarity: 3.9,
+    recipe: {
+      genesis_shard: 10, star_heart: 8, infinity_crystal: 5, genesis_ember: 4,
+      abyss_core: 6, titan_bone: 8, spirit_essence: 10,
     },
   },
 };
@@ -193,6 +215,7 @@ const DISPOSITIONS = {
   desperate: { name: '급전형',     short: 'D', color: '#ff5c6c', desc: '자금이 급하면 낮은 가격에 빠른 처분' },
   collector: { name: '수집형',     short: 'C', color: '#b47cff', desc: '최상급은 팔지 않고 직접 보유·착용' },
   artisan:   { name: '전문 제작형', short: 'A', color: '#3ddc97', desc: '고품질·고강화를 전문 제작해 공급' },
+  rich:      { name: '부자형',     short: 'R', color: '#f0c96b', desc: '거대한 자금으로 희귀 재료·최상급 장신구를 싹쓸이' },
 };
 
 const AI_ROSTER = [
@@ -269,11 +292,27 @@ const AI_ROSTER = [
   ['아그네스', 'collector'], ['베아트리스', 'collector'], ['클레멘스', 'collector'], ['도로테아', 'collector'],
   ['엘레오노라', 'collector'], ['플로렌시아', 'collector'], ['그레타', 'collector'], ['헨리에타', 'collector'],
   ['이자도라', 'collector'], ['주스티나', 'collector'], ['콘스탄체', 'collector'], ['레오노르', 'collector'],
-  ['마틸다', 'collector'], ['노르마', 'collector'], ['올가', 'collector'], ['파트리시아', 'collector'],
-  ['퀸틸리아', 'collector'], ['로잘린드', 'collector'], ['수잔나', 'collector'], ['테레사', 'collector'],
-  ['우르술라', 'collector'], ['비올라', 'collector'], ['위니프레드', 'collector'], ['크산테', 'collector'],
-  ['이본느', 'collector'], ['젤다', 'collector'], ['아델하이트', 'collector'], ['브리기테', 'collector'],
-  ['카타리나', 'collector'], ['도로시', 'collector'], ['엘제', 'collector'], ['프리다', 'collector'],
+  ['마틸다', 'artisan'], ['노르마', 'artisan'], ['올가', 'artisan'], ['파트리시아', 'artisan'],
+  ['퀸틸리아', 'artisan'], ['로잘린드', 'artisan'], ['수잔나', 'artisan'], ['테레사', 'artisan'],
+  ['우르술라', 'artisan'], ['비올라', 'artisan'], ['위니프레드', 'artisan'], ['크산테', 'artisan'],
+  ['이본느', 'artisan'], ['젤다', 'artisan'], ['아델하이트', 'artisan'], ['브리기테', 'artisan'],
+  ['카타리나', 'artisan'], ['도로시', 'artisan'], ['엘제', 'artisan'], ['프리다', 'artisan'],
+  // ── 350명 확장분(성향별 70명 · 각 10명씩 추가) ──
+  ['도겸', 'normal'], ['상우', 'normal'], ['민재', 'normal'], ['태오', 'normal'], ['재윤', 'normal'],
+  ['하율', 'normal'], ['은찬', 'normal'], ['로건', 'normal'], ['마루', 'normal'], ['시현', 'normal'],
+  ['크라우스', 'greedy'], ['아르카디', 'greedy'], ['발데마르', 'greedy'], ['고트프리트', 'greedy'], ['은후', 'greedy'],
+  ['콘라드', 'greedy'], ['후고', 'greedy'], ['리오넬', 'greedy'], ['앙리', 'greedy'], ['마르쿠스', 'greedy'],
+  ['티에폴로', 'artisan'], ['베로네제', 'artisan'], ['리피', 'artisan'], ['마네', 'artisan'], ['쿠르베', 'artisan'],
+  ['클림트', 'artisan'], ['무어', 'artisan'], ['앵그르', 'artisan'], ['세잔', 'artisan'], ['들라크루아', 'artisan'],
+  ['다고', 'desperate'], ['웬델', 'desperate'], ['팔코', 'desperate'], ['레니', 'desperate'], ['오스카', 'desperate'],
+  ['루이지', 'desperate'], ['니코', 'desperate'], ['보비', 'desperate'], ['세드릭', 'desperate'], ['마누엘', 'desperate'],
+  ['힐다', 'artisan'], ['로웨나', 'artisan'], ['미라벨', 'artisan'], ['세실', 'artisan'], ['아델린', 'artisan'],
+  ['브리짓', 'artisan'], ['코디', 'artisan'], ['이네스', 'artisan'], ['유디트', 'artisan'], ['타마라', 'artisan'],
+  // ── 370명 확장분 · 부자형(큰손) 20명 ──
+  ['아우렐리오스', 'rich'], ['카이사르', 'rich'], ['솔로몬', 'rich'], ['미다스', 'rich'], ['크레수스', 'rich'],
+  ['레오폴드', 'rich'], ['발렌시아', 'rich'], ['아스테르', 'rich'], ['로스차일드', 'rich'], ['모르가나', 'rich'],
+  ['세레스틴', 'rich'], ['오벨리아', 'rich'], ['하이델', 'rich'], ['골든레이', 'rich'], ['실버문', 'rich'],
+  ['아르젠트', 'rich'], ['다이아나', 'rich'], ['플래티나', 'rich'], ['엘도라도', 'rich'], ['판도라', 'rich'],
 ];
 
 // AI 초기 자금 (성향별)
@@ -283,6 +322,7 @@ const AI_START_GOLD = {
   desperate: [400000, 950000],
   collector: [6000000, 14000000],
   artisan: [2800000, 7000000],
+  rich: [50000000, 120000000],
 };
 
 // ── 거래소 호가창·시세 변동성 ──────────────────────────────
@@ -292,6 +332,8 @@ const BOOK_LEVEL_NOTIONAL = 70000;
 const BOOK_MIN_QTY = 4;
 const BOOK_MAX_QTY = 900;
 const BOOK_ASK_LEVELS = 10;        // 창세기 매도 시드 단계 수
+// 부족 재료 일괄 매수 — 클라이언트가 본 예상가보다 이만큼 넘게 오르면 실행을 멈추고 새 금액을 안내한다.
+const MISSING_SLIP_MAX = 0.05;
 const BOOK_BID_LEVELS = 8;         // 창세기 매수 시드 단계 수
 const HISTORY_EVERY = 5;           // 초 단위 시세 샘플링 주기 (차트)
 const HISTORY_POINTS = 72;         // 보관·전송하는 시세 포인트 수 (5초 × 72 = 6분)
@@ -315,8 +357,8 @@ const ENH_BONUS_CAP = 25;         // 보너스가 붙는 강화 단계 상한 (�
 const ENH_FEE = 0.002;            // 수수료 감소 — 강화 +1당 +0.2%p (1.1 이전과 동일)
 const ENH_STEP = 0.06;            // 수수료 감소 — 강화 +1당 기본 성능의 6% (1.1에서도 예전보다 높았다)
 const ENH_VALUE_STEP = 0.14;      // 시세(가치)에 반영되는 강화 배율 (1.1 이전 0.135)
-const AI_TARGET_COUNT = 300;      // 세계를 굴리는 AI 수 (성향 5종 × 60명)
-const AI_TICK_PER_SEC = 100;      // 1초에 활동하는 AI 수 상한 (라운드로빈) — 300명이면 한 AI가 약 3초마다 한 번 행동
+const AI_TARGET_COUNT = 370;      // 세계를 굴리는 AI 수 (N·G·D 각 70 · 수집형 40 · 전문 제작형 100 · 부자형 20)
+const AI_TICK_PER_SEC = 100;      // 1초에 활동하는 AI 수 상한 (라운드로빈) — 370명이면 한 AI가 약 3.7초마다 한 번 행동
 // 틱(1초) 안에서 AI 활동에 쓸 시간 예산(ms). 실측 비용이 이 값을 넘으면 다음 틱부터
 // 라운드로빈 인원을 자동으로 줄여 1초 틱이 50ms를 넘지 않게 한다(engine/world.js advance).
 const AI_TICK_BUDGET_MS = 26;
@@ -335,6 +377,6 @@ module.exports = {
   AI_ITEM_CAP, AI_ORDER_CAP, AI_LISTING_CAP, AI_CRAFT_COST_CAP,
   ENH_INCOME, ENH_INCOME_PASSIVE, ENH_REP, ENH_REP_PASSIVE, ENH_BONUS, ENH_BONUS_CAP, ENH_FEE, ENH_STEP, ENH_VALUE_STEP,
   AI_TARGET_COUNT, AI_TICK_PER_SEC, AI_TICK_BUDGET_MS, AI_MIN_TICK_PER_SEC, AI_NEWCOMER_GOLD, MM_ORDER_PER_SYMBOL, POWER_WEIGHT,
-  BOOK_LEVEL_NOTIONAL, BOOK_MIN_QTY, BOOK_MAX_QTY, BOOK_ASK_LEVELS, BOOK_BID_LEVELS,
+  BOOK_LEVEL_NOTIONAL, BOOK_MIN_QTY, BOOK_MAX_QTY, BOOK_ASK_LEVELS, BOOK_BID_LEVELS, MISSING_SLIP_MAX,
   HISTORY_EVERY, HISTORY_POINTS,
 };

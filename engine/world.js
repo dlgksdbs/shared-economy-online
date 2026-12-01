@@ -262,16 +262,27 @@ class World {
     this.seedMissingMaterials();
     this.thinBooks();
     this.stabilizeBook();
-    this.topUpAI();
+    this.ensureAiRoster();
     return this;
   }
 
-  // ── AI 인원 보충 (100명 세계 → 300명 세계 이전) ─────────────
-  // 기존 AI와 사람 계정은 그대로 두고, 모자라는 만큼 로스터에서 추가한다.
-  topUpAI(target = C.AI_TARGET_COUNT) {
+  // ── AI 로스터 동기화 (인원 보충 + 성향 변경 반영) ────────
+  // 로스터에 새로 생긴 AI(부자형 20명 등)는 모자란 만큼 추가하고,
+  // 기존 세계의 AI 성향은 로스터 정의를 따라간다(수집형 일부 → 전문 제작형 전환 등).
+  // 기존 AI의 이름·골드·인벨·장바구니는 그대로 유지한다.
+  ensureAiRoster(target = C.AI_TARGET_COUNT) {
     if (!Number.isFinite(target) || target <= 0) return 0;
     const roster = C.AI_ROSTER;
-    // 이미 있는 AI 이름(로스터 기준)을 제외하고 새로 세운다
+    const byName = new Map(roster.map(([n, d]) => [n, d]));
+    // 1) 성향 동기화 — 로스터에서 성향이 바뀐 AI는 그대로 따라간다
+    let synced = 0;
+    for (const p of this.players.values()) {
+      if (p.kind !== 'ai') continue;
+      const want = byName.get(p.name);
+      if (want && p.disposition !== want) { p.disposition = want; synced += 1; }
+    }
+    if (synced > 0) this.dirty = true;
+    // 2) 인원 보충 — 이미 있는 AI 이름은 건너뛰고 모자란 만큼만 새로 세운다
     const taken = new Set([...this.players.values()].filter((p) => p.kind === 'ai').map((p) => p.name));
     const ais = [...this.players.values()].filter((p) => p.kind === 'ai');
     let added = 0;
@@ -279,7 +290,7 @@ class World {
       if (ais.length + added >= target) break;
       if (taken.has(name)) continue;
       const range = C.AI_START_GOLD[disposition] || C.AI_START_GOLD.normal;
-      // 기존 세계에 새로 합류하는 AI는 시작 골드를 줄여 받는다 — 한꺼번에 200명이 들어와도
+      // 기존 세계에 새로 합류하는 AI는 시작 골드를 줄여 받는다 — 한꺼번에 여러 명이 들어와도
       // 시장에 풀리는 골드가 급증하지 않게 한다(창세기의 AI는 정상 범위).
       const p = {
         id: 'ai_' + U.uid('a').slice(-8), name, kind: 'ai', disposition,
@@ -297,6 +308,11 @@ class World {
       this.dirty = true;
     }
     return added;
+  }
+
+  // 구버전 호출부와의 호환 — 인원 보충만 하던 topUpAI
+  topUpAI(target = C.AI_TARGET_COUNT) {
+    return this.ensureAiRoster(target);
   }
 
   // 길드가 늘어난 뒤 예전 저장본을 처음 불러올 때, 없는 길드 금고를 만들어 준다.
@@ -355,7 +371,12 @@ class World {
         left -= q;
       }
       if (left > 0 && ais[0]) ais[0].inv[k] += left;
-      if (mm) mm.inv[k] = (mm.inv[k] || 0) + bookShare;
+      if (mm) {
+        mm.inv[k] = (mm.inv[k] || 0) + bookShare;
+        // 새로 들어온 재료의 호가를 깔 자본도 함께 준다(유동성 풀 = 시장의 바닥).
+        // 기존 재료는 held > 50%라 여기에 오지 않으므로, 새 재료를 들일 때만 한 번 늘어난다.
+        mm.gold += Math.min(15000000, Math.round(bookShare * C.MATERIALS[k].base * 0.2));
+      }
       const gw = guildTreasuryWeights(C.GUILDS);
       const gwSum = gw.reduce((a, b) => a + b, 0);
       C.GUILDS.forEach((g, i) => {
@@ -428,7 +449,9 @@ class World {
   bookLevelQty(symbol) {
     const def = C.MATERIALS[symbol];
     if (!def) return C.BOOK_MIN_QTY;
-    return U.clamp(Math.round(C.BOOK_LEVEL_NOTIONAL / Math.max(1, def.base)), C.BOOK_MIN_QTY, C.BOOK_MAX_QTY);
+    // T6 창세 재료는 세계 수량 자체가 몇천 개뿐이라 호가 한 단계도 1~2개로 얇게 둔다
+    const minQ = def.tier >= 6 ? 1 : C.BOOK_MIN_QTY;
+    return U.clamp(Math.round(C.BOOK_LEVEL_NOTIONAL / Math.max(1, def.base)), minQ, C.BOOK_MAX_QTY);
   }
 
   // 재료별 수요 파동 — AI 호가 공격 방향·강도를 결정한다
@@ -710,6 +733,202 @@ class World {
     this.stats.consumed[symbol] = (this.stats.consumed[symbol] || 0) + qty;
   }
 
+  // ── 부족 재료 일괄 매수 ("장비 재료 한 번에 사기") ────────
+  // 거래소 매도 호가를 싼 순서대로 훑어 qty 개를 사는 데 드는 체결 수량·금액을 구한다.
+  // (주문은 넣지 않는 견적 — 시장가 매수가 소비하는 순서와 같다)
+  askQuote(symbol, qty) {
+    const book = this.books[symbol];
+    let left = Math.max(0, Math.floor(Number(qty) || 0));
+    let got = 0; let cost = 0; let levels = 0; let top = null; let worst = null;
+    if (book && left > 0) {
+      for (const o of book.asks) {
+        if (left <= 0) break;
+        if (!o || o.remaining <= 0) continue;
+        if (top == null) top = o.price;
+        const q = Math.min(left, o.remaining);
+        got += q; cost += q * o.price;
+        left -= q; levels += 1; worst = o.price;
+      }
+    }
+    return { qty: got, cost: Math.round(cost), levels, top, worst, avg: got ? Math.round(cost / got) : null };
+  }
+
+  // 완제품 하나를 만들기 위해 지금 부족한 재료만 추려서 견적을 낸다 (실행 없음)
+  missingPlan(player, type) {
+    const def = C.ITEM_TYPES[type];
+    if (!player || !def) return null;
+    const pending = new Map(this.pendingInbound(player).map((r) => [r.symbol, r.remaining]));
+    const items = [];
+    let cost = 0; let needQty = 0; let buyQty = 0; let shortQty = 0;
+    for (const [symbol, qty] of Object.entries(def.recipe)) {
+      const lack = qty - (player.inv[symbol] || 0);
+      if (lack <= 0) continue;
+      const quote = this.askQuote(symbol, lack);
+      const mat = C.MATERIALS[symbol] || { name: symbol, icon: '📦', tier: 0, base: 1 };
+      const short = Math.max(0, lack - quote.qty);
+      items.push({
+        key: symbol, name: mat.name, icon: mat.icon, tier: mat.tier,
+        need: lack, avail: quote.qty, short, cost: quote.cost,
+        avg: quote.avg, top: quote.top, worst: quote.worst,
+        pending: pending.get(symbol) || 0,
+        last: this.lastPrice[symbol] || mat.base,
+      });
+      cost += quote.cost; needQty += lack; buyQty += quote.qty; shortQty += short;
+    }
+    return {
+      type, name: def.name, icon: def.icon, items,
+      count: items.length, needQty, buyQty, shortQty,
+      cost, gold: Math.round(player.gold),
+      goldEnough: cost <= player.gold,
+      short: Math.max(0, Math.round(cost - player.gold)),
+      craftable: items.length === 0,
+    };
+  }
+
+  // 부족분만 거래소에서 시장가로 한 번에 사들인다 — 견적·골드 확인·슬리피지 가드까지
+  // 한 번의 호출 안에서 처리하므로(중간에 다른 주문이 끼어들 수 없다) 실제 지출은 견적과 같다.
+  buyMissingMaterials(playerId, type, spec = {}) {
+    const p = this.players.get(playerId);
+    const def = C.ITEM_TYPES[type];
+    if (!p || !def) return { ok: false, error: '제작할 수 없는 아이템입니다' };
+    const plan = this.missingPlan(p, type);
+    if (!plan.items.length) {
+      return { ok: false, code: 'READY', error: `${def.name} 재료가 이미 충분합니다`, craftable: true, plan };
+    }
+    if (plan.buyQty <= 0) {
+      return { ok: false, code: 'EMPTY_BOOK', error: '거래소에 매도 물량이 없습니다. 잠시 후 다시 시도해 주세요', plan };
+    }
+    if (plan.cost > p.gold) {
+      return { ok: false, code: 'GOLD', error: `골드가 부족합니다 · ${U.fmtGold(plan.cost - p.gold)}G 더 필요`, plan };
+    }
+    // 예상가 대비 급등 안전장치 — 클라이언트가 본 금액에서 너무 올랐으면 멈추고 새 금액을 안내한다.
+    const expected = Math.round(Number(spec.expected) || 0);
+    const slipMax = Math.max(0, Math.min(0.5, Number(spec.slipMax != null ? spec.slipMax : C.MISSING_SLIP_MAX)));
+    if (expected > 0 && plan.cost > expected * (1 + slipMax) + 1) {
+      const over = Math.round((plan.cost / expected - 1) * 1000) / 10;
+      return {
+        ok: false, code: 'SLIPPAGE', plan, expected,
+        error: `시세가 올라 예상 ${U.fmtGold(expected)}G보다 ${over}% 비쌉니다 · 새 금액 ${U.fmtGold(plan.cost)}G로 다시 확인해 주세요`,
+      };
+    }
+
+    // 실행 — 재료마다 지금 호가로 부족분 시장가 매수 (수수료·길드 배당·입고 기록은 기존 규칙 그대로)
+    const rows = [];
+    let spent = 0; let bought = 0;
+    for (const it of plan.items) {
+      if (it.avail <= 0) {
+        rows.push({ key: it.key, name: it.name, icon: it.icon, need: it.need, bought: 0, spent: 0, avg: null, short: it.need, pending: it.pending });
+        continue;
+      }
+      const before = p.gold;
+      const out = this.marketOrder(p, it.key, 'buy', it.avail);
+      const qty = out && out.ok ? (out.filled || 0) : 0;
+      const use = before - p.gold;
+      rows.push({
+        key: it.key, name: it.name, icon: it.icon, need: it.need,
+        bought: qty, spent: Math.round(use),
+        avg: out && out.ok ? out.avgPrice : null,
+        short: Math.max(0, it.need - qty), pending: it.pending,
+      });
+      spent += use; bought += qty;
+    }
+    this.dirty = true;
+    const after = this.missingPlan(p, type);
+    const lines = rows.filter((r) => r.bought > 0).length;
+    this.log(`${p.name} 님이 ${def.name} 부족 재료 ${lines}종 ${bought}개를 거래소에서 한 번에 매수 (${U.fmtGold(spent)}G)`, 'human');
+    return {
+      ok: true, type, name: def.name, icon: def.icon, rows,
+      count: lines, bought, spent: Math.round(spent),
+      expected: expected || plan.cost,
+      shortQty: after.shortQty, craftable: after.craftable, plan: after,
+    };
+  }
+
+  // ── 보유 재료 일괄 매도 ("매도도 한 번에") ─────────────
+  // 거래소 매수 호가를 높은 가격부터 훑어 qty 개를 파는 데 받는 수량·금액을 구한다.
+  bidQuote(symbol, qty) {
+    const book = this.books[symbol];
+    let left = Math.max(0, Math.floor(Number(qty) || 0));
+    let got = 0; let cost = 0; let levels = 0; let worst = null;
+    if (book && left > 0) {
+      for (const o of book.bids) {
+        if (left <= 0) break;
+        if (!o || o.remaining <= 0) continue;
+        const q = Math.min(left, o.remaining);
+        got += q; cost += q * o.price;
+        left -= q; levels += 1; worst = o.price;
+      }
+    }
+    return { qty: got, cost: Math.round(cost), levels, worst, avg: got ? Math.round(cost / got) : null };
+  }
+
+  // 내가 가진 기초 재료를 지금 매수 호가로 한 번에 판다.
+  // tier 를 주면 그 티어만(예: T1만), 0이면 전부. 강화석·품질 상향권은
+  // 제작·강화에 쓰는 소모품이라 기본으로 빠진다(includeConsumables: true 면 포함).
+  sellAllMaterials(playerId, spec = {}) {
+    const p = this.players.get(playerId);
+    if (!p) return { ok: false, error: '플레이어를 찾을 수 없습니다' };
+    const tier = Math.floor(Number(spec.tier) || 0);
+    const includeConsumables = !!spec.includeConsumables;
+    const skip = includeConsumables ? new Set() : new Set(['enhance_stone', 'quality_ticket']);
+    const rows = [];
+    let gained = 0; let sold = 0; let remain = 0; let plan = 0;
+    for (const key of C.MATERIAL_KEYS) {
+      const have = Math.floor(p.inv[key] || 0);
+      if (have <= 0 || skip.has(key)) continue;
+      if (tier && C.MATERIALS[key].tier !== tier) continue;
+      const mat = C.MATERIALS[key];
+      const quote = this.bidQuote(key, have);
+      plan += quote.cost;
+      if (quote.qty <= 0) {
+        rows.push({ key, name: mat.name, icon: mat.icon, tier: mat.tier, have, sold: 0, gained: 0, avg: null, left: have });
+        remain += have;
+        continue;
+      }
+      const before = p.gold;
+      const out = this.marketOrder(p, key, 'sell', quote.qty);
+      const got = p.gold - before;
+      const qty = out && out.ok ? (out.filled || 0) : 0;
+      rows.push({
+        key, name: mat.name, icon: mat.icon, tier: mat.tier, have,
+        sold: qty, gained: Math.round(got),
+        avg: out && out.ok ? out.avgPrice : null,
+        left: Math.max(0, have - qty),
+      });
+      gained += got; sold += qty;
+      remain += Math.max(0, have - qty);
+    }
+    if (!rows.length) return { ok: false, error: '팔 수 있는 기초 재료가 없습니다', rows: [] };
+    this.dirty = true;
+    const lines = rows.filter((r) => r.sold > 0).length;
+    if (sold > 0) this.log(`${p.name} 님이 보유 재료 ${lines}종 ${sold}개를 한 번에 매도 (${U.fmtGold(gained)}G)`, 'human');
+    return {
+      ok: true, rows, count: lines, sold, gained: Math.round(gained),
+      remain, plan: Math.round(plan), tier,
+    };
+  }
+
+  // ── 미체결 주문 일괄 취소 ───────────────────────────
+  cancelAllOrders(playerId) {
+    const p = this.players.get(playerId);
+    if (!p) return { ok: false, error: '플레이어를 찾을 수 없습니다' };
+    const open = p.orders.map((id) => this.orders.get(id)).filter((o) => o && o.status === 'open');
+    if (!open.length) return { ok: false, error: '취소할 미체결 주문이 없습니다', count: 0 };
+    let refund = 0; let count = 0; let backQty = 0; let backGold = 0;
+    for (const o of open) {
+      const goldBefore = p.gold;
+      const invBefore = (p.inv[o.symbol] || 0);
+      const r = this.cancelOrder(p.id, o.id, true);
+      if (!r.ok) continue;
+      count += 1;
+      if (o.side === 'buy') { backGold += p.gold - goldBefore; refund += p.gold - goldBefore; }
+      else backQty += (p.inv[o.symbol] || 0) - invBefore;
+    }
+    this.dirty = true;
+    this.log(`${p.name} 님이 미체결 주문 ${count}건을 한 번에 취소했습니다`, 'human');
+    return { ok: true, count, refund: Math.round(refund), backQty };
+  }
+
   enhanceCost(item) {
     const def = C.ITEM_TYPES[item.type];
     return {
@@ -940,6 +1159,16 @@ class World {
     for (let i = limit; i < rows.length; i++) {
       const s = this.players.get(rows[i].l.sellerId);
       if (s && s.kind === 'human') top.push(rows[i]);
+    }
+    // 부자형(큰손) AI가 비싸고 좋은 매물(고품질·고강화·신화급)을 볼 수 있게
+    // 가성비 순 상위 창에 들지 못한 '고가 매물'도 일부 함께 넣는다.
+    if (rows.length > limit) {
+      const seen = new Set(top.map((r) => r.l.id));
+      const byValue = rows.slice().sort((a, b) => b.value - a.value);
+      for (let i = 0; i < byValue.length && i < 40; i++) {
+        if (seen.has(byValue[i].l.id)) continue;
+        top.push(byValue[i]);
+      }
     }
     this._lwTick = this.tick;
     this._lwLimit = limit;
@@ -1361,6 +1590,42 @@ class World {
     };
   }
 
+  // "제작 전에 어떤 게 제일 좋은지" — 100% +0강(제작 직후) 기준 최고 성능과 전체 순위(TOP)
+  // 설정만으로 결정되므로 한 번 만들어 재사용한다.
+  craftPreview() {
+    if (this._craftPreview) return this._craftPreview;
+    const rows = Object.entries(C.ITEM_TYPES).map(([key, def]) => {
+      let best = null;
+      for (const pk of C.PASSIVE_KEYS) {
+        const it = { type: key, quality: 100, enh: 0, passive: { key: pk } };
+        const power = U.itemPower(it);
+        if (!best || power > best.power) {
+          best = {
+            passive: pk, power,
+            income: U.itemIncome(it), reputation: U.itemReputation(it), fee: U.itemFeeReduction(it),
+          };
+        }
+      }
+      return {
+        key, name: def.name,
+        tier: Math.max(...Object.keys(def.recipe).map((mk) => C.MATERIALS[mk].tier)),
+        ...best,
+      };
+    }).sort((a, b) => b.power - a.power);
+    const out = {};
+    rows.forEach((r, i) => {
+      out[r.key] = {
+        key: r.key, rank: i + 1, total: rows.length,
+        top: i === 0 ? 1 : (i < 3 ? i + 1 : 0), // 1 = 최강, 2~3 = TOP 2·3
+        income: Math.round(r.income * 100) / 100,
+        reputation: r.reputation, fee: Math.round(r.fee * 10000) / 10000,
+        power: r.power, passive: r.passive, tier: r.tier, quality: 100, enh: 0,
+      };
+    });
+    this._craftPreview = out;
+    return out;
+  }
+
   snapshot(playerId) {
     const me = this.players.get(playerId);
     const t = now();
@@ -1458,6 +1723,41 @@ class World {
           key: mk, name: C.MATERIALS[mk].name, icon: C.MATERIALS[mk].icon, qty,
         })),
       }])),
+      // "장비 재료 한 번에 사기" — 완제품마다 지금 부족한 재료와 거래소 매도 호가 기준 예상 금액.
+      // 화면은 이걸로 버튼·금액·골드 부족 여부를 바로 그리고, 실제 구매는 서버가 원자적으로 처리한다.
+      craftPlans: me ? Object.fromEntries(Object.entries(C.ITEM_TYPES).map(([key]) => {
+        const plan = this.missingPlan(me, key);
+        return [key, {
+          cost: plan.cost, count: plan.count, needQty: plan.needQty, buyQty: plan.buyQty,
+          shortQty: plan.shortQty, goldEnough: plan.goldEnough, short: plan.short,
+          craftable: plan.craftable,
+          items: plan.items.map((i) => ({
+            key: i.key, need: i.need, avail: i.avail, short: i.short,
+            cost: i.cost, avg: i.avg, pending: i.pending,
+          })),
+        }];
+      })) : null,
+      // "100% +9강 기준" 성능 미리보기 + 최상위(TOP) 순위
+      craftPreview: this.craftPreview(),
+      // 보유 재료 일괄 매도 견적 (지금 매수 호가 기준 · 강화석·상향권 제외)
+      sellPlan: me ? (() => {
+        const all = { count: 0, qty: 0, gained: 0 };
+        const tiers = {};
+        for (const key of C.MATERIAL_KEYS) {
+          if (key === 'enhance_stone' || key === 'quality_ticket') continue;
+          const have = Math.floor(me.inv[key] || 0);
+          if (have <= 0) continue;
+          const q = this.bidQuote(key, have);
+          if (q.qty <= 0) continue;
+          const t = C.MATERIALS[key].tier;
+          all.count += 1; all.qty += q.qty; all.gained += q.cost;
+          const row = tiers[t] || (tiers[t] = { count: 0, qty: 0, gained: 0 });
+          row.count += 1; row.qty += q.qty; row.gained += q.cost;
+        }
+        all.gained = Math.round(all.gained);
+        for (const t of Object.keys(tiers)) tiers[t].gained = Math.round(tiers[t].gained);
+        return { all, tiers };
+      })() : null,
       listings,
       itemTrades: this.itemTrades.slice(-40).reverse().map((tr) => ({
         t: tr.t, price: tr.price, quality: tr.quality, enh: tr.enh, type: tr.type,
@@ -1473,7 +1773,7 @@ class World {
       blockOffers: blocks,
       economy: {
         feePool: Math.round(this.feePool), feesCollected: Math.round(this.feesCollected),
-        supply: C.MATERIAL_KEYS.map((k) => ({ key: k, name: C.MATERIALS[k].name, remaining: this.supply[k], total: C.MATERIALS[k].total, consumed: this.stats.consumed[k] || 0 })),
+        supply: C.MATERIAL_KEYS.map((k) => ({ key: k, name: C.MATERIALS[k].name, tier: C.MATERIALS[k].tier, remaining: this.supply[k], total: C.MATERIALS[k].total, consumed: this.stats.consumed[k] || 0 })),
         stats: { ...this.stats }, demandIndex: { ...this.demandIndex },
         players: this.players.size, humans: [...this.players.values()].filter((p) => p.kind === 'human').length,
         listings: this.listings.size, openOrders: [...this.orders.values()].filter((o) => o.status === 'open').length,

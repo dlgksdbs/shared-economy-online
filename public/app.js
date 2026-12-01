@@ -173,6 +173,8 @@ function connect() {
         if (m) toast(m);
         if (msg.action === 'craft') openCraftResult(r.item);
         else if (msg.action === 'enhance') openEnhanceResult(r);
+        else if (msg.action === 'buyMissing') openBulkBuyResult(r);
+        else if (msg.action === 'sellAllMaterials') openSellAllResult(r);
         else if (msg.action === 'upgrade') openUpgradeResult(r);
         else if (msg.action === 'buyListing' || msg.action === 'buyBlock') {
           SFX.play('buy');
@@ -184,7 +186,13 @@ function connect() {
         } else if (msg.action === 'list') {
           SFX.play('sell');
         }
-      } else { toast(r.error || '처리할 수 없습니다', true); SFX.play('error'); }
+      } else { toast(r.error || '처리할 수 없습니다', true); SFX.play('error');
+        // 시세가 예상보다 올라 그냥 사 버리지 않고 멈췄다 → 새 금액으로 다시 확인받는다
+        if (r.code === 'SLIPPAGE' && msg.action === 'buyMissing' && r.plan) {
+          openBulkBuyModal(r.plan.type, { plan: r.plan, notice: r.error });
+          return;
+        }
+      }
       if (!r.ok && /이미 살아|이미 판매|찾을 수 없/.test(r.error || '') && ['buyListing', 'cancelListing', 'buyBlock'].includes(msg.action)) {
         // 다른 유저가 먼저 가져간 매물 → 목록·상태 즉시 새로고침
         loadMarket(0);
@@ -218,7 +226,15 @@ function sendAction(action, payload = {}) {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ token, action, ...payload }),
   }).then((r) => r.json()).then((r) => {
-    if (r.ok) toast(resultMessage(action, r)); else toast(r.error || '오류', true);
+    if (r.ok) {
+      const m = resultMessage(action, r);
+      if (m) toast(m);
+      if (action === 'buyMissing') openBulkBuyResult(r);
+      if (action === 'sellAllMaterials') openSellAllResult(r);
+    } else {
+      toast(r.error || '오류', true);
+      if (action === 'buyMissing' && r.code === 'SLIPPAGE' && r.plan) openBulkBuyModal(r.plan.type, { plan: r.plan, notice: r.error });
+    }
     if (r.state) applyState(r.state);
   }).catch(() => toast('연결을 확인해 주세요', true));
 }
@@ -240,6 +256,9 @@ function resultMessage(action, r) {
     case 'cancelOrder': return '주문을 취소하고 잠금을 돌려받았습니다';
     case 'craft': return `${r.item.typeName} ${r.item.quality}% 제작 완료!`;
     case 'enhance': return `강화 성공 · +${r.item.enh} (초당 +${(r.preview ? Math.round((r.preview.after.itemIncome - r.preview.before.itemIncome) * 100) / 100 : 0)}/s)`;
+    case 'buyMissing': return `✅ 부족 재료 ${num(r.count)}종 · ${num(r.bought)}개 매수 (${compact(r.spent)}G)`;
+    case 'sellAllMaterials': return `✅ ${num(r.count)}종 ${num(r.sold)}개 매도 · +${compact(r.gained)}G`;
+    case 'cancelAllOrders': return `미체결 주문 ${num(r.count)}건 취소 · ${compact(r.refund)}G 반환`;
     case 'ackSales': return '';
     case 'upgrade': return `품질 +${r.gain}% → ${r.item.quality}%`;
     case 'equip': return '장착했습니다';
@@ -264,6 +283,7 @@ function applyState(s) {
   renderHeader();
   renderTracker();
   renderActive();
+  if (state.tab === 'assets') updateSellAllLabel(s);
 }
 
 // ── 판매 완료 알림 ──────────────────────────────────
@@ -482,10 +502,26 @@ function switchTab(tab) {
 }
 
 // ── 거래소 ───────────────────────────────────────────────────
-const TIERS = [0, 1, 2, 3, 4, 5];
+const TIERS = [0, 1, 2, 3, 4, 5, 6];
 
 function tierChipHtml(cur, attr) {
   return TIERS.map((t) => `<button class="chip ${cur === t ? 'on' : ''}" data-${attr}="${t}">${t ? 'T' + t : '전체'}</button>`).join('');
+}
+
+// ── 희소성 표시 (T6 초희귀 재료) ─────────────────┐
+function scarcityBadge(m) {
+  if (!m || m.tier < 6) return '';
+  return `<span class="scarce-badge">극희귀 · 세계 ${compact(m.total)}개</span>`;
+}
+function remainPct(m) {
+  if (!m || !m.total) return 0;
+  return Math.max(0, Math.min(100, ((m.supply || 0) / m.total) * 100));
+}
+function tierLabel(m) {
+  if (!m) return '';
+  if (m.tier >= 6) return '창세 재료';
+  if (m.tier === 5) return '신화 재료';
+  return '기초 재료';
 }
 
 function visibleSymbols(s) {
@@ -511,10 +547,12 @@ function renderExchange(s) {
   barChg.className = 'sb-chg chg ' + chgClass(m.changePct);
 
   const pulse = m.pulse;
-  $('#sym-sub').innerHTML = `T${m.tier} · 기초 재료${pulse ? ` · <span class="pulse-tag ${pulse.dir > 0 ? 'up' : 'down'}">${pulse.dir > 0 ? '▲ 수요 급증' : '▼ 투매세'}</span>` : ''}`;
+  $('#sym-sub').innerHTML = `T${m.tier}${m.tier >= 6 ? ' · ' + tierLabel(m) + scarcityBadge(m) : ' · ' + tierLabel(m)}${pulse ? ` · <span class="pulse-tag ${pulse.dir > 0 ? 'up' : 'down'}">${pulse.dir > 0 ? '▲ 수요 급증' : '▼ 투매세'}</span>` : ''}`;
   $('#sym-volume').textContent = `24h 거래량 ${compact(m.volume24)}`;
-  const pctLeft = m.total ? (m.supply / m.total) * 100 : 0;
-  $('#sym-supply').textContent = `세계 잔여 ${compact(m.supply)} (${pctLeft.toFixed(1)}%)`;
+  const pctLeft = remainPct(m);
+  $('#sym-supply').innerHTML = m.tier >= 6
+    ? `잔여 ${num(m.supply)} / ${num(m.total)}개 (${pctLeft.toFixed(1)}%)`
+    : `잔여 ${compact(m.supply)} (${pctLeft.toFixed(1)}%)`;
 
   if (state.sheetOpen) renderSymbolSheet(s);
 
@@ -527,17 +565,22 @@ function renderExchange(s) {
   updateOrderForm(m, s);
 }
 
-// 종목 선택 바텀시트 내용 — 티어 + 검색 + 32종 목록
+// 종목 선택 바텀시트 내용 — 티어 + 검색 + 36종 목록
+// (1.5초 스냅샷마다 통째로 다시 그리면 열린 시트의 항목이 손가락 밑에서 교체되므로,
+//  내용이 실제로 바뀐 때만 다시 그린다)
 function renderSymbolSheet(s) {
   const tf = $('#tier-filters');
-  if (tf) tf.innerHTML = tierChipHtml(state.tier, 'tier');
+  const tierHtml = tierChipHtml(state.tier, 'tier');
+  if (tf && tf.dataset.sig !== tierHtml) { tf.innerHTML = tierHtml; tf.dataset.sig = tierHtml; }
   const list = visibleSymbols(s);
-  $('#symbol-chips').innerHTML = list.length ? list.map((x) => `
+  const html = list.length ? list.map((x) => `
     <button class="sym-item ${x.key === state.symbol ? 'on' : ''}" data-symbol="${x.key}">
       <span class="si-ico">${ico('mat', x.key, x.icon)}</span>
-      <span class="si-main"><span class="si-name">${esc(x.name)}</span><span class="si-sub">T${x.tier}</span></span>
+      <span class="si-main"><span class="si-name">${esc(x.name)}</span><span class="si-sub">T${x.tier}${x.tier >= 6 ? ' · <i class="si-scarce">극희귀</i>' : ''}</span></span>
       <span class="si-right"><b>${priceFmt(x.last)}</b><span class="chg ${chgClass(x.changePct)}">${pct(x.changePct)}</span></span>
     </button>`).join('') : '<div class="sym-empty">해당 티어·검색어에 맞는 재료가 없습니다</div>';
+  const chips = $('#symbol-chips');
+  if (chips && chips.dataset.sig !== html) { chips.innerHTML = html; chips.dataset.sig = html; }
 }
 
 function openSymbolSheet() {
@@ -1693,11 +1736,63 @@ function openMarketDrawer(type) {
 }
 
 // ── 제작・강화 ───────────────────────────────────────────────
+// 부족 재료 일괄 구매 — 재료 이름·아이콘은 거래소 스냅샷에서 찾는다
+function matMeta(s, key) {
+  const m = ((s && s.market) || []).find((x) => x.key === key);
+  return m || { key, name: key, icon: '◈' };
+}
+const SLIP_MAX_PCT = 5;
+
+function bulkInfoHtml(plan) {
+  return `부족 ${num(plan.count)}종 · ${num(plan.needQty)}개`
+    + (plan.shortQty > 0 ? ` <i class="bulk-warn">호가 부족 ${num(plan.shortQty)}개</i>` : '');
+}
+
+function bulkBtnHtml(plan) {
+  if (plan.buyQty <= 0) return '매도 물량 없음';
+  return plan.goldEnough
+    ? `한 번에 사기 <b>약 ${compact(plan.cost)}G</b>`
+    : `골드 부족 <b>+${compact(plan.short)}G</b>`;
+}
+
+// 카드 아래 한 줄 — '재료 충분'이면 상태만, 부족하면 금액이 적힌 일괄 구매 버튼
+function bulkRowHtml(s, key, plan) {
+  if (!plan) return '';
+  if (plan.craftable || !plan.count) {
+    return `<div class="bulk-row ready" data-plan="${key}"><span class="ready-ico">✔</span>재료 충분 · 바로 제작 가능</div>`;
+  }
+  return `<div class="bulk-row" data-plan="${key}">
+    <span class="bulk-info" data-sig="${plan.count}|${plan.needQty}|${plan.shortQty}">${bulkInfoHtml(plan)}</span>
+    <button class="mini-btn bulk" data-bulk="${key}" data-sig="${plan.goldEnough}|${plan.cost}|${plan.short}|${plan.buyQty}" ${plan.goldEnough && plan.buyQty > 0 ? '' : 'disabled'}>${bulkBtnHtml(plan)}</button>
+  </div>`;
+}
+
+// 화면을 다시 그리지 않고 금액·골드 부족 표시만 따라가게 한다 (1.5초마다 시세가 움직여도 구조는 그대로)
+function updateCraftPrices(s) {
+  if (!s || !s.craftPlans) return;
+  for (const row of $$('#recipes .bulk-row')) {
+    const plan = s.craftPlans[row.dataset.plan];
+    if (!plan || row.classList.contains('ready')) continue;
+    const info = row.querySelector('.bulk-info');
+    if (info) {
+      const sig = `${plan.count}|${plan.needQty}|${plan.shortQty}`;
+      if (info.dataset.sig !== sig) { info.innerHTML = bulkInfoHtml(plan); info.dataset.sig = sig; }
+    }
+    const btn = row.querySelector('[data-bulk]');
+    if (!btn) continue;
+    const sig = `${plan.goldEnough}|${plan.cost}|${plan.short}|${plan.buyQty}`;
+    if (btn.dataset.sig === sig) continue;
+    btn.dataset.sig = sig;
+    btn.disabled = !plan.goldEnough || plan.buyQty <= 0;
+    btn.innerHTML = bulkBtnHtml(plan);
+  }
+}
+
 function renderCraft(s) {
   const csig = state.craftGroup + '|' + Object.entries(s.me.inv).map(([k, v]) => k + ':' + v).join(',')
     + '|' + (s.me.items || []).map((i) => i.uid + i.quality + '.' + i.enh + (i.listed ? 'L' : '')).join(',')
     + '|' + (s.me.equipped || []).map((i) => i.uid + i.quality + '.' + i.enh).join(',');
-  if (unchanged('craft', csig)) return;
+  if (unchanged('craft', csig)) { updateCraftPrices(s); return; }
   $('#craft-filters').innerHTML = groupChips(state.craftGroup, 'cgroup');
   const allRecipes = Object.entries(s.recipes || {}).sort((a, b) => a[1].base - b[1].base);
   const types = marketTypesFor(state.craftGroup);
@@ -1711,16 +1806,45 @@ function renderCraft(s) {
     }).join('');
     const can = r.recipe.every((m) => (s.me.inv[m.key] || 0) >= m.qty);
     const ult = key === 'aurelia_relic';
+    const pv = (s.craftPreview || {})[key];
+    const topBadge = pv && pv.top
+      ? (pv.top === 1 ? '<span class="top-badge top1">🏆 최강</span>' : `<span class="top-badge">TOP ${pv.top}</span>`)
+      : '';
+    const p9 = pv
+      ? `<div class="p9">100% <b>+0강</b> 기준 <span class="p9-inc">+${incomeTxt(pv.income)}/s</span> · 명성 +${num(pv.reputation)} · ⚡${compact(pv.power)} <i>${passiveName(s, pv.passive)}</i></div>`
+      : '';
     return `<div class="recipe${can ? ' can' : ''}${ult ? ' ultimate' : ''}">
       <div class="recipe-top">
         <span class="ico">${ico('item', key, r.icon)}</span>
-        <span class="rname">${r.name}${r.tier ? `<span class="rtier">T${r.tier}</span>` : ''}${ult ? `<span class="rtier" style="color:var(--gold)">재료 ${r.recipe.length}종</span>` : ''}</span>
+        <span class="rname">${r.name}${r.tier ? `<span class="rtier">T${r.tier}</span>` : ''}${ult ? `<span class="rtier" style="color:var(--gold)">재료 ${r.recipe.length}종</span>` : ''}${topBadge}</span>
         <span class="rval">${compact(r.base)}G</span>
         <button class="mini-btn ${can ? 'buy' : ''}" data-craft="${key}" ${can ? '' : 'disabled'}>제작</button>
       </div>
       <div class="mats">${mats}</div>
+      ${p9}
+      ${bulkRowHtml(s, key, (s.craftPlans || {})[key])}
     </div>`;
   }).join('');
+
+  // 어떤 게 제일 좋은지 — 상단에 100% +9강 기준 TOP 3 요약
+  const topEl = $('#craft-top');
+  if (topEl) {
+    const ranked = Object.entries(s.craftPreview || {})
+      .map(([key, v]) => ({ key, ...v }))
+      .sort((a, b) => a.rank - b.rank)
+      .slice(0, 3);
+    const meta = (k) => (s.recipes || {})[k] || { name: k, icon: '💎' };
+    topEl.innerHTML = ranked.length ? `<div class="ct-title">100% +0강 기준 최강 장신구</div>` + ranked.map((v) => {
+      const m = meta(v.key);
+      return `<button class="ct-row ${v.rank === 1 ? 'on' : ''}" data-craft-jump="${v.key}">
+        <span class="ct-rank">${v.rank === 1 ? '🏆' : v.rank}</span>
+        <span class="ct-ico">${ico('item', v.key, m.icon)}</span>
+        <span class="ct-name">${esc(m.name)}</span>
+        <span class="ct-pw">⚡ ${compact(v.power)}</span>
+        <span class="ct-inc">+${incomeTxt(v.income)}/s</span>
+      </button>`;
+    }).join('') : '';
+  }
 
   const items = [...(s.me.equipped || []), ...(s.me.items || []).filter((i) => !i.listed && !i.equipped)]
     .sort((a, b) => b.value - a.value);
@@ -1731,8 +1855,12 @@ function renderCraft(s) {
 
   $('#supply-list').innerHTML = (s.economy.supply || []).map((x) => {
     const pctLeft = x.total ? (x.remaining / x.total) * 100 : 0;
-    return `<div class="supply-row">
-      <div class="top"><span><span class="sup-ico">${ico('mat', x.key, '◈')}</span><b>${esc(x.name)}</b></span>
+    const tier = x.tier != null ? x.tier : ((s.market || []).find((m) => m.key === x.key) || {}).tier;
+    const scarce = tier >= 6
+      ? ` <span class="scarce-badge">극희귀 · 세계 ${num(x.total)}개</span>`
+      : '';
+    return `<div class="supply-row${tier >= 6 ? ' scarce' : ''}">
+      <div class="top"><span><span class="sup-ico">${ico('mat', x.key, '◈')}</span><b>${esc(x.name)}</b>${scarce}</span>
         <span>잔여 ${compact(x.remaining)} / ${compact(x.total)} · <span class="consumed">소모 ${compact(x.consumed)}</span></span></div>
       <div class="supply-bar"><i style="width:${pctLeft}%"></i></div>
     </div>`;
@@ -1837,6 +1965,7 @@ function renderAssets(s) {
 
   renderInboundPanel(s);
   renderAssetSales(s);
+  updateSellAllLabel(s);
 
   const pendingBy = {};
   for (const p of s.me.pending || []) pendingBy[p.symbol] = (pendingBy[p.symbol] || 0) + p.remaining;
@@ -2042,8 +2171,14 @@ document.addEventListener('click', (e) => {
     loadMarket(0);
     return renderMarket(state.data);
   }
-  const t = e.target.closest('[data-act], [data-symbol], [data-tab], [data-mfilter], [data-side], [data-type], [data-pct], [data-craft], [data-price], [data-slot], [data-mtype], [data-tier], [data-atier], [data-cgroup], [data-bk], [data-trk-toggle]');
+  const t = e.target.closest('[data-act], [data-symbol], [data-tab], [data-mfilter], [data-side], [data-type], [data-pct], [data-craft], [data-craft-jump], [data-bulk], [data-price], [data-slot], [data-mtype], [data-tier], [data-atier], [data-cgroup], [data-bk], [data-trk-toggle]');
   if (!t) return;
+
+  if (t.dataset.craftJump) {
+    const card = [...document.querySelectorAll('#recipes .recipe')].find((c) => c.querySelector(`button[data-craft="${t.dataset.craftJump}"]`));
+    if (card) card.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    return;
+  }
 
   if (t.dataset.trkToggle != null) {
     state.trkOpen = !state.trkOpen;
@@ -2064,6 +2199,7 @@ document.addEventListener('click', (e) => {
     state.assetTier = Number(t.dataset.atier);
     return renderAssets(state.data);
   }
+  if (t.dataset.bulk) return openBulkBuyModal(t.dataset.bulk);
   if (t.dataset.cgroup) {
     state.craftGroup = t.dataset.cgroup;
     return renderCraft(state.data);
@@ -2141,6 +2277,8 @@ document.addEventListener('pointerdown', (e) => {
   if (chartPinned && !e.target.closest('#chart')) { chartPinned = false; chartHover = null; redrawChart(); }
 }, true);
 $('#open-price-drawer').addEventListener('click', () => openMarketDrawer('all'));
+$('#cancel-all-orders').addEventListener('click', openCancelAllOrdersModal);
+$('#sell-all-mats').addEventListener('click', openSellAllModal);
 
 // ── 모달 ────────────────────────────────────────────────────
 function openModal({ title, html, okText = '확인', cancelText = '취소', onOk = null, hideCancel = false }) {
@@ -2197,6 +2335,152 @@ function openEquipPicker(slotIndex) {
       <button class="mini-btn buy" data-act="equip" data-uid="${it.uid}">장착</button>
     </div>`).join('')}</div>` : '<div class="empty">장착할 장신구를 보유하고 있지 않습니다. 오픈마켓에서 구매하거나 제작하세요</div>';
   openModal({ title: `빈 슬롯 ${slotIndex + 1} — 장착할 장신구`, html, okText: '닫기', hideCancel: true });
+}
+
+// ── 부족 재료 일괄 구매 모달 ────────────────────────────────
+function openBulkBuyModal(type, opts = {}) {
+  const s = state.data;
+  if (!s || !s.me) return;
+  const plan = opts.plan || (s.craftPlans || {})[type];
+  if (!plan) { toast('부족한 재료 정보를 불러오지 못했습니다', true); return; }
+  if (plan.craftable || !plan.count) { toast('재료가 이미 충분합니다', false, 'ok'); return; }
+  const meta = (s.recipes || {})[type] || { name: type, icon: '💎' };
+  const rows = (plan.items || []).map((it) => {
+    const m = matMeta(s, it.key);
+    return `<div class="bm-row">
+      <span class="bm-mat">${ico('mat', it.key, m.icon)}<b>${esc(m.name)}</b>${it.pending > 0 ? `<i class="bm-pend">입고대기 ${num(it.pending)}</i>` : ''}</span>
+      <span class="bm-qty">${num(it.need)}개 필요${it.avail < it.need ? ` <i class="bm-short">호가 ${num(it.avail)}</i>` : ` <i>${it.avg ? priceFmt(it.avg) + 'G' : '—'}</i>`}</span>
+      <span class="bm-cost">${it.avg ? priceFmt(it.cost) + 'G' : '—'}</span>
+    </div>`;
+  }).join('');
+  const after = Math.max(0, Math.round((s.me.gold || 0) - plan.cost));
+  const html = `<div class="bulk-modal">
+      ${opts.notice ? `<div class="bm-notice">${esc(opts.notice)}</div>` : ''}
+      <div class="bm-head"><span class="bm-ico">${ico('item', type, meta.icon)}</span>
+        <div><b>${esc(meta.name)}</b><span>부족한 재료 ${num(plan.count)}종 · ${num(plan.buyQty)}개를 거래소에서 바로 삼니다</span></div>
+      </div>
+      <div class="bm-rows">${rows}</div>
+      <div class="bm-total"><span>예상 총액</span><b>${priceFmt(plan.cost)}G</b></div>
+      <div class="bm-after">보유 ${priceFmt(s.me.gold)}G → <b>${priceFmt(after)}G</b></div>
+      ${plan.shortQty > 0 ? `<div class="bm-warn">호가가 모자란 ${num(plan.shortQty)}개는 사지 못합니다 (살 수 있는 만큼만 매수)</div>` : ''}
+      ${plan.goldEnough ? '' : `<div class="bm-warn bad">골드가 ${priceFmt(plan.short)}G 부족합니다</div>`}
+      <div class="bm-note">거래소 매도 호가를 산 순서대로 채우는 예상 금액입니다. 누르는 순간 시세가 ${SLIP_MAX_PCT}% 넘게 오르면 자동으로 멈추고 새 금액을 알려 줍니다. 수수료·길드 배당·입고 기록은 기존 규칙 그대로입니다.</div>
+    </div>`;
+  openModal({
+    title: `부족 재료 일괄 구매 — ${meta.name}`,
+    html,
+    okText: plan.goldEnough ? `${compact(plan.cost)}G에 구매` : '골드 부족',
+    onOk: () => {
+      if (!plan.goldEnough) { toast(`골드가 ${compact(plan.short)}G 부족합니다`, true); return false; }
+      sendAction('buyMissing', { type, expected: plan.cost });
+    },
+  });
+}
+
+function openBulkBuyResult(r) {
+  if (!r || !r.ok) return;
+  const got = (r.rows || []).filter((x) => x.bought > 0);
+  const html = `<div class="bulk-modal">
+      <div class="br-hero"><span class="br-big">✅ 부족 재료 ${num(r.count)}종 · ${num(r.bought)}개 매수 완료</span>
+        <span class="br-sub">${priceFmt(r.spent)}G 지출${r.expected && Math.round(r.spent) !== Math.round(r.expected) ? ` (예상 ${priceFmt(r.expected)}G)` : ''} · 인벤토리에 바로 입고</span></div>
+      <div class="bm-rows">${got.map((x) => `<div class="bm-row">
+        <span class="bm-mat">${ico('mat', x.key, x.icon)}<b>${esc(x.name)}</b></span>
+        <span class="bm-qty">${num(x.bought)} / ${num(x.need)}개${x.avg ? ` <i>${priceFmt(x.avg)}G</i>` : ''}</span>
+        <span class="bm-cost">${priceFmt(x.spent)}G</span></div>`).join('')}</div>
+      ${r.shortQty > 0 ? `<div class="bm-warn">호가가 모자라 ${num(r.shortQty)}개는 아직 부족합니다 · 잠시 뒤 다시 시도해 보세요</div>` : ''}
+      ${r.craftable ? '<div class="br-ready">🎉 재료 완성! 바로 제작할 수 있습니다</div>' : ''}
+    </div>`;
+  if (r.craftable) {
+    openModal({
+      title: `${r.name} 재료 준비 완료`, html,
+      okText: '바로 제작', cancelText: '닫기',
+      onOk: () => { sendAction('craft', { type: r.type }); },
+    });
+  } else {
+    openModal({ title: `${r.name} 일괄 구매 결과`, html, okText: '닫기', hideCancel: true });
+  }
+  SFX.play('buy');
+  FX.init();
+  celebrate('normal', document.querySelector('#toast'));
+}
+
+// ── 일괄 매도 / 일괄 취소 모달 ──────────────────────
+function sellPlanOf(s, tier) {
+  const plan = s && s.sellPlan;
+  if (!plan) return { count: 0, qty: 0, gained: 0 };
+  if (!tier) return plan.all || { count: 0, qty: 0, gained: 0 };
+  return plan.tiers && plan.tiers[tier] ? plan.tiers[tier] : { count: 0, qty: 0, gained: 0 };
+}
+
+// 내 자산 탭 '일괄 매도' 버튼 라벨 갱신
+function updateSellAllLabel(s) {
+  const btn = $('#sell-all-mats');
+  if (!btn || !s || !s.me) return;
+  const p = sellPlanOf(s, state.assetTier);
+  const scope = state.assetTier ? `T${state.assetTier}` : '전체';
+  if (!p.qty) { btn.disabled = true; btn.textContent = '매도할 재료 없음'; return; }
+  btn.disabled = false;
+  btn.textContent = `${scope} 일괄 매도 · +${compact(p.gained)}G`;
+}
+
+function openSellAllModal() {
+  const s = state.data;
+  if (!s || !s.me) return;
+  const p = sellPlanOf(s, state.assetTier);
+  if (!p.qty) { toast('매도할 기초 재료가 없습니다', true); return; }
+  const scope = state.assetTier ? `T${state.assetTier} 재료` : '보유 기초 재료 전체';
+  openModal({
+    title: `${scope} 일괄 매도`,
+    html: `<div class="bulk-modal">
+      <div class="br-hero"><span class="br-big">${scope}</span>
+        <span class="br-sub">${num(p.count)}종 · ${num(p.qty)}개를 거래소 매수 호가로 바로 팝니다</span></div>
+      <div class="bm-total"><span>예상 수령액</span><b>+${priceFmt(p.gained)}G</b></div>
+      <div class="bm-after">보유 ${priceFmt(s.me.gold)}G → <b>${priceFmt((s.me.gold || 0) + p.gained)}G</b> (수수료 1.5% 반영 전)</div>
+      <div class="bm-warn">강화석 · 품질 상향권은 제작·강화에 쓰는 소모품이라 빼고 팝니다. 매수 호가가 모자란 수량은 그대로 남습니다.</div>
+    </div>`,
+    okText: `+${compact(p.gained)}G에 매도`,
+    onOk: () => {
+      if (state.assetTier) sendAction('sellAllMaterials', { tier: state.assetTier });
+      else sendAction('sellAllMaterials', {});
+    },
+  });
+}
+
+function openSellAllResult(r) {
+  if (!r || !r.ok) return;
+  const rows = (r.rows || []).filter((x) => x.sold > 0);
+  const html = `<div class="bulk-modal">
+      <div class="br-hero"><span class="br-big">✅ ${num(r.count)}종 · ${num(r.sold)}개 매도 완료</span>
+        <span class="br-sub">+${priceFmt(r.gained)}G 수령 · 골드에 바로 반영</span></div>
+      <div class="bm-rows">${rows.map((x) => `<div class="bm-row">
+        <span class="bm-mat">${ico('mat', x.key, x.icon)}<b>${esc(x.name)}</b></span>
+        <span class="bm-qty">${num(x.sold)} / ${num(x.have)}개${x.avg ? ` <i>${priceFmt(x.avg)}G</i>` : ''}</span>
+        <span class="bm-cost">+${priceFmt(x.gained)}G</span></div>`).join('')}</div>
+      ${r.remain > 0 ? `<div class="bm-warn">매수 호가가 모자라 ${num(r.remain)}개는 남았습니다 (매물 그대로 보입니다)</div>` : ''}
+    </div>`;
+  openModal({ title: '일괄 매도 결과', html, okText: '닫기', hideCancel: true });
+  SFX.play('sell');
+}
+
+function openCancelAllOrdersModal() {
+  const s = state.data;
+  if (!s || !s.me) return;
+  const list = (s.me.orders || []);
+  if (!list.length) { toast('취소할 미체결 주문이 없습니다', true); return; }
+  const locked = list.filter((o) => o.side === 'buy').reduce((a, o) => a + o.price * o.remaining, 0);
+  const sells = list.filter((o) => o.side === 'sell').reduce((a, o) => a + o.remaining, 0);
+  openModal({
+    title: '미체결 주문 전체 취소',
+    html: `<div class="bulk-modal">
+      <div class="br-hero"><span class="br-big">주문 ${num(list.length)}건 전부 취소</span>
+        <span class="br-sub">잠긴 골드·수량이 그대로 돌아옵니다</span></div>
+      <div class="bm-total"><span>돌려받는 잠금 골드</span><b>${priceFmt(locked)}G</b></div>
+      ${sells > 0 ? `<div class="bm-after">매도 잔량 ${num(sells)}개도 인벤토리로 돌아옵니다</div>` : ''}
+      <div class="bm-note">입고 대기 중인 부분 체결분도 같이 정리됩니다. 이미 체결된 물량은 그대로입니다.</div>
+    </div>`,
+    okText: '전체 취소',
+    onOk: () => sendAction('cancelAllOrders', {}),
+  });
 }
 
 function openCraftResult(it) {
@@ -2322,6 +2606,26 @@ document.addEventListener('visibilitychange', () => {
     state.ws.send(JSON.stringify({ type: 'visibility', hidden: document.hidden }));
   }
 });
+
+// ── 화면 확대 방지 ────────────────────────────────
+// 모바일에서 화면이 커져 버리면 탭바·입력폼 레이아웃이 함께 망가진다.
+// 핀치 제스처(iOS gesturestart)와 더블탭 확대를 막고 고정 배율로만 보여준다.
+(function lockZoom() {
+  const block = (e) => { if (e.cancelable) e.preventDefault(); };
+  ['gesturestart', 'gesturechange', 'gestureend'].forEach((ev) =>
+    document.addEventListener(ev, block, { passive: false }));
+  document.addEventListener('dblclick', block, { passive: false });
+  // 같은 자리 빠른 두 번 탭(더블탭 줌)만 막고, 일반 탭은 그대로 통과시킨다
+  let lastTap = 0; let lastX = 0; let lastY = 0;
+  document.addEventListener('touchend', (e) => {
+    const t = e.changedTouches && e.changedTouches[0];
+    if (!t) return;
+    const tNow = Date.now();
+    const near = Math.abs(t.clientX - lastX) < 30 && Math.abs(t.clientY - lastY) < 30;
+    if (tNow - lastTap < 320 && near && e.cancelable) e.preventDefault();
+    lastTap = tNow; lastX = t.clientX; lastY = t.clientY;
+  }, { passive: false });
+})();
 
 // ── 전체화면 토글 ⛶ ────────────────────────────────────────
 // 안드로이드 크롬/데스크톱은 표준 Fullscreen API, 미지원(iOS 사파리 등)은

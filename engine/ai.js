@@ -70,16 +70,20 @@ function craftAction(w, agent) {
     if (Object.entries(def.recipe).every(([k, q]) => (agent.inv[k] || 0) >= q)) affordable.push(type);
   }
   if (!affordable.length) {
-    // 부족한 자재를 사들인다 (전문 제작형은 상위 완제품을 노린다)
-    const target = agent.disposition === 'artisan'
-      ? pickTargetType(w, agent, 0.6)
-      : 'ring';
-    ensureMaterials(w, agent, target);
+    // 부족한 자재를 사들인다 (전문 제작형·부자형은 상위 완제품을 노린다)
+    const target = agent.disposition === 'rich'
+      ? pickTargetType(w, agent, 0.9)
+      : agent.disposition === 'artisan'
+        ? pickTargetType(w, agent, 0.6)
+        : 'ring';
+    ensureMaterials(w, agent, target, agent.disposition === 'rich' ? 0.25 : 0.4);
     return false;
   }
-  const type = agent.disposition === 'artisan'
-    ? pickTargetType(w, agent, 0.55, affordable)
-    : affordable[Math.floor(w.rng() * affordable.length)];
+  const type = agent.disposition === 'rich'
+    ? pickTargetType(w, agent, 0.9, affordable)
+    : agent.disposition === 'artisan'
+      ? pickTargetType(w, agent, 0.55, affordable)
+      : affordable[Math.floor(w.rng() * affordable.length)];
   const res = w.craft(agent.id, type);
   if (!res.ok) return false;
   maybeLog(w, agent, `${agent.name} 님이 ${itemDesc(w, w.items.get(res.item.uid))}을(를) 제작했습니다`, 0.18);
@@ -108,6 +112,7 @@ function listAction(w, agent) {
     desperate: 0.80 + w.rng() * 0.10,
     collector: 1.12 + w.rng() * 0.10,
     artisan: 1.02 + w.rng() * 0.09,
+    rich: 1.14 + w.rng() * 0.12,
   }[agent.disposition] || 1;
   const price = Math.max(10, Math.round(value * mult));
   const res = w.listItem(agent.id, item.uid, price);
@@ -126,13 +131,15 @@ function listAction(w, agent) {
 function buyListingAction(w, agent) {
   if (!ready(w, agent, 'buyListing', 3)) return false;
   const threshold = {
-    normal: 1.06, greedy: 0.95, desperate: 1.06, collector: 1.25, artisan: 1.03,
+    normal: 1.06, greedy: 0.95, desperate: 1.06, collector: 1.25, artisan: 1.03, rich: 1.18,
   }[agent.disposition] || 1.05;
   // 전체 매물을 매번 다시 계산하지 않고, 틱마다 한 번 만든 '가성비 순' 창을 본다(사람 매물 포함).
   const watch = w.listingWatch();
   let bought = 0;
   const skip = new Set();
-  for (let pass = 0; pass < 2; pass++) {
+  // 부자형은 한 번에 여러 점을 크게 담는다 (자금이 넉넉하다)
+  const passes = agent.disposition === 'rich' ? 4 : 2;
+  for (let pass = 0; pass < passes; pass++) {
     let best = null; let bestScore = -Infinity;
     for (const row of watch) {
       const l = row.l;
@@ -144,6 +151,8 @@ function buyListingAction(w, agent) {
       let score = (value - l.price) / Math.max(1, value);
       if (agent.disposition === 'collector') score += item.quality / 500 + item.enh / 100;
       if (agent.disposition === 'artisan' && item.quality > 80) score += 0.1;
+      // 부자형은 '싸고 좋은 것'보다 '비싸고 최고인 것'에 돈을 쓴다
+      if (agent.disposition === 'rich') score += Math.min(0.9, value / 4000000) + item.quality / 260 + item.enh / 80;
       const seller = w.players.get(l.sellerId);
       if (seller && seller.kind === 'human') score += 0.04;
       if (score > bestScore) { best = row; bestScore = score; }
@@ -158,6 +167,7 @@ function buyListingAction(w, agent) {
     bought += 1;
     maybeLog(w, agent, `${agent.name} 님이 ${itemDesc(w, bestItem)}을(를) ${U.fmtGold(bestPrice)}G에 구매했습니다`, 0.2);
     if (agent.disposition === 'collector' && bestItem.quality >= 85) equipBest(w, agent);
+    if (agent.disposition === 'rich' && (bestItem.quality >= 88 || bestItem.enh >= 6)) equipBest(w, agent);
   }
   return bought > 0;
 }
@@ -217,7 +227,7 @@ function enhanceAction(w, agent) {
     if (qty > 0) w.placeOrder(agent.id, { symbol: 'enhance_stone', side: 'buy', type: 'market', qty });
     return false;
   }
-  const target = { artisan: 18, collector: 14, normal: 9, greedy: 8, desperate: 5 }[agent.disposition] || 6;
+  const target = { artisan: 18, collector: 14, normal: 9, greedy: 8, desperate: 5, rich: 25 }[agent.disposition] || 6;
   const owned = agent.items.map((u) => w.items.get(u))
     .filter((it) => it && !it.listed && it.enh < target);
   if (!owned.length) return false;
@@ -309,6 +319,11 @@ function focusSymbols(agent) {
 }
 
 function pickSymbol(w, agent) {
+  // 부자형은 비싼 상위 재료(T5·T6)를 주로 다룬다
+  if (agent.disposition === 'rich' && w.rng() < 0.7) {
+    const hi = C.MATERIAL_KEYS.filter((k) => C.MATERIALS[k].tier >= 5);
+    if (hi.length) return hi[Math.floor(w.rng() * hi.length)];
+  }
   const f = focusSymbols(agent);
   if (f.length && w.rng() < 0.8) return f[Math.floor(w.rng() * f.length)];
   return C.MATERIAL_KEYS[Math.floor(w.rng() * C.MATERIAL_KEYS.length)];
@@ -385,8 +400,9 @@ function quoteAction(w, agent) {
   let placed = false;
 
   const wantBid = dir >= 0 ? w.rng() < 0.85 : w.rng() < 0.45;
+  const budgetCap = agent.disposition === 'rich' ? 2000000 : 45000;
   if (wantBid) {
-    const budget = Math.min(agent.gold * 0.015, 45000);
+    const budget = Math.min(agent.gold * (agent.disposition === 'rich' ? 0.02 : 0.015), budgetCap);
     for (let i = 0; i < levels; i++) {
       if (budget < lvl) break;
       if (!ensureOrderRoom(w, agent, key)) break;
@@ -394,7 +410,7 @@ function quoteAction(w, agent) {
       price = Math.max(1, price);
       if (ba != null && price >= ba) price = Math.max(1, ba - 1);
       if (hasOwnOrder(w, agent, key, 'buy', price)) continue;
-      const qty = Math.max(1, Math.round((lvl * (0.4 + w.rng() * 0.9)) * (0.7 + budget / 45000 * 0.6)));
+      const qty = Math.max(1, Math.round((lvl * (0.4 + w.rng() * 0.9)) * (0.7 + budget / budgetCap * 0.6)));
       if (agent.gold < price * qty) continue;
       const r = w.placeOrder(agent.id, { symbol: key, side: 'buy', price, qty });
       if (r.ok) placed = true;
@@ -468,6 +484,10 @@ function aiTick(w, agent) {
   } else if (d === 'collector') {
     action = roll < 0.38 ? buyListingAction : roll < 0.56 ? enhanceAction : roll < 0.76 ? craftAction
       : roll < 0.9 ? qualityAction : listAction;
+  } else if (d === 'rich') {
+    // 부자형(큰손) — 비싼 매물·희귀 재료를 싹쓸이하고, 최상위 장신구 제작·고강화로 승급을 노린다
+    action = roll < 0.30 ? buyListingAction : roll < 0.50 ? craftAction : roll < 0.68 ? ensureMaterialsWrapped
+      : roll < 0.82 ? enhanceAction : roll < 0.93 ? qualityAction : quoteAction;
   } else {
     action = roll < 0.26 ? buyListingAction : roll < 0.48 ? craftAction : roll < 0.68 ? quoteAction
       : roll < 0.85 ? listAction : enhanceAction;
@@ -479,8 +499,9 @@ function aiTick(w, agent) {
 }
 
 function ensureMaterialsWrapped(w, agent) {
-  const type = agent.disposition === 'artisan' ? pickTargetType(w, agent, 0.55) : pickTargetType(w, agent, 0.35);
-  return ensureMaterials(w, agent, type);
+  const bias = agent.disposition === 'rich' ? 0.85 : agent.disposition === 'artisan' ? 0.55 : 0.35;
+  const type = pickTargetType(w, agent, bias);
+  return ensureMaterials(w, agent, type, agent.disposition === 'rich' ? 0.25 : 0.4);
 }
 
 module.exports = { aiTick, equipBest, ensureMaterials, craftAction, listAction, buyListingAction, enhanceAction, sellAction, quoteAction, guildAction };

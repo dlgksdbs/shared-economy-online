@@ -129,7 +129,7 @@ app.get('/healthz', (req, res) => {
   const humans = [...world.players.values()].filter((p) => p.kind === 'human').length;
   const ais = [...world.players.values()].filter((p) => p.kind === 'ai').length;
   res.json({
-    ok: true, name: 'aurelia-exchange', version: '1.4.0', assetVersion: ASSET_VERSION,
+    ok: true, name: 'aurelia-exchange', version: '1.5.0', assetVersion: ASSET_VERSION,
     uptime: Math.floor(process.uptime()), tick: world.tick,
     players: world.players.size, humans, ais,
     listings: world.listings.size, items: world.items.size,
@@ -220,6 +220,9 @@ function doAction(player, action, payload) {
     case 'joinGuild': return world.joinGuild(player.id, payload.guildId);
     case 'leaveGuild': return world.leaveGuild(player.id);
     case 'buyBlock': return world.buyBlock(player.id, payload.offerId);
+    case 'buyMissing': return world.buyMissingMaterials(player.id, payload.type, payload);
+    case 'sellAllMaterials': return world.sellAllMaterials(player.id, payload);
+    case 'cancelAllOrders': return world.cancelAllOrders(player.id);
     case 'rename': {
       const name = String(payload.name || '').trim().slice(0, 12);
       if (!name) return { ok: false, error: '이름을 입력해 주세요' };

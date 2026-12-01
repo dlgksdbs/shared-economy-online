@@ -2,7 +2,7 @@
 <html lang="ko">
 <head>
 <meta charset="utf-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover" />
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, minimum-scale=1, user-scalable=no, viewport-fit=cover" />
 <meta name="theme-color" content="#07090d" />
 <meta name="description" content="AURELIA — 수많은 AI와 플레이어가 하나의 세계에서 거래하는 실시간 공유 경제 시뮬레이션" />
 <meta http-equiv="Cache-Control" content="no-store, no-cache, must-revalidate, proxy-revalidate" />
@@ -140,7 +140,9 @@
       </div>
 
       <div class="card hidden" id="my-orders-card">
-        <div class="card-title">내 미체결 주문 <span class="hint wait" id="pending-hint"></span></div>
+        <div class="card-title">내 미체결 주문 <span class="hint wait" id="pending-hint"></span>
+          <button class="mini-btn danger title-btn" id="cancel-all-orders">전체 취소</button>
+        </div>
         <div id="my-orders" class="list"></div>
       </div>
     </section>
@@ -185,6 +187,7 @@
         <div class="section-title">즉시 제작</div>
         <span class="hint" id="recipe-count"></span>
       </div>
+      <div class="craft-top" id="craft-top"></div>
       <div id="recipes" class="recipes"></div>
 
       <div class="section-row">
@@ -227,7 +230,9 @@
       </div>
 
       <div class="card">
-        <div class="card-title">보유 기초 재료 <span class="hint" id="mat-count"></span></div>
+        <div class="card-title">보유 기초 재료 <span class="hint" id="mat-count"></span>
+          <button class="mini-btn gold title-btn" id="sell-all-mats">일괄 매도</button>
+        </div>
         <div class="chips tight" id="asset-tier-filters"></div>
         <div id="materials" class="materials"></div>
       </div>

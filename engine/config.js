@@ -592,7 +592,7 @@ const RICH_TOPUP_TIER = 3;        // player.richTier 가 이 값이면 이미 �
 // 틱(1초) 안에서 AI 활동에 쓸 시간 예산(ms). 실측 비용이 이 값을 넘으면 다음 틱부터
 // 라운드로빈 인원을 자동으로 줄여 1초 틱이 50ms를 넘지 않게 한다(engine/world.js advance).
 const AI_TICK_BUDGET_MS = 60;
-const AI_MIN_TICK_PER_SEC = 40;   // 자동 감속 시에도 보장하는 초당 AI 행동 수
+const AI_MIN_TICK_PER_SEC = 60;   // 자동 감속 시에도 보장하는 초당 AI 행동 수
 const AI_NEWCOMER_GOLD = 0.5;     // 기존 세계에 새로 합류하는 AI의 시작 골드 배율(시장 충격 완화)
 const MM_ORDER_PER_SYMBOL = 24;   // 유동성 풀이 종목당 유지하는 최대 미체결 주문 수
 

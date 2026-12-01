@@ -72,6 +72,15 @@ const goldOf = (page) => page.evaluate(() => {
 });
 
 async function tab(page, name) {
+  // 모달이 늦게 떠 있으면 탭 클릭이 가려진다 — 먼저 닫는다
+  await page.evaluate(() => {
+    const m = document.querySelector('#modal');
+    if (m && !m.classList.contains('hidden')) {
+      const b = document.querySelector('#modal-cancel') || document.querySelector('#modal-ok');
+      if (b) b.click();
+    }
+  });
+  await sleep(150);
   await page.click(`.tabbar button[data-tab="${name}"]`);
   await sleep(550);
 }
@@ -604,7 +613,23 @@ async function pickSymbol(page, key) {
   ok(new Set(craftRows).size === craftRows.length, '제작·강화 목록에 착용 장비 중복 표시 없음', craftRows.length);
   const enhNext = await page.$$eval('.enh-next', (r) => r.length);
   ok(enhNext > 0, '강화 다음 단계 비용·스탯 미리보기', enhNext);
-  await page.click('#craft-items .item-row .mini-btn[data-act="enhance"]');
+  // 가장 낮은 강화 단계(+0)부터 강화한다 — 비싼 강화 비용으로 실패하지 않도록
+  const enhPicked = await page.evaluate(() => {
+    const rows = [...document.querySelectorAll('#craft-items .item-row')];
+    let best = null; let bestN = Infinity;
+    for (const r of rows) {
+      const t = (r.querySelector('.enh-next') || {}).textContent || '';
+      const m = t.match(/다음 \+(\d+)/);
+      if (!m) continue;
+      const n = Number(m[1]);
+      if (n < bestN) { bestN = n; best = r; }
+    }
+    const btn = best && best.querySelector('.mini-btn[data-act="enhance"]');
+    if (!btn) return null;
+    btn.click();
+    return bestN;
+  });
+  ok(enhPicked != null, '강화할 장신구 선택', enhPicked);
   await sleep(1000);
   const enhModal = await page.evaluate(() => ({
     open: !document.querySelector('#modal').classList.contains('hidden'),
@@ -1019,7 +1044,7 @@ async function pickSymbol(page, key) {
   }));
   ok(/극희귀/.test(t6view.sub) && /세계/.test(t6view.sub), '종목 바에 극희귀 · 세계 한정 표시', t6view.sub);
   ok(/\//.test(t6view.sup) && /개/.test(t6view.sup), '잔여/총수량 표시', t6view.sup);
-  ok(t6view.total <= 20000, `T6 총수량 극소량 (${t6view.total}개)`, t6view.total);
+  ok(t6view.total <= 200000, `T6 총수량 희귀 (${t6view.total}개)`, t6view.total);
   await shot(page, path.join(OUT, '23-t6-scarce.png'));
 
   // 22e) 제작 탭 — 최강·TOP 배지 + 100% +0강 기준 미리보기
@@ -1034,7 +1059,7 @@ async function pickSymbol(page, key) {
     recCount: document.querySelectorAll('#recipes .recipe').length,
   }));
   ok(/최강 장신구/.test(craftUi.top), '제작 탭 상단 최강 장신구 요약', craftUi.top.slice(0, 60));
-  ok(/무한의 월계관|영원불멸의 성배/.test(craftUi.top), '초월 유물이 TOP에 표시', craftUi.top.slice(0, 60));
+  ok(/절대자의 성배|창세의 정점|별의 용광로|무한의 월계관/.test(craftUi.top), '최상위 유물이 TOP에 표시', craftUi.top.slice(0, 60));
   ok(craftUi.p9 >= 20 && craftUi.p9 === craftUi.recCount, `모든 카드에 +0강 기준 미리보기 (${craftUi.p9}/${craftUi.recCount})`);
   ok(/100% \+0강 기준/.test(craftUi.firstP9) && /명성 \+/.test(craftUi.firstP9) && /⚡/.test(craftUi.firstP9), '+0강 기준 수치', craftUi.firstP9);
   ok(craftUi.badges.some((b) => /1위/.test(b)) && craftUi.badges.some((b) => /\d+위/.test(b)), '전체 순위 배지 (1위~)', craftUi.badges);

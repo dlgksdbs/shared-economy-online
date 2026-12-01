@@ -7,10 +7,15 @@ const now = () => Date.now();
 
 // 기준가가 크게 바뀐 재료를 기존 세계에 한 번만 리베이스한다 (값 = 적용 단계).
 // AURELIA 1.8 — T6 재료를 진짜 비싸게, 품질 상향권을 초고가로.
-// 품질 상향권: 9,000G · 135만 장 → 180만 G · 30만 장 / T6 창세 재료: 기준가 6~10배 인상
+// AURELIA 1.10 — T4~T7 '품귀' 재료의 총수량을 크게 늘리고 기준가도 함께 올렸다.
+//   품질 상향권은 180만 G → 90만 G로 인하(수량 30만 → 150만 장).
 const MATERIAL_REBASE = {
-  quality_ticket: 1,
-  genesis_shard: 1, star_heart: 1, infinity_crystal: 1, genesis_ember: 1,
+  quality_ticket: 3,
+  genesis_shard: 2, star_heart: 2, infinity_crystal: 2, genesis_ember: 2,
+  mythic_fragment: 2, eternal_crownstone: 2, aurelia_crystal: 2, primordial_light: 2,
+  star_forge_core: 2, eternal_mythril: 2, genesis_crown: 2, absolute_light: 2,
+  dragon_scale: 1, spirit_essence: 1, void_essence: 1, titan_bone: 1, star_metal: 1,
+  phoenix_feather: 1, abyss_core: 1, eternal_flame: 1, world_tree_seed: 1,
 };
 
 function emptyInv() {
@@ -68,6 +73,9 @@ class World {
     this.demandIndex = {};
     this.pulses = {};            // 재료별 수요 파동(급등/투매 사이클)
     this.matTiers = {};          // 재료 기준 개편 적용 표시 (예: quality_ticket 1 → 새 고가 기준)
+    this.anchor = {};            // 재료별 시세 앵커 — 기준가 밴드 안에서만 움직인다(1.10)
+    this.regenAt = {};           // T6·T7 세계 재생 시각
+    this.priceTier = 0;          // 시세 정상화 마이그레이션 단계
     this.aiCursor = 0;
     this.aiCostMs = 0;           // AI 한 명 처리 실측 비용(ms, 지수이동평균)
     this.aiStats = null;         // 직전 틱의 AI 처리량·소요 시간(healthz 노출용)
@@ -83,6 +91,7 @@ class World {
       this.volume24[k] = { qty: 0, notional: 0, buckets: [] };
       this.histVol[k] = 0;              // 현재 5초 시세 구간의 체결 수량 (차트 거래량 막대)
       this.stats.consumed[k] = 0;
+      this.anchor[k] = C.MATERIALS[k].base;
     }
     for (const t of C.ITEM_TYPE_KEYS) this.demandIndex[t] = 1;
     for (const k of C.MATERIAL_KEYS) this.pulses[k] = nextPulse(this, 0);
@@ -255,9 +264,12 @@ class World {
   migrate() {
     this.pulses = this.pulses || {};
     this.matTiers = this.matTiers || {};
+    this.anchor = this.anchor || {};
     this.ensureGuildStates();
-    // 재료 기준가 개편(품질 상향권 고가화) — 기존 세계의 낡은 호가·시세를 새 기준으로 리베이스
+    // 재료 기준가 개편(품질 상향권 인하·T4~T7 수량/가격 상향) — 기존 세계의 낡은 호가·시세를 새 기준으로 리베이스
     this.rebaseMaterials();
+    // 1.9에서 폭등해 고착된 시세(석탄 900배 등)를 기준가 밴드로 정상화 — 골드·장비는 그대로
+    this.normalizePrices();
     this.mm = this.players.get('mm_pool') || null;
     if (!this.mm) {
       this.mm = {
@@ -303,10 +315,55 @@ class World {
     for (const t of C.ITEM_TYPE_KEYS) if (this.demandIndex[t] == null) this.demandIndex[t] = 1;
     this.seedMissingMaterials();
     this.thinBooks();
+    this.restockPool(true);
     this.stabilizeBook();
     this.ensureAiRoster();
     this.ensureAiFunds();
     return this;
+  }
+
+  // ── 시세 정상화 (기존 world.json 1회 마이그레이션) ────────
+  // 1.9의 유동성 풀이 마지막 체결가를 따라가며 시세가 복리로 폭등해(석탄 70G → 6만 G),
+  // 기준가와 무관한 가격이 고착됐다. 불러올 때 한 번:
+  //   1) 모든 재료의 앵커·마지막가·시가를 기준가로 되돌리고
+  //   2) 기준가에서 ±30% 벗어난 미체결 주문을 전부 회수(에스크로 골드·수량은 주인에게 그대로 반환)
+  //   3) 차트를 기준가에서 다시 시작한다
+  // 플레이어의 골드·인벤·장신구·길드는 건드리지 않는다.
+  normalizePrices() {
+    if (!this.anchor) this.anchor = {};
+    if (!this.history) this.history = {};
+    if (!this.lastPrice) this.lastPrice = {};
+    if (!this.openPrice) this.openPrice = {};
+    if ((this.priceTier || 0) >= C.PRICE_ENGINE_TIER) {
+      for (const k of C.MATERIAL_KEYS) {
+        if (!Number.isFinite(Number(this.anchor[k])) || Number(this.anchor[k]) <= 0) this.anchor[k] = C.MATERIALS[k].base;
+      }
+      return false;
+    }
+    let cancelled = 0;
+    const t = now();
+    for (const k of C.MATERIAL_KEYS) {
+      const def = C.MATERIALS[k];
+      this.anchor[k] = def.base;
+      const book = this.books[k] || (this.books[k] = { bids: [], asks: [] });
+      for (const side of ['bids', 'asks']) {
+        for (const o of [...(book[side] || [])]) {
+          const far = o.price > def.base * (1 + C.ORDER_KEEP_BAND) || o.price < def.base * (1 - C.ORDER_KEEP_BAND);
+          if (!far) continue;
+          const owner = this.players.get(o.ownerId);
+          if (owner) { if (this.cancelOrder(owner.id, o.id, true).ok) cancelled += 1; }
+          else { book[side] = book[side].filter((x) => x.id !== o.id); this.orders.delete(o.id); }
+        }
+      }
+      this.lastPrice[k] = def.base;
+      this.openPrice[k] = def.base;
+      this.history[k] = [{ t, p: def.base, v: 0 }];
+      if (!this.volume24[k]) this.volume24[k] = { qty: 0, notional: 0, buckets: [] };
+    }
+    this.priceTier = C.PRICE_ENGINE_TIER;
+    this.dirty = true;
+    this.log(`시세가 기준가 밴드로 정상화되었습니다 · 이상 호가 ${cancelled}건 회수 (골드·장비는 그대로)`, 'system');
+    return true;
   }
 
   // ── AI 로스터 동기화 (인원 보충 + 성향 변경 반영) ────────
@@ -472,8 +529,8 @@ class World {
     for (const p of this.players.values()) {
       if (p.kind !== 'ai') continue;
       if ((p.aiFundTier || 0) >= C.AI_FUND_TIER) continue;
-      const range = C.AI_START_GOLD[p.disposition] || C.AI_START_GOLD.normal;
-      const floor = range[0];
+      const floor = (C.AI_FUND_MIN && C.AI_FUND_MIN[p.disposition])
+        || (C.AI_START_GOLD[p.disposition] || C.AI_START_GOLD.normal)[0];
       if (p.gold < floor) { total += floor - p.gold; p.gold = floor; topped += 1; }
       p.aiFundTier = C.AI_FUND_TIER;
     }
@@ -530,17 +587,19 @@ class World {
     if (!mm) return;
     this.mm = mm;
     const LADDER = C.MM_LADDER_LEVELS;
-    // T6는 1개가 수백만~1천만 G라 호가 단계를 4단계로 줄여 풀 자금을 아낀다
-    const ladderFor = (key) => (C.MATERIALS[key].tier >= 6 ? Math.min(LADDER, 4) : LADDER);
+    // T6·T7은 1개가 수백만~수천만 G라 호가 단계를 줄이되, 총수량이 늘어 6단까지는 깔아 둔다
+    const ladderFor = (key) => (C.MATERIALS[key].tier >= 6 ? Math.min(LADDER, 6) : LADDER);
     for (const key of C.MATERIAL_KEYS) {
       const book = this.books[key];
       if (!book) continue;
       const lvl = this.bookLevelQty(key);
       const LAD = ladderFor(key);
-      const mid = Math.max(1, Math.round(this.midPrice(key)));
+      const band = this.priceBand(key);
+      const raw = Math.max(1, Math.round(this.bookMid(key)));
+      // 유동성 풀은 '앵커 ±밴드' 안에서만 호가를 깔아 준다 — 폭등한 시세를 따라가지 않는다
+      const mid = U.clamp(raw, band.floor, band.cap);
       const step = Math.max(1, Math.round(mid * 0.0025));
       // 유동성 풀은 최우선 호가보다 바깥(±0.6% 이상)에만 깔린다.
-      // 안쪽은 AI 호가가 싸우게 두고, 여기는 '바닥' 역할만 한다.
       const edge = C.MM_EDGE;
 
       // 시세에서 멀리 남은 내 호가 회수 (재중심)
@@ -553,13 +612,17 @@ class World {
       }
 
       const haveAt = (side, price) => (book[side] || []).some((o) => o.price === price && o.remaining > 0);
+      // 매도 호가가 비면 세계 재고에서 바로 채운다 — "재고가 있는데 못 산다"를 없앤다
+      if (!haveAt('asks', Math.round(mid * (1 + edge)))) this.ensurePoolStock(key, 0);
       let askLv = 0;
       for (let i = 0; i < LAD + 2; i++) {
         const price = Math.round(mid * (1 + edge) + step * i);
         if (haveAt('asks', price)) { askLv++; continue; }
         if (askLv >= LAD) break;
         const qty = Math.max(1, Math.round(lvl * C.MM_LEVEL_MULT * (0.55 + this.rng() * 0.7)));
-        if ((mm.inv[key] || 0) < qty) break;
+        if ((mm.inv[key] || 0) < qty) {
+          if (this.ensurePoolStock(key, qty) < qty) break;
+        }
         if (this.bestBid(key) != null && price <= this.bestBid(key)) continue;
         const r = this.placeOrder(mm.id, { symbol: key, side: 'sell', price, qty });
         if (r.ok) askLv++;
@@ -570,7 +633,7 @@ class World {
         if (haveAt('bids', price)) { bidLv++; continue; }
         if (bidLv >= LAD) break;
         const qty = Math.max(1, Math.round(lvl * C.MM_LEVEL_MULT * (0.55 + this.rng() * 0.7)));
-        if (mm.gold < price * qty) break;
+        if (mm.gold < price * qty) { this.fundPool(); if (mm.gold < price * qty) break; }
         if (this.bestAsk(key) != null && price >= this.bestAsk(key)) continue;
         const r = this.placeOrder(mm.id, { symbol: key, side: 'buy', price, qty });
         if (r.ok) bidLv++;
@@ -579,27 +642,28 @@ class World {
     this.dirty = true;
   }
 
-  // 희귀 재료(T6·T7) 재고 보충 — AI가 싹쓸이해 매도 호가가 사라지면 시장이 멈춘다.
-  // 세계에 남은 재고(this.supply)에서 소량만 풀로 옮겨, 항상 팔 물량이 있게 한다.
-  restockPool() {
+  // 유동성 풀 재고 보충 — "돈만 있으면 언제든 살 수 있게"
+  // 티어별 목표만큼 세계 잔여분에서 풀로 옮겨 둔다. T6·T7은 재고가 바닥나면 세계 재생으로
+  // 1분에 한 번 소량을 되살린다. (1.9는 T6·T7만 보충해 품질 상향권·T4·T5 매도 호가가 비었다)
+  restockPool(force = false) {
     const mm = this.mm || this.players.get('mm_pool');
     if (!mm) return 0;
     let moved = 0;
     for (const k of C.MATERIAL_KEYS) {
       const def = C.MATERIALS[k];
-      if (!def || def.tier < 6) continue;
-      const want = Math.max(6, Math.round(def.total * (def.tier >= 7 ? 0.02 : 0.05)));
-      const have = mm.inv[k] || 0;
+      if (!def) continue;
+      const want = this.poolTarget(k);
+      let have = Math.floor(mm.inv[k] || 0);
       if (have >= want) continue;
-      const reserve = Math.round(def.total * 0.05);
-      const avail = Math.max(0, (this.supply[k] || 0) - reserve);
-      const add = Math.min(want - have, avail);
+      let avail = Math.max(0, Math.floor((this.supply[k] || 0) - this.poolReserve(k)));
+      let add = Math.min(want - have, avail);
+      if (add <= 0 && def.tier >= 6) add = Math.min(want - have, this.regenSupply(k, want - have));
       if (add <= 0) continue;
       mm.inv[k] = have + add;
       this.supply[k] = Math.max(0, (this.supply[k] || 0) - add);
       moved += add;
     }
-    if (moved > 0) this.dirty = true;
+    if (moved > 0 || force) this.dirty = true;
     return moved;
   }
 
@@ -661,11 +725,145 @@ class World {
     return out;
   }
 
-  midPrice(symbol) {
+  // ── 시세 앵커·밴드 (AURELIA 1.10) ───────────────────────
+  // 1.9까지는 유동성 풀이 '마지막 체결가'를 따라가서 대량 매수 한 번에 시세가 복리로
+  // 치솟았다(석탄 70G → 6만 G). 이제 재료마다 앵커가 있고, 앵커는 기준가의
+  // 0.35~3.5배 안에서만 움직인다. 체결·호가·시세는 앵커 ±6%로 제한된다.
+  priceAnchor(symbol) {
+    const def = C.MATERIALS[symbol];
+    if (!def) return 1;
+    if (!this.anchor) this.anchor = {};
+    let a = Number(this.anchor[symbol]);
+    if (!Number.isFinite(a) || a <= 0) a = def.base;
+    return U.clamp(a, def.base * C.ANCHOR_MIN, def.base * C.ANCHOR_MAX);
+  }
+
+  priceBand(symbol) {
+    const a = this.priceAnchor(symbol);
+    return {
+      anchor: a,
+      cap: Math.max(1, Math.round(a * (1 + C.PRICE_BAND))),
+      floor: Math.max(1, Math.round(a * (1 - C.PRICE_BAND))),
+    };
+  }
+
+  bookMid(symbol) {
     const bb = this.bestBid(symbol); const ba = this.bestAsk(symbol);
     if (bb != null && ba != null) return (bb + ba) / 2;
     if (bb != null) return bb; if (ba != null) return ba;
     return this.lastPrice[symbol] || C.MATERIALS[symbol].base;
+  }
+
+  midPrice(symbol) {
+    const raw = this.bookMid(symbol);
+    const a = this.priceAnchor(symbol);
+    // 호가창에 남은 이상 호가가 시세를 끌고 가지 않게 앵커 주변으로 한 번 더 자른다
+    return U.clamp(raw, a * (1 - C.PRICE_BAND * 2), a * (1 + C.PRICE_BAND * 2));
+  }
+
+  // 앵커는 1초마다: 시세를 위로는 천천히(0.35%/s), 아래로는 빠르게(1.2%/s) 따라가고,
+  // 동시에 기준가 쪽으로 서서히 돌아간다(10분 반감기). 급등은 못 따라가고 고점은 가라앉는다.
+  updateAnchors() {
+    if (!this.anchor) this.anchor = {};
+    const baseRate = 1 - Math.pow(0.5, 1 / Math.max(1, C.ANCHOR_BASE_HALF));
+    for (const k of C.MATERIAL_KEYS) {
+      const def = C.MATERIALS[k];
+      const a0 = this.priceAnchor(k);
+      const mid = this.bookMid(k);
+      const follow = mid > a0 ? C.ANCHOR_UP_FOLLOW : C.ANCHOR_DOWN_FOLLOW;
+      let a = a0 + (mid - a0) * follow;
+      a += (def.base - a) * baseRate;
+      this.anchor[k] = U.clamp(a, def.base * C.ANCHOR_MIN, def.base * C.ANCHOR_MAX);
+    }
+  }
+
+  // ── 유동성 풀 재고 ("돈만 있으면 언제든 살 수 있게") ──────
+  poolTarget(symbol) {
+    const def = C.MATERIALS[symbol];
+    if (!def) return 0;
+    const ratio = C.POOL_STOCK_RATIO[def.tier] || 0.004;
+    return Math.max(20, Math.round(def.total * ratio));
+  }
+
+  poolReserve(symbol) {
+    const def = C.MATERIALS[symbol];
+    return def ? Math.round(def.total * C.POOL_RESERVE_RATIO) : 0;
+  }
+
+  // T6·T7 재고가 바닥나면 1분에 한 번 세계 총량의 0.4%를 '세계 재생'으로 되살린다.
+  // (1.9에서 T6 총수량이 레시피보다 적어 하루 만에 세계 재고가 0이 되고 매수가 막혔다)
+  regenSupply(symbol, need) {
+    const def = C.MATERIALS[symbol];
+    if (!def || def.tier < 6) return 0;
+    if ((this.supply[symbol] || 0) >= def.total * C.POOL_REGEN_FLOOR) return 0;
+    if (!this.regenAt) this.regenAt = {};
+    const t = now();
+    if (t - (this.regenAt[symbol] || 0) < C.POOL_REGEN_EVERY * 1000) return 0;
+    const add = Math.max(1, Math.min(Math.max(1, need), Math.round(def.total * C.POOL_REGEN_RATIO)));
+    this.supply[symbol] = (this.supply[symbol] || 0) + add;
+    this.regenAt[symbol] = t;
+    this.dirty = true;
+    return add;
+  }
+
+  // 풀 재고를 세계 잔여분에서 채운다. need>0 이면 그만큼을 보장하려고 시도한다.
+  // 반환값 = 현재 풀이 팔 수 있는 재고.
+  ensurePoolStock(symbol, need = 0) {
+    const mm = this.mm || this.players.get('mm_pool');
+    const def = C.MATERIALS[symbol];
+    if (!mm || !def) return 0;
+    let have = Math.floor(mm.inv[symbol] || 0);
+    const want = need > 0 ? Math.max(0, need - have) : Math.max(0, this.poolTarget(symbol) - have);
+    if (want <= 0) return have;
+    let avail = Math.max(0, Math.floor((this.supply[symbol] || 0) - this.poolReserve(symbol)));
+    if (avail < want) avail += this.regenSupply(symbol, want - avail);
+    const add = Math.min(want, avail);
+    if (add > 0) {
+      if (!mm.inv) mm.inv = {};
+      mm.inv[symbol] = have + add;
+      this.supply[symbol] = Math.max(0, (this.supply[symbol] || 0) - add);
+      this.dirty = true;
+      have += add;
+    }
+    return have;
+  }
+
+  // 지금 시장가 매수로 살 수 있는 수량 (호가 + 풀 재고 + 세계 잔여분)
+  poolSellable(symbol) {
+    const mm = this.mm || this.players.get('mm_pool');
+    const have = mm ? Math.floor(mm.inv[symbol] || 0) : 0;
+    const spare = Math.max(0, Math.floor((this.supply[symbol] || 0) - this.poolReserve(symbol)));
+    return have + spare;
+  }
+
+  // ── T6·T7 AI 매수 속도 제한 (세계 전체 분당 한도) ─────────
+  // AI 480명이 희귀 재료를 몇 분 만에 쓸어 담아 세계 재고가 0이 되는 것을 막는다.
+  // 사람의 매수는 제한하지 않는다("돈만 있으면 언제든 살 수 있게").
+  tierBudgetCap(symbol) {
+    const def = C.MATERIALS[symbol];
+    if (!def || def.tier < 6) return Infinity;
+    return def.tier >= 7 ? C.AI_T7_BUY_PER_MIN : C.AI_T6_BUY_PER_MIN;
+  }
+
+  refillTierBudget() {
+    if (!this.tierBudget) this.tierBudget = {};
+    for (const k of C.MATERIAL_KEYS) {
+      const cap = this.tierBudgetCap(k);
+      if (!Number.isFinite(cap)) continue;
+      const cur = this.tierBudget[k] || 0;
+      this.tierBudget[k] = Math.min(cap, cur + cap / 60);
+    }
+  }
+
+  // AI가 지금 살 수 있는 수량 (남은 분당 한도). 0이면 다음 분에 다시 열린다.
+  takeTierBudget(symbol, want) {
+    const cap = this.tierBudgetCap(symbol);
+    if (!Number.isFinite(cap)) return want;
+    if (!this.tierBudget) this.tierBudget = {};
+    const left = Math.floor(this.tierBudget[symbol] || 0);
+    const take = Math.max(0, Math.min(want, left));
+    if (take > 0) this.tierBudget[symbol] = (this.tierBudget[symbol] || 0) - take;
+    return take;
   }
 
   placeOrder(playerId, spec) {
@@ -683,7 +881,18 @@ class World {
 
     let price = Math.round(Number(spec.price));
     if (!Number.isFinite(price) || price <= 0) return { ok: false, error: '가격을 확인해 주세요' };
-    price = Math.min(price, 100000000);
+    price = Math.min(price, 100000000000);
+    // 시세 밴드(1.10) — 지정가도 앵커 ±6%를 넘어설 수 없다.
+    // 큰돈으로 시세를 끌어올리려는 고가 매수는 상한가로, 투매성 저가 매도는 하한가로 조정해 알려 준다.
+    let notice = null;
+    const band = this.priceBand(symbol);
+    if (side === 'buy' && price > band.cap) {
+      price = band.cap;
+      notice = `시세 방어를 위해 최대 ${price.toLocaleString('ko-KR')}G로 조정했습니다`;
+    } else if (side === 'sell' && price < band.floor) {
+      price = band.floor;
+      notice = `시세 방어를 위해 최소 ${price.toLocaleString('ko-KR')}G로 조정했습니다`;
+    }
     const cost = price * qty;
 
     if (side === 'buy') {
@@ -710,12 +919,22 @@ class World {
       this.removeOpenOrder(p, order.id);
     }
     this.dirty = true;
-    return { ok: true, order: this.orderView(order), fills, spent: side === 'buy' ? cost - order.escrow : 0 };
+    return { ok: true, order: this.orderView(order), fills, spent: side === 'buy' ? cost - order.escrow : 0, notice };
   }
 
   marketOrder(p, symbol, side, qty) {
     if (side === 'sell' && (p.inv[symbol] || 0) < qty) {
-      return { ok: false, error: '보유 수량이 부족합니다' };
+      return { ok: false, code: 'QTY', error: '보유 수량이 부족합니다' };
+    }
+    // [1.10] "재고가 있는데 안 사지는" 경우 차단 — 주문을 만들기 전에 살 수 있는 물량을 확인한다.
+    if (side === 'buy') {
+      // 호가·풀 재고가 모두 비었으면 세계 잔여분(필요하면 재생)에서 즉시 채워 본다
+      if (this.maxBuyQty(symbol) <= 0) this.ensurePoolStock(symbol, Math.min(qty, Math.max(1, this.poolTarget(symbol))));
+      if (this.maxBuyQty(symbol) <= 0) {
+        return { ok: false, code: 'EMPTY_BOOK', error: '지금 살 수 있는 물량이 없습니다 · 잠시 후 다시 시도해 주세요' };
+      }
+      const px = this.bestAsk(symbol) || this.midPrice(symbol);
+      if (p.gold < px) return { ok: false, code: 'GOLD', error: `골드가 부족합니다 · 1개 ${U.fmtGold(px)}G` };
     }
     if (side === 'sell') p.inv[symbol] -= qty;
     const taker = {
@@ -733,11 +952,31 @@ class World {
     const gotQty = fills.reduce((s, f) => s + f.qty, 0);
     taker.status = taker.remaining === 0 ? 'filled' : 'partial';
     this.dirty = true;
+    if (gotQty <= 0) {
+      // 한 개도 사지 못했다면 '있다는데 안 산다' 대신 정확한 이유를 돌려준다
+      return {
+        ok: false,
+        code: side === 'buy' ? (p.gold < (this.bestAsk(symbol) || this.midPrice(symbol)) ? 'GOLD' : 'EMPTY_BOOK') : 'NO_BID',
+        error: side === 'buy'
+          ? (p.gold < (this.bestAsk(symbol) || this.midPrice(symbol)) ? '골드가 부족합니다' : '지금 살 수 있는 물량이 없습니다 · 잠시 후 다시 시도해 주세요')
+          : '지금 팔 수 있는 매수 호가가 없습니다',
+        fills, filled: 0, unfilled: taker.remaining, side, avgPrice: null, poolFill: null,
+      };
+    }
     return {
       ok: true, fills, filled: qty - taker.remaining, unfilled: taker.remaining,
       side, avgPrice: gotQty ? Math.round(spent / gotQty) : null,
       poolFill: poolFill || null,
+      note: taker.remaining > 0 ? `${taker.remaining}개는 물량·골드가 모자라 채우지 못했습니다` : null,
     };
+  }
+
+  // 지금 시장가 매수로 받을 수 있는 최대 수량 (호가 + 유동성 풀 + 세계 잔여분)
+  maxBuyQty(symbol) {
+    const book = this.books[symbol];
+    let asks = 0;
+    if (book) for (const o of book.asks) asks += Math.max(0, o.remaining || 0);
+    return asks + this.poolSellable(symbol);
   }
 
 
@@ -745,18 +984,21 @@ class World {
   // 시장가 주문이 호가창을 다 먹고 남은 수량을 풀이 마지막 상대로 받아준다.
   //  · 매도 잔량 → 풀이 지금 시세에서 0.4% 낮은 가격에 전량 매수
   //  · 매수 잔량 → 풀이 보유 재료를 0.4% 높은 가격에 전량 매도(재료는 즉시 인벤 입고)
-  // 주문당 상한(3억G)과 풀 자금·재고 안에서만 동작한다.
+  // [1.10] 가격은 앵커 밴드(±6%) 안으로 제한하고, 풀 재고가 모자라면 세계 잔여분에서
+  // 즉시 채워 '재고가 있는데 못 사는' 일이 없게 한다.
   poolBackstop(p, taker, side, fills) {
     const mm = this.mm || this.players.get('mm_pool');
     if (!mm || !taker || taker.remaining <= 0 || mm.id === p.id) return null;
     const symbol = taker.symbol;
+    const band = this.priceBand(symbol);
     const last = fills.length ? fills[fills.length - 1].price : null;
     const cap = Math.max(1, Math.floor(C.MM_BACKSTOP_MAX_G));
     const t = now();
 
     if (side === 'sell') {
+      this.fundPool();
       const ref = last || this.bestBid(symbol) || this.lastPrice[symbol] || C.MATERIALS[symbol].base;
-      const price = Math.max(1, Math.round(ref * (1 - C.MM_BACKSTOP_SLIP)));
+      const price = U.clamp(Math.round(ref * (1 - C.MM_BACKSTOP_SLIP)), band.floor, band.cap);
       const qty = Math.min(taker.remaining, Math.floor(cap / price), Math.floor(mm.gold / price));
       if (qty <= 0) return null;
       const gross = price * qty;
@@ -772,7 +1014,7 @@ class World {
       taker.remaining -= qty;
       this.recordVolume(symbol, qty, gross, t);
       this.histVol[symbol] = (this.histVol[symbol] || 0) + qty;
-      this.lastPrice[symbol] = price;
+      this.lastPrice[symbol] = U.clamp(price, band.floor, band.cap);
       this.trades.push({
         id: 'tr_' + (this.seq++).toString(36), symbol, price, qty, gross,
         buyerId: mm.id, sellerId: p.id, buyerName: mm.name, sellerName: p.name,
@@ -785,15 +1027,16 @@ class World {
       return rec;
     }
 
-    const have = Math.floor(mm.inv[symbol] || 0);
-    if (have <= 0) return null;
     const ref = last || this.bestAsk(symbol) || this.lastPrice[symbol] || C.MATERIALS[symbol].base;
-    const price = Math.max(1, Math.round(ref * (1 + C.MM_BACKSTOP_SLIP)));
-    const qty = Math.min(taker.remaining, have, Math.floor(cap / price), Math.floor(p.gold / price));
+    const price = U.clamp(Math.round(ref * (1 + C.MM_BACKSTOP_SLIP)), band.floor, band.cap);
+    const need = Math.min(taker.remaining, Math.floor(cap / price));
+    // 세계 잔여분에서 즉시 충당 — "재고가 있는데 매수 실패"의 핵심 수정
+    const stock = this.ensurePoolStock(symbol, need);
+    const qty = Math.min(need, stock, Math.floor(p.gold / price));
     if (qty <= 0) return null;
     const gross = price * qty;
     const fee = Math.max(0, Math.round(gross * C.EXCHANGE_FEE));
-    mm.inv[symbol] = have - qty;
+    mm.inv[symbol] = stock - qty;
     mm.gold += gross - fee;
     mm.totalEarned += gross - fee;
     mm.sells += 1;
@@ -813,11 +1056,11 @@ class World {
     });
     this.recordVolume(symbol, qty, gross, t);
     this.histVol[symbol] = (this.histVol[symbol] || 0) + qty;
-    this.lastPrice[symbol] = price;
+    this.lastPrice[symbol] = U.clamp(price, band.floor, band.cap);
     this.trades.push({
       id: 'tr_' + (this.seq++).toString(36), symbol, price, qty, gross,
       buyerId: p.id, sellerId: mm.id, buyerName: p.name, sellerName: mm.name,
-      side: 'buy', t: t, buyOrderId: null, sellOrderId: null, pool: true,
+      side: 'buy', t, buyOrderId: null, sellOrderId: null, pool: true,
     });
     if (this.trades.length > 400) this.trades.shift();
     this.stats.exchangeTrades += 1;
@@ -830,10 +1073,15 @@ class World {
     const book = this.books[taker.symbol];
     const opp = taker.side === 'buy' ? book.asks : book.bids;
     const fills = [];
+    // [1.10] 체결도 앵커 밴드(±6%) 안에서만 — 호가창에 남은 이상 고가/저가와 만나도 시세를 끌고 가지 않는다.
+    const band = this.priceBand(taker.symbol);
 
     while (taker.remaining > 0 && opp.length) {
       const maker = opp[0];
       if (maker.remaining <= 0) { opp.shift(); continue; }
+      // 밴드를 벗어난 호가와는 체결하지 않는다(남은 수량은 유동성 풀이 밴드 가격에 받아준다)
+      if (taker.side === 'buy' && maker.price > band.cap) break;
+      if (taker.side === 'sell' && maker.price < band.floor) break;
       if (taker.type === 'limit') {
         if (taker.side === 'buy' && taker.price < maker.price) break;
         if (taker.side === 'sell' && taker.price > maker.price) break;
@@ -907,7 +1155,8 @@ class World {
 
     this.recordVolume(symbol, qty, gross, now());
     this.histVol[symbol] = (this.histVol[symbol] || 0) + qty;
-    this.lastPrice[symbol] = price;
+    const band = this.priceBand(symbol);
+    this.lastPrice[symbol] = U.clamp(price, band.floor, band.cap);
 
     const trade = {
       id: 'tr_' + (this.seq++).toString(36), symbol, price, qty, gross,
@@ -1016,13 +1265,13 @@ class World {
         left -= q; levels += 1; worst = o.price;
       }
     }
-    // 호가가 모자라면 유동성 풀 잔량 보증까지 견적에 넣는다 — "바로바로 다 사진다"
-    const mm = this.mm || this.players.get('mm_pool');
-    if (left > 0 && mm) {
-      const price = Math.max(1, Math.round(
-        (this.bestAsk(symbol) || this.lastPrice[symbol] || C.MATERIALS[symbol].base) * (1 + C.MM_BACKSTOP_SLIP)));
-      const q = Math.min(left, Math.floor(mm.inv[symbol] || 0),
-        Math.floor(Math.min(C.MM_BACKSTOP_MAX_G, mm.gold) / price));
+    // 호가가 모자라면 유동성 풀(세계 잔여분 포함) 잔량 보증까지 견적에 넣는다 — "바로바로 다 사진다"
+    if (left > 0) {
+      const band = this.priceBand(symbol);
+      const price = U.clamp(Math.round(
+        (this.bestAsk(symbol) || this.lastPrice[symbol] || C.MATERIALS[symbol].base) * (1 + C.MM_BACKSTOP_SLIP)),
+      band.floor, band.cap);
+      const q = Math.min(left, this.poolSellable(symbol));
       if (q > 0) {
         if (top == null) top = price;
         got += q; cost += q * price;
@@ -1099,6 +1348,11 @@ class World {
         rows.push({ key: it.key, name: it.name, icon: it.icon, need: it.need, bought: 0, spent: 0, avg: null, short: it.need, pending: it.pending });
         continue;
       }
+      if (p.gold <= 0) {
+        // 앞 재료를 사다 골드가 바닥나면 남은 재료는 건너뛴다(사지 못한 수량을 그대로 알려 준다)
+        rows.push({ key: it.key, name: it.name, icon: it.icon, need: it.need, bought: 0, spent: 0, avg: null, short: it.need, pending: it.pending, skipped: 'GOLD' });
+        continue;
+      }
       const before = p.gold;
       const out = this.marketOrder(p, it.key, 'buy', it.need);
       const qty = out && out.ok ? (out.filled || 0) : 0;
@@ -1139,11 +1393,14 @@ class World {
       }
     }
     // 호가가 모자라면 유동성 풀이 받아 주는 몫까지 계산한다 — "바로바로 다 팔린다"
-    const mm = this.mm || this.players.get('mm_pool');
-    if (left > 0 && mm) {
-      const price = Math.max(1, Math.round(
-        (this.bestBid(symbol) || this.lastPrice[symbol] || C.MATERIALS[symbol].base) * (1 - C.MM_BACKSTOP_SLIP)));
-      const q = Math.min(left, Math.floor(Math.min(C.MM_BACKSTOP_MAX_G, mm.gold) / price));
+    if (left > 0) {
+      const mm = this.mm || this.players.get('mm_pool');
+      const band = this.priceBand(symbol);
+      const price = U.clamp(Math.round(
+        (this.bestBid(symbol) || this.lastPrice[symbol] || C.MATERIALS[symbol].base) * (1 - C.MM_BACKSTOP_SLIP)),
+      band.floor, band.cap);
+      const gold = mm ? Math.max(mm.gold, C.MM_GOLD_TARGET) : 0;   // 풀은 바닥나면 보충된다
+      const q = Math.min(left, Math.floor(gold / price));
       if (q > 0) { got += q; cost += q * price; left -= q; levels += 1; worst = price; }
     }
     return { qty: got, cost: Math.round(cost), levels, worst, avg: got ? Math.round(cost / got) : null };
@@ -1378,7 +1635,7 @@ class World {
     if (item.listed) return { ok: false, error: '이미 등록된 아이템입니다' };
     let p2 = Math.round(Number(price));
     if (!Number.isFinite(p2) || p2 <= 0) return { ok: false, error: '가격을 확인해 주세요' };
-    p2 = Math.min(p2, 2000000000);
+    p2 = Math.min(p2, 500000000000); // T7 절대 유물(수백억 G)까지 등록할 수 있게 (1.10)
     if (item.equipped) { item.equipped = false; p.equipped = p.equipped.filter((x) => x !== uid); }
     p.items = p.items.filter((x) => x !== uid);
     const listing = {
@@ -1726,6 +1983,10 @@ class World {
 
     // 3) 수요 파동 갱신 (재료별 급등/투매 사이클)
     this.updatePulses();
+    // 3-1) 시세 앵커 갱신 — 기준가 밴드 안에서만 움직인다 (1.10)
+    this.updateAnchors();
+    // 3-2) T6·T7 AI 매수 한도 재충전
+    this.refillTierBudget();
 
     // 4) 시세 샘플링 (5초 · 최근 10분)
     if (this.tick % C.HISTORY_EVERY === 0) {
@@ -1943,6 +2204,8 @@ class World {
       total: def.total, supply: this.supply[key], consumed: this.stats.consumed[key] || 0,
       last, open, changePct: open ? U.round(((last - open) / open) * 100, 2) : 0,
       bestBid: this.bestBid(key), bestAsk: this.bestAsk(key),
+      // 시세 방어 밴드 — 이 종목에서 지금 주문·체결될 수 있는 가격 범위 (1.10)
+      band: (() => { const b = this.priceBand(key); return { anchor: Math.round(b.anchor), cap: b.cap, floor: b.floor }; })(),
       volume24: this.volume24[key].qty, notional24: this.volume24[key].notional,
       history: hist.slice(-C.HISTORY_POINTS),
       asks: this.bookSide(key, 'asks', 12),

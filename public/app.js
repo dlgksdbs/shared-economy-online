@@ -194,6 +194,7 @@ function connect() {
           FX.init();
           celebrate('normal', document.querySelector('#toast'));
         } else if (msg.action === 'placeOrder') {
+          if (r.notice) setTimeout(() => toast(r.notice), 60);
           const filled = (r.fills || []).reduce((a, f) => a + f.qty, 0);
           if (filled) { SFX.play(r.order && r.order.side === 'sell' ? 'sell' : 'buy'); FX.init(); FX.burst(document.querySelector('#order-submit'), { n: 18, speed: 2.4 }); }
         } else if (msg.action === 'list') {
@@ -242,6 +243,7 @@ function sendAction(action, payload = {}) {
     if (r.ok) {
       const m = resultMessage(action, r);
       if (m) toast(m);
+      if (r.notice) setTimeout(() => toast(r.notice), 60);
       if (action === 'buyMissing') openBulkBuyResult(r);
       if (action === 'sellAllMaterials') openSellAllResult(r);
     } else {
@@ -261,6 +263,11 @@ function resultMessage(action, r) {
       if (side === 'sell') {
         const gross = (r.fills || []).reduce((s, f) => s + f.price * f.qty, 0);
         return filled ? `매도 ${num(filled)}개 체결 · ${compact(gross)}G` : '매도 주문이 접수되었습니다';
+      }
+      if (!r.order) {
+        // 시장가 — 남은 수량은 호가가 없어 체결되지 못한 것(대기 주문이 아니다)
+        if (rest > 0) return `${num(filled)}개 체결 · ${num(rest)}개는 지금 물량이 모자라 못 샀습니다`;
+        return filled ? `✅ ${num(filled)}개 인벤토리 입고 완료!` : '주문이 접수되었습니다';
       }
       if (rest > 0) {
         return filled
@@ -1436,6 +1443,11 @@ function updateOrderForm(m, s) {
   $('#order-note').textContent = qty ? `· ${state.side === 'buy' ? '골드' : '수량'} 잠금` : '';
   if (state.type === 'market' && qty) {
     $('#order-note').textContent = '· 지금 바로 체결 · 모자란 잔량은 유동성 풀이 받아줌';
+  }
+  // 시세 방어 밴드 — 기준가와 지금 주문 가능한 가격 범위를 보여 준다
+  const bandEl = $('#order-band');
+  if (bandEl && m.band) {
+    bandEl.textContent = `기준 ${priceFmt(m.base)}G · 주문 가능 ${priceFmt(m.band.floor)} ~ ${priceFmt(m.band.cap)}G`;
   }
   const hint = $('#quick-hint');
   if (hint) {

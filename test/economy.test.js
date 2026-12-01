@@ -40,47 +40,47 @@ test('CLOB — 가격-시간 우선 체결과 잔량 호가 등록', () => {
   give(d, 'iron_ore', 100);
   give(f, 'iron_ore', 100);
 
-  // A 매도 100 @ 100
-  const s1 = w.placeOrder(a.id, { symbol: 'iron_ore', side: 'sell', price: 100, qty: 100 });
+  // A 매도 100 @ 120 (기준가)
+  const s1 = w.placeOrder(a.id, { symbol: 'iron_ore', side: 'sell', price: 120, qty: 100 });
   assert.equal(s1.ok, true);
-  assert.equal(w.bestAsk('iron_ore'), 100);
+  assert.equal(w.bestAsk('iron_ore'), 120);
 
-  // B 매수 40 @ 110 → 메이커 가격 100에 체결 (가격 개선)
-  const b1 = w.placeOrder(b.id, { symbol: 'iron_ore', side: 'buy', price: 110, qty: 60 });
+  // B 매수 60 @ 126 → 메이커 가격 120에 체결 (가격 개선)
+  const b1 = w.placeOrder(b.id, { symbol: 'iron_ore', side: 'buy', price: 126, qty: 60 });
   assert.equal(b1.ok, true);
   assert.equal(b1.fills.length, 1);
-  assert.equal(b1.fills[0].price, 100);
+  assert.equal(b1.fills[0].price, 120);
   assert.equal(b1.fills[0].qty, 60);
   assert.equal(b.inv.iron_ore, 60);
   assert.equal(a.inv.iron_ore, 900);
   assert.equal(w.books.iron_ore.asks[0].remaining, 40);
 
-  // B는 60*100만 지불 (110으로 잠겼던 차액은 즉시 반환)
-  assert.equal(Math.round(b.gold), 1000000 - 6000);
+  // B는 60*120만 지불 (126으로 잠겼던 차액은 즉시 반환)
+  assert.equal(Math.round(b.gold), 1000000 - 7200);
 
-  // C 매수 40 @ 100 → A의 남은 40 소진
-  const c1 = w.placeOrder(c.id, { symbol: 'iron_ore', side: 'buy', price: 100, qty: 40 });
-  assert.equal(c1.fills[0].price, 100);
+  // C 매수 40 @ 120 → A의 남은 40 소진
+  const c1 = w.placeOrder(c.id, { symbol: 'iron_ore', side: 'buy', price: 120, qty: 40 });
+  assert.equal(c1.fills[0].price, 120);
   assert.equal(w.books.iron_ore.asks.length, 0);
 
-  // D 매도 50 @ 120 → 매수 호가가 없으므로 120에 대기
-  w.placeOrder(d.id, { symbol: 'iron_ore', side: 'sell', price: 120, qty: 50 });
-  assert.equal(w.bestAsk('iron_ore'), 120);
+  // D 매도 50 @ 126 → 매수 호가가 없으므로 126에 대기
+  w.placeOrder(d.id, { symbol: 'iron_ore', side: 'sell', price: 126, qty: 50 });
+  assert.equal(w.bestAsk('iron_ore'), 126);
 
-  // E 매수 30 @ 118 → 118 < 120 이므로 체결 없이 118 매수 호가
-  w.placeOrder(e.id, { symbol: 'iron_ore', side: 'buy', price: 118, qty: 30 });
-  assert.equal(w.bestBid('iron_ore'), 118);
+  // E 매수 30 @ 124 → 124 < 126 이므로 체결 없이 124 매수 호가
+  w.placeOrder(e.id, { symbol: 'iron_ore', side: 'buy', price: 124, qty: 30 });
+  assert.equal(w.bestBid('iron_ore'), 124);
 
-  // F 매도 10 @ 110 → 최우선 매수 118에 메이커 가격 118로 체결
-  const f1 = w.placeOrder(f.id, { symbol: 'iron_ore', side: 'sell', price: 110, qty: 10 });
+  // F 매도 10 @ 120 → 최우선 매수 124에 메이커 가격 124로 체결
+  const f1 = w.placeOrder(f.id, { symbol: 'iron_ore', side: 'sell', price: 120, qty: 10 });
   assert.equal(f1.ok, true);
-  assert.equal(f1.fills[0].price, 118);
+  assert.equal(f1.fills[0].price, 124);
   assert.equal(f1.fills[0].qty, 10);
   assert.equal(w.books.iron_ore.bids[0].remaining, 20);
 
-  // 수수료: A는 100*100의 1.5% 차감
-  const fee = Math.max(0, Math.round(10000 * C.EXCHANGE_FEE));
-  assert.equal(Math.round(a.gold), 1000000 + 10000 - fee);
+  // 수수료: A는 120*100의 1.5% 차감
+  const fee = Math.max(0, Math.round(12000 * C.EXCHANGE_FEE));
+  assert.equal(Math.round(a.gold), 1000000 + 12000 - fee);
 });
 
 test('에스크로 — 매수 골드 잠금/취소 반환, 매도 수량 잠금/취소 반환', () => {
@@ -188,9 +188,9 @@ test('입고 추적 — 지정가 매수 미체결/부분체결/전량체결, �
   const buyer = guy(w, 'inb_buyer', 1000000);
   give(seller, 'iron_ore', 200);
 
-  // 1) 매도 10 @ 100 대기 → 매수 40 @ 100 (10 즉시 체결, 30 대기)
-  w.placeOrder(seller.id, { symbol: 'iron_ore', side: 'sell', price: 100, qty: 10 });
-  const r = w.placeOrder(buyer.id, { symbol: 'iron_ore', side: 'buy', price: 100, qty: 40 });
+  // 1) 매도 10 @ 120 대기 → 매수 40 @ 120 (10 즉시 체결, 30 대기)
+  w.placeOrder(seller.id, { symbol: 'iron_ore', side: 'sell', price: 120, qty: 10 });
+  const r = w.placeOrder(buyer.id, { symbol: 'iron_ore', side: 'buy', price: 120, qty: 40 });
   assert.equal(r.ok, true);
   assert.equal(r.order.remaining, 30);
 
@@ -203,7 +203,7 @@ test('입고 추적 — 지정가 매수 미체결/부분체결/전량체결, �
   assert.equal(pend.filled, 10);
   assert.equal(pend.remaining, 30);
   assert.equal(pend.pct, 25);
-  assert.equal(pend.locked, 30 * 100);
+  assert.equal(pend.locked, 30 * 120);
   assert.equal(pend.orders.length, 1);
   assert.equal(buyer.inv.iron_ore, 10, '체결분은 즉시 인벤 입고');
 
@@ -215,7 +215,7 @@ test('입고 추적 — 지정가 매수 미체결/부분체결/전량체결, �
   assert.equal(fills[0].remaining, 30);
 
   // 2) 5개 추가 체결 → 부분 체결 숫자 상승
-  w.placeOrder(seller.id, { symbol: 'iron_ore', side: 'sell', price: 100, qty: 5 });
+  w.placeOrder(seller.id, { symbol: 'iron_ore', side: 'sell', price: 120, qty: 5 });
   snap = w.snapshot(buyer.id);
   assert.equal(snap.me.pending[0].filled, 15);
   assert.equal(snap.me.pending[0].remaining, 25);
@@ -224,7 +224,7 @@ test('입고 추적 — 지정가 매수 미체결/부분체결/전량체결, �
   assert.equal(snap.me.inbound[snap.me.inbound.length - 1].kind, 'fill');
 
   // 3) 잔량 25 전량 체결 → 입고 완료 이벤트, 대기 목록에서 사라짐
-  w.placeOrder(seller.id, { symbol: 'iron_ore', side: 'sell', price: 100, qty: 25 });
+  w.placeOrder(seller.id, { symbol: 'iron_ore', side: 'sell', price: 120, qty: 25 });
   snap = w.snapshot(buyer.id);
   assert.equal(snap.me.pending.length, 0, '전량 체결 후 입고 대기 없음');
   const last = snap.me.inbound[snap.me.inbound.length - 1];
@@ -234,7 +234,7 @@ test('입고 추적 — 지정가 매수 미체결/부분체결/전량체결, �
   assert.equal(buyer.inv.iron_ore, 40);
 
   // 4) 시장가 즉시 매수 → instant 입고 이벤트
-  w.placeOrder(seller.id, { symbol: 'iron_ore', side: 'sell', price: 130, qty: 20 });
+  w.placeOrder(seller.id, { symbol: 'iron_ore', side: 'sell', price: 126, qty: 20 });
   const mkt = w.placeOrder(buyer.id, { symbol: 'iron_ore', side: 'buy', type: 'market', qty: 6 });
   assert.equal(mkt.ok, true);
   assert.equal(mkt.filled, 6);
@@ -514,8 +514,8 @@ test('유동성 풀 — 시장가 매도잔량을 바로 받아 전량 팔리고
   give(other, 'iron_ore', 50);
   give(w.mm, 'iron_ore', 500);
 
-  // 매수 호가 100개뿐 — 나머지 400개는 풀이 받아준다
-  w.placeOrder(other.id, { symbol: 'iron_ore', side: 'buy', price: 200, qty: 100 });
+  // 매수 호가 100개뿐 — 나머지 400개는 풀이 받아준다 (기준가 120 밴드 안: 118)
+  w.placeOrder(other.id, { symbol: 'iron_ore', side: 'buy', price: 118, qty: 100 });
   const s1 = w.marketOrder(seller, 'iron_ore', 'sell', 500);
   assert.equal(s1.ok, true);
   assert.equal(s1.filled, 500, '잔량까지 전량 체결');
@@ -524,8 +524,8 @@ test('유동성 풀 — 시장가 매도잔량을 바로 받아 전량 팔리고
   assert.ok(s1.poolFill && s1.poolFill.qty === 400, `풀 체결 ${JSON.stringify(s1.poolFill)}`);
   assert.equal(w.mm.inv.iron_ore, 900, '풀이 매도분을 받는다');
 
-  // 매도 호가 50개뿐 — 나머지 150개는 풀이 보유 재료로 바로 입고
-  w.placeOrder(other.id, { symbol: 'iron_ore', side: 'sell', price: 205, qty: 50 });
+  // 매도 호가 50개뿐 — 나머지 150개는 풀이 보유 재료로 바로 입고 (밴드 안: 122)
+  w.placeOrder(other.id, { symbol: 'iron_ore', side: 'sell', price: 122, qty: 50 });
   const b1 = w.marketOrder(buyer, 'iron_ore', 'buy', 200);
   assert.equal(b1.ok, true);
   assert.equal(b1.filled, 200, '잔량까지 전량 매수');
@@ -640,14 +640,15 @@ test('카탈로그 — 기초 재료 30종 이상 · 완제품 20종 이상 · �
   for (const t of [1, 2, 3, 4, 5, 6]) {
     assert.ok(C.MATERIAL_KEYS.filter((k) => C.MATERIALS[k].tier === t).length > 0, `Tier ${t} 재료 존재`);
   }
-  // T6 창세 재료는 세계 총수량이 극히 적은 초희귀 재료다 (T1의 1/1000 수준)
+  // T6 창세 재료는 T1보다 압도적으로 적은 초희귀 재료다.
+  // (1.10에서 '절대 유물을 만들어도 세계가 하루 만에 마르지 않을' 만큼 총수량을 늘렸다)
   const t6 = C.MATERIAL_KEYS.filter((k) => C.MATERIALS[k].tier === 6);
   const t1 = C.MATERIAL_KEYS.filter((k) => C.MATERIALS[k].tier === 1);
   assert.ok(t6.length >= 3, `T6 재료 ${t6.length}종`);
   const maxT6 = Math.max(...t6.map((k) => C.MATERIALS[k].total));
   const minT1 = Math.min(...t1.map((k) => C.MATERIALS[k].total));
-  assert.ok(maxT6 <= 20000, `T6 총수량 최대 ${maxT6}개 (극소량)`);
-  assert.ok(maxT6 * 200 < minT1, 'T6는 T1보다 압도적으로 적다');
+  assert.ok(maxT6 <= 200000, `T6 총수량 최대 ${maxT6}개 (희귀)`);
+  assert.ok(maxT6 * 20 < minT1, 'T6는 T1보다 압도적으로 적다');
   assert.ok(Math.min(...t6.map((k) => C.MATERIALS[k].base)) >= 90000, 'T6 기본가 9만G 이상');
   // 모든 재료는 세계 총수량을 가진다
   for (const k of C.MATERIAL_KEYS) assert.ok(C.MATERIALS[k].total > 0, `${k} 총수량`);
@@ -883,7 +884,7 @@ test('초월 — T6 초고가 재료 4종 · 초월 유물 5종 (가격·성능 
     const m = C.MATERIALS[k];
     assert.ok(m && m.tier === 6, `${k} T6 재료`);
     assert.ok(m.base >= 380000, `${m.name} 기준가 ${m.base}G (수십만~수백만)`);
-    assert.ok(m.total <= 3000, `${m.name} 세계 총량 ${m.total}개 (수백~수천)`);
+    assert.ok(m.total <= 40000, `${m.name} 세계 총량 ${m.total}개 (초희귀)`);
   }
   const oldMaxBase = Math.max(...oldT6.map((k) => C.MATERIALS[k].base));
   assert.ok(C.MATERIALS.primordial_light.base > oldMaxBase, '신규 T6가 기존 최고 T6보다 비싸다');
@@ -917,7 +918,8 @@ test('초월 — T6 초고가 재료 4종 · 초월 유물 5종 (가격·성능 
   // 세계에서 만들 수 있는 개수도 손에 꼽는다 (가장 희귀한 재료 기준)
   const laurel = C.ITEM_TYPES.infinity_laurel;
   const cap = Math.min(...Object.entries(laurel.recipe).map(([k, q]) => Math.floor(C.MATERIALS[k].total / q)));
-  assert.ok(cap <= 10, `무한의 월계관 최대 ${cap}개`);
+  // 1.10 — '물량이 없어서'가 아니라 '돈이 있어야' 만드는 쪽으로 균형을 옮겨 상한을 넉넉히 둔다
+  assert.ok(cap <= 150, `무한의 월계관 최대 ${cap}개 (세계 총량 기준 상한)`);
 });
 
 test('강화 — 모든 유물이 같은 가격(강화 단계에만 의존) · 서버와 클라이언트 공식 일치', () => {
@@ -947,7 +949,7 @@ test('절대 — T7 재료 4종 · T7 유물 4종 (T6 대비 1.5배 가격·성�
   for (const k of t7) {
     const m = C.MATERIALS[k];
     assert.ok(m.base >= 4200000, `${m.name} 기준가 ${m.base}G`);
-    assert.ok(m.total <= 8000, `${m.name} 총량 ${m.total}개`);
+    assert.ok(m.total <= 80000, `${m.name} 총량 ${m.total}개`);
   }
   const t6max = Math.max(...C.MATERIAL_KEYS.filter((k) => C.MATERIALS[k].tier === 6).map((k) => C.MATERIALS[k].base));
   assert.ok(Math.max(...t7.map((k) => C.MATERIALS[k].base)) > t6max, 'T7 최고가 > T6 최고가');
@@ -1057,37 +1059,37 @@ test('최적 자동 장착 — 수익 증폭을 포함한 실제 전체 수익(i
   assert.ok(res.after.income >= res.before.income, '장착 후 수익이 줄지 않는다');
 });
 
-test('품질 상향권 — 1장 15만G 기준 · 세계 45만 장으로 고가·희소 개편', () => {
+test('품질 상향권 — 1장 90만G · 세계 150만 장 (1.9의 180만G·30만 장에서 인하·증량)', () => {
   const m = C.MATERIALS.quality_ticket;
-  assert.equal(m.base, 1800000, '기준가 1,800,000G');
-  assert.equal(m.total, 300000, '세계 총량 30만 장');
-  assert.ok(m.base >= 9000 * 100, '예전(9,000G)보다 100배 이상');
+  assert.equal(m.base, 900000, '기준가 900,000G');
+  assert.equal(m.total, 1500000, '세계 총량 150만 장');
+  assert.ok(m.base >= 9000 * 50, '예전(9,000G)보다 50배 이상');
 
-  // 기존 세계(9,000G · 135만 장) 마이그레이션 — 호가·시세 리베이스, 보유 수량 비례 축소
+  // 기존 세계(180만G · 30만 장) 마이그레이션 — 호가·시세 리베이스, 보유 수량은 그대로(총량이 늘어 축소 없음)
   const w = new World({ seed: 12 });
   const p = guy(w, 'ticket', 5000000);
   p.inv.quality_ticket = 1500;
   p.inv.iron_ore = 777;
-  w.supply.quality_ticket = 1297068;
-  w.stats.consumed.quality_ticket = 52932;
-  w.lastPrice.quality_ticket = 12152;
-  w.openPrice.quality_ticket = 11391;
-  w.history.quality_ticket = [{ t: 1, p: 11391, v: 10 }];
-  w.matTiers = {};
-  w.placeOrder(p.id, { symbol: 'quality_ticket', side: 'sell', price: 9000000, qty: 50 });
+  w.supply.quality_ticket = 225448;
+  w.stats.consumed.quality_ticket = 74552;
+  w.lastPrice.quality_ticket = 2389862;
+  w.openPrice.quality_ticket = 2330000;
+  w.history.quality_ticket = [{ t: 1, p: 2330000, v: 10 }];
+  w.matTiers = { quality_ticket: 1 };
+  w.placeOrder(p.id, { symbol: 'quality_ticket', side: 'sell', price: 3000000, qty: 50 });
   const goldBefore = p.gold;
   w.rebaseMaterials();
-  assert.equal(p.inv.quality_ticket, 333, '보유 수량 2/9 (1,500 → 333)');
-  assert.equal(w.lastPrice.quality_ticket, 1800000, '시세 앵커 리베이스');
+  assert.equal(p.inv.quality_ticket, 1500, '보유 수량은 그대로 (총량이 늘어 축소 없음)');
+  assert.equal(w.lastPrice.quality_ticket, 900000, '시세 앵커 리베이스');
   assert.equal(w.history.quality_ticket.length, 0, '옛 시세 차트 초기화');
-  assert.equal((w.books.quality_ticket.asks || []).length, 0, '옛 저가 매도 호가 회수');
+  assert.equal((w.books.quality_ticket.asks || []).length, 0, '옛 매도 호가 회수');
   assert.equal(p.gold, goldBefore, '골드는 그대로');
   assert.equal(p.inv.iron_ore, 777, '다른 재료는 그대로');
-  assert.ok(w.supply.quality_ticket <= 300000, `새 공급 ${w.supply.quality_ticket}`);
-  assert.equal(w.matTiers.quality_ticket, 1);
+  assert.equal(w.supply.quality_ticket, 1500000 - 74552, '새 총량에서 누적 소모를 뺀 만큼 공급');
+  assert.equal(w.matTiers.quality_ticket, 3);
   // 두 번 실행해도 수량이 또 줄지 않는다 (멱등)
   w.rebaseMaterials();
-  assert.equal(p.inv.quality_ticket, 333, '재실행해도 그대로');
+  assert.equal(p.inv.quality_ticket, 1500, '재실행해도 그대로');
 });
 
 test('AI — 480명 로스터 (N·G·D 70 · 수집 70 · 제작 130 · 부자 70) · 이름 중복 없음', () => {
@@ -1318,8 +1320,8 @@ function bulkSetup() {
   const seller = guy(w, 'bulkSeller', 0);
   give(seller, 'iron_ore', 400);
   give(seller, 'mana_stone', 100);
-  w.placeOrder(seller.id, { symbol: 'iron_ore', side: 'sell', price: 100, qty: 100 });
-  w.placeOrder(seller.id, { symbol: 'iron_ore', side: 'sell', price: 120, qty: 200 });
+  w.placeOrder(seller.id, { symbol: 'iron_ore', side: 'sell', price: 118, qty: 100 });
+  w.placeOrder(seller.id, { symbol: 'iron_ore', side: 'sell', price: 122, qty: 200 });
   w.placeOrder(seller.id, { symbol: 'mana_stone', side: 'sell', price: 500, qty: 40 });
   return { w, buyer, seller };
 }
@@ -1330,9 +1332,9 @@ test('부족 재료 일괄 매수 — 부족분만 견적·체결하고 수수�
   assert.equal(plan.craftable, false);
   assert.equal(plan.count, 2, '부족한 재료 2종');
   assert.deepEqual(plan.items.map((i) => i.key).sort(), ['iron_ore', 'mana_stone']);
-  assert.equal(plan.items.find((i) => i.key === 'iron_ore').cost, 100 * 100, '매도 호가 100 기준');
+  assert.equal(plan.items.find((i) => i.key === 'iron_ore').cost, 100 * 118, '매도 호가 118 기준');
   assert.equal(plan.items.find((i) => i.key === 'mana_stone').cost, 16 * 500);
-  assert.equal(plan.cost, 18000, `견적 ${plan.cost}G`);
+  assert.equal(plan.cost, 11800 + 8000, `견적 ${plan.cost}G`);
   assert.equal(plan.buyQty, 116);
   assert.equal(plan.goldEnough, true);
 
@@ -1346,7 +1348,7 @@ test('부족 재료 일괄 매수 — 부족분만 견적·체결하고 수수�
   const r = w.buyMissingMaterials(buyer.id, 'ring', { expected: plan2.cost });
   assert.equal(r.ok, true, r.error);
   assert.equal(r.bought, 40 + 16);
-  assert.equal(r.spent, 40 * 100 + 16 * 500);
+  assert.equal(r.spent, 40 * 118 + 16 * 500);
   assert.equal(Math.round(buyer.gold), 1000000 - r.spent, '견적만큼만 지출');
   assert.equal(buyer.inv.iron_ore, 100);
   assert.equal(buyer.inv.mana_stone, 16);
@@ -1364,7 +1366,7 @@ test('부족 재료 일괄 매수 — 골드가 모자라면 한 개도 사지 �
   buyer.gold = 5000;
   const plan = w.missingPlan(buyer, 'ring');
   assert.equal(plan.goldEnough, false);
-  assert.equal(plan.short, 13000);
+  assert.equal(plan.short, 19800 - 5000);
   const asks = w.books.iron_ore.asks.map((o) => o.remaining);
   const r = w.buyMissingMaterials(buyer.id, 'ring', { expected: plan.cost });
   assert.equal(r.ok, false);
@@ -1391,26 +1393,30 @@ test('부족 재료 일괄 매수 — 클라이언트 예상가보다 5% 넘게 
   assert.equal(ok.ok, true, ok.error);
 });
 
-test('부족 재료 일괄 매수 — 호가가 모자라면 살 수 있는 만큼만 사고 덜 산 수량을 알려 준다', () => {
+test('부족 재료 일괄 매수 — 호가가 얇아도 유동성 풀·세계 재고로 부족분을 전부 산다 (1.10)', () => {
   const w = makeWorld();
   const buyer = guy(w, 'thin', 1000000);
   const seller = guy(w, 'thinSeller', 0);
   give(seller, 'iron_ore', 40);
   give(seller, 'mana_stone', 16);
-  w.placeOrder(seller.id, { symbol: 'iron_ore', side: 'sell', price: 100, qty: 40 });
+  w.placeOrder(seller.id, { symbol: 'iron_ore', side: 'sell', price: 118, qty: 40 });
   w.placeOrder(seller.id, { symbol: 'mana_stone', side: 'sell', price: 500, qty: 16 });
+  // 유동성 풀을 세워 둔다 — 매도 호가가 얇아도 세계 재고에서 채워 준다
+  w.mm = {
+    id: 'mm_pool', name: '아우렐리아 유동성 풀', kind: 'mm', disposition: null,
+    gold: 500000000, inv: {}, items: [], equipped: [], guildId: null,
+    orders: [], listings: [], createdAt: Date.now(), lastActive: Date.now(),
+    incomeCache: 0, totalEarned: 0, totalSpent: 0, sells: 0, buys: 0,
+  };
+  w.players.set(w.mm.id, w.mm);
   const plan = w.missingPlan(buyer, 'ring');
-  assert.equal(plan.shortQty, 60, '철광석 60개는 호가 부족');
+  assert.equal(plan.shortQty, 0, '세계 재고가 있으면 견적이 전량을 채운다');
   const r = w.buyMissingMaterials(buyer.id, 'ring', { expected: plan.cost });
-  assert.equal(r.ok, true);
-  assert.equal(r.bought, 56, '살 수 있는 56개만');
-  assert.equal(r.craftable, false);
-  assert.equal(r.shortQty, 60);
-  assert.equal(buyer.inv.iron_ore, 40);
-  assert.equal(w.craft(buyer.id, 'ring').ok, false, '아직 제작 불가');
-  // 남은 부족분만 다음 견적에 나온다
-  assert.equal(w.missingPlan(buyer, 'ring').items.length, 1);
-  assert.equal(w.missingPlan(buyer, 'ring').items[0].need, 60);
+  assert.equal(r.ok, true, r.error);
+  assert.equal(r.craftable, true, '부족분을 전부 사서 바로 제작 가능');
+  assert.equal(buyer.inv.iron_ore, 100);
+  assert.equal(buyer.inv.mana_stone, 16);
+  assert.equal(w.craft(buyer.id, 'ring').ok, true);
 });
 
 test('부족 재료 일괄 매수 — 재료가 다 모였으면 READY, 스냅샷에도 견적이 실린다', () => {
@@ -1485,15 +1491,15 @@ test('보유 재료 일괄 매도 — 지금 매수 호가로 전부 팔고 수�
   give(p, 'coal', 300);
   give(p, 'iron_ore', 200);
   give(p, 'enhance_stone', 50); // 소모품 — 기본 제외
-  // 매수 호가: 석탄 60G 200개 / 55G 100개, 철광석 100G 200개
-  w.placeOrder(buyer.id, { symbol: 'coal', side: 'buy', price: 60, qty: 200 });
-  w.placeOrder(buyer.id, { symbol: 'coal', side: 'buy', price: 55, qty: 100 });
-  w.placeOrder(buyer.id, { symbol: 'iron_ore', side: 'buy', price: 100, qty: 200 });
+  // 매수 호가: 석탄 70G 200개 / 68G 100개, 철광석 118G 200개 (기준가 밴드 안)
+  w.placeOrder(buyer.id, { symbol: 'coal', side: 'buy', price: 70, qty: 200 });
+  w.placeOrder(buyer.id, { symbol: 'coal', side: 'buy', price: 68, qty: 100 });
+  w.placeOrder(buyer.id, { symbol: 'iron_ore', side: 'buy', price: 118, qty: 200 });
 
   const plan = w.snapshot(p.id).sellPlan;
   assert.equal(plan.all.count, 2, '매도 가능 재료 2종');
   assert.equal(plan.all.qty, 500);
-  assert.equal(plan.all.gained, 60 * 200 + 55 * 100 + 100 * 200, '견적');
+  assert.equal(plan.all.gained, 70 * 200 + 68 * 100 + 118 * 200, '견적');
   assert.ok(!plan.tiers[2] || plan.tiers[2].qty === 0, '강화석은 견적에서 빠진다');
 
   const goldBefore = p.gold;
@@ -1501,9 +1507,9 @@ test('보유 재료 일괄 매도 — 지금 매수 호가로 전부 팔고 수�
   assert.equal(r.ok, true, r.error);
   assert.equal(r.sold, 500);
   assert.equal(r.count, 2);
-  const fee = Math.round((60 * 200 + 55 * 100 + 100 * 200) * C.EXCHANGE_FEE);
+  const fee = Math.round((70 * 200 + 68 * 100 + 118 * 200) * C.EXCHANGE_FEE);
   assert.equal(Math.round(p.gold - goldBefore), r.gained);
-  assert.equal(r.gained, 60 * 200 + 55 * 100 + 100 * 200 - fee, '매도자 수수료 1.5% 차감');
+  assert.equal(r.gained, 70 * 200 + 68 * 100 + 118 * 200 - fee, '매도자 수수료 1.5% 차감');
   assert.equal(p.inv.coal, 0);
   assert.equal(p.inv.iron_ore, 0);
   assert.equal(p.inv.enhance_stone, 50, '강화석은 남는다');
@@ -1586,4 +1592,164 @@ test('성능 순위 — 100% +0강 기준 최강 장신구와 TOP 3를 서버가
   assert.ok(cp.worldheart.power > cp.aurelia_relic.power);
   // 전체 순위가 빠짐없이 매겨진다 (1위~끝)
   rows.forEach((r, i) => assert.equal(r.rank, i + 1, `${r.key} ${i + 1}위`));
+});
+
+// ─────────────────────────────────────────────────────────────
+//  AURELIA 1.10 — 시세 방어 · 물량 보장 · AI 자금/수급/명성
+// ─────────────────────────────────────────────────────────────
+
+test('시세 방어 — 대량 매수로 기준가가 폭등하지 않는다 (앵커 밴드 ±6%)', () => {
+  const w = new World({ genesis: false });
+  w.mm = {
+    id: 'mm_pool', name: '아우렐리아 유동성 풀', kind: 'mm', disposition: null,
+    gold: 500000000000, inv: {}, items: [], equipped: [], guildId: null,
+    orders: [], listings: [], createdAt: Date.now(), lastActive: Date.now(),
+    incomeCache: 0, totalEarned: 0, totalSpent: 0, sells: 0, buys: 0,
+  };
+  w.players.set(w.mm.id, w.mm);
+  const buyer = guy(w, 'whale', 1e13);
+  const base = C.MATERIALS.coal.base;
+  // 호가를 아주 싼값부터 깔아 둔다
+  const seller = guy(w, 'seller', 0);
+  give(seller, 'coal', 5000000);
+  for (let i = 0; i < 10; i++) w.placeOrder(seller.id, { symbol: 'coal', side: 'sell', price: base + i * 5, qty: 1000 });
+  // 큰손이 100만 개를 시장가로 연속 매수
+  for (let i = 0; i < 40; i++) w.marketOrder(buyer, 'coal', 'buy', 25000);
+  const mid = w.midPrice('coal');
+  const band = w.priceBand('coal');
+  assert.ok(buyer.inv.coal >= 900000, `전량 체결 ${buyer.inv.coal}`);
+  assert.ok(mid <= base * (C.ANCHOR_MAX * (1 + C.PRICE_BAND)), `시세 ${mid} ≤ 기준가 상한`);
+  assert.ok(mid <= band.anchor * (1 + C.PRICE_BAND * 2) + 1, `시세 ${mid} ≤ 앵커 ±12% (${band.anchor})`);
+  assert.ok(mid < base * 6, `기준가 70G가 6배를 넘지 않는다 (실제 ${mid})`);
+  // 고가 지정가도 상한가로 조정되고 그 이상 체결되지 않는다
+  const r = w.placeOrder(buyer.id, { symbol: 'coal', side: 'buy', price: base * 50, qty: 10 });
+  assert.equal(r.ok, true);
+  assert.ok(r.order.price <= w.priceBand('coal').cap, `지정가 ${r.order.price} ≤ 밴드 상한`);
+  assert.ok(r.notice && /시세 방어/.test(r.notice), '조정 안내');
+});
+
+test('물량 보장 — 매도 호가가 비어도 세계 재고가 있으면 시장가 매수가 전량 체결된다', () => {
+  const w = new World({ genesis: false });
+  w.mm = {
+    id: 'mm_pool', name: '아우렐리아 유동성 풀', kind: 'mm', disposition: null,
+    gold: 500000000000, inv: {}, items: [], equipped: [], guildId: null,
+    orders: [], listings: [], createdAt: Date.now(), lastActive: Date.now(),
+    incomeCache: 0, totalEarned: 0, totalSpent: 0, sells: 0, buys: 0,
+  };
+  w.players.set(w.mm.id, w.mm);
+  const buyer = guy(w, 'buyer', 1e12);
+  // 호가창이 완전히 비어 있고, 풀 재고도 0 — 세계 잔여분만 있는 상태
+  assert.equal(w.bestAsk('quality_ticket'), null);
+  assert.equal(w.maxBuyQty('quality_ticket') > 0, true, '세계 재고가 있으면 살 수 있다');
+  const r = w.marketOrder(buyer, 'quality_ticket', 'buy', 30);
+  assert.equal(r.ok, true, r.error);
+  assert.equal(r.filled, 30, '30장 전량 체결');
+  assert.equal(buyer.inv.quality_ticket, 30);
+  assert.ok(w.supply.quality_ticket < C.MATERIALS.quality_ticket.total, '세계 잔여분에서 공급');
+  // 풀 재고가 다시 채워져 다음 매수도 된다
+  w.stabilizeBook();
+  const r2 = w.marketOrder(buyer, 'quality_ticket', 'buy', 30);
+  assert.equal(r2.ok, true);
+  assert.equal(r2.filled, 30);
+});
+
+test('물량 보장 — T6·T7 재고가 바닥나도 세계 재생으로 매수가 계속된다', () => {
+  const w = new World({ genesis: false });
+  w.mm = {
+    id: 'mm_pool', name: '아우렐리아 유동성 풀', kind: 'mm', disposition: null,
+    gold: 500000000000, inv: {}, items: [], equipped: [], guildId: null,
+    orders: [], listings: [], createdAt: Date.now(), lastActive: Date.now(),
+    incomeCache: 0, totalEarned: 0, totalSpent: 0, sells: 0, buys: 0,
+  };
+  w.players.set(w.mm.id, w.mm);
+  const buyer = guy(w, 'buyer', 1e13);
+  const key = 'mythic_fragment';
+  w.supply[key] = 0; w.mm.inv[key] = 0; w.regenAt = {};
+  const r = w.marketOrder(buyer, key, 'buy', 50);
+  assert.equal(r.ok, true, r.error);
+  assert.equal(r.filled, 50, '세계 재생분으로 체결');
+  // 재생은 1분에 한 번 — 곧바로 또 사면 한도에 걸린다
+  const r2 = w.marketOrder(buyer, key, 'buy', 50);
+  assert.equal(r2.ok, false);
+  assert.equal(r2.code, 'EMPTY_BOOK');
+});
+
+test('AI 자금 — v1.9보다 수익 배율·보충 하한이 크게 높다', () => {
+  for (const d of ['normal', 'greedy', 'desperate', 'collector', 'artisan', 'rich']) {
+    assert.ok(C.AI_INCOME_MUL[d] >= 45, `${d} 수익 ×${C.AI_INCOME_MUL[d]}`);
+    assert.ok(C.AI_FUND_MIN[d] >= 1500000000, `${d} 보충 하한 ${C.AI_FUND_MIN[d]}`);
+  }
+  assert.ok(C.AI_INCOME_MUL.rich >= 200, '부자형 수익 ×200 이상');
+  assert.equal(C.AI_FUND_TIER, 3, '마이그레이션 보충 3단계');
+  // 기존 세계 AI는 한 번만 하한까지 채워진다
+  const w = new World({ seed: 5, aiCount: 40 });
+  for (const p of w.players.values()) { if (p.kind === 'ai') { p.gold = 1000; p.aiFundTier = 2; } }
+  const before = [...w.players.values()].filter((p) => p.kind === 'ai')[0].gold;
+  w.ensureAiFunds();
+  assert.ok([...w.players.values()].filter((p) => p.kind === 'ai')[0].gold >= 1500000000, '하한까지 보충');
+  assert.ok(before === 1000);
+  const goldAfter = [...w.players.values()].filter((p) => p.kind === 'ai')[0].gold;
+  w.ensureAiFunds();
+  assert.equal([...w.players.values()].filter((p) => p.kind === 'ai')[0].gold, goldAfter, '두 번 보충하지 않는다');
+});
+
+test('AI — 부자형·전문 제작형이 상위 유물(T6·T7)을 실제로 제작하고 출품한다', () => {
+  const w = new World({ seed: 4242 });
+  for (let i = 0; i < 600; i++) w.advance(AI);
+  const top = new Set(['star_forge', 'mythril_diadem', 'genesis_apex', 'absolute_grail',
+    'sky_ark', 'primordial_heart', 'dimensional_throne', 'eternal_grail', 'infinity_laurel', 'worldheart', 'star_crown']);
+  const made = [...w.items.values()].filter((it) => top.has(it.type));
+  assert.ok(made.length >= 5, `상위 유물 ${made.length}개 제작`);
+  const byOwner = new Map();
+  for (const it of made) byOwner.set(it.ownerId, (byOwner.get(it.ownerId) || 0) + 1);
+  const dispo = [...byOwner.keys()].map((id) => (w.players.get(id) || {}).disposition);
+  assert.ok(dispo.some((d) => d === 'rich' || d === 'artisan'), '부자형·제작형이 만든다');
+  // 상위 유물이 오픈마켓에도 올라온다(순간 매수로 사라질 수 있어 '제작'으로 확인한다)
+  assert.ok(w.stats.crafts > 500, `제작 ${w.stats.crafts}회`);
+});
+
+test('명성 — 모든 AI가 명성을 올려 상위 길드(Lv.6+)에 실제로 올라간다', () => {
+  const w = new World({ seed: 4242 });
+  for (let i = 0; i < 900; i++) w.advance(AI);
+  const snap = w.snapshot(null);
+  const high = snap.guilds.filter((g) => g.tier >= 6).reduce((a, g) => a + g.memberCount, 0);
+  assert.ok(high >= 20, `Lv.6+ 길드 멤버 ${high}명`);
+  const rich = [...w.players.values()].filter((p) => p.kind === 'ai' && p.disposition === 'rich');
+  const best = Math.max(...rich.map((p) => w.reputationOf(p)));
+  assert.ok(best >= 12000, `부자형 최고 명성 ${best}`);
+  // 부자형은 강화·품질 상향으로 스펙 경쟁을 한다
+  const maxEnh = Math.max(...rich.map((p) => Math.max(0, ...p.items.map((u) => (w.items.get(u) || {}).enh || 0))));
+  const maxQ = Math.max(...rich.map((p) => Math.max(0, ...p.items.map((u) => (w.items.get(u) || {}).quality || 0))));
+  assert.ok(maxEnh >= 15, `부자형 최고 강화 +${maxEnh}`);
+  assert.ok(maxQ >= 95, `부자형 최고 품질 ${maxQ}%`);
+  assert.ok(w.stats.enhances > 200 && w.stats.qualityUps > 100, '강화·품질 상향 활발');
+});
+
+test('시세 정상화 마이그레이션 — 폭등한 last·호가를 기준가 근처로 되돌리고 골드·장비는 보존한다', () => {
+  const w = new World({ seed: 8 });
+  const p = guy(w, 'keeper', 12345678);
+  const it = addItem(w, p, { type: 'ring', quality: 77, enh: 4 });
+  give(p, 'coal', 500);
+  // 1.9식 폭등 상태를 흉내낸다
+  w.priceTier = 0;
+  w.lastPrice.coal = 66000;
+  w.openPrice.coal = 65000;
+  w.anchor.coal = 66000;
+  w.history.coal = [{ t: 1, p: 66000, v: 10 }];
+  w.placeOrder(p.id, { symbol: 'coal', side: 'sell', price: 66000, qty: 100 });
+  const goldBefore = p.gold;
+  w.normalizePrices();
+  assert.equal(w.lastPrice.coal, C.MATERIALS.coal.base, '기준가로 리셋');
+  assert.equal(w.openPrice.coal, C.MATERIALS.coal.base);
+  assert.equal(w.priceAnchor('coal'), C.MATERIALS.coal.base);
+  assert.ok(w.books.coal.asks.every((o) => o.price <= C.MATERIALS.coal.base * (1 + C.ORDER_KEEP_BAND)), '기준가 밖 호가 회수');
+  assert.equal(p.inv.coal, 500, '회수한 수량은 주인에게 그대로 (잠겼던 100개 반환)');
+  assert.equal(p.gold, goldBefore, '골드 그대로');
+  assert.equal(w.items.get(it.uid).quality, 77, '장신구 그대로');
+  assert.equal(w.items.get(it.uid).enh, 4);
+  assert.equal(w.priceTier, 1);
+  // 멱등 — 두 번 불러도 다시 리셋하지 않는다
+  w.lastPrice.coal = 100;
+  w.normalizePrices();
+  assert.equal(w.lastPrice.coal, 100, '이미 정상화된 세계는 건드리지 않는다');
 });

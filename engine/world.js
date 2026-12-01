@@ -1209,10 +1209,25 @@ class World {
     for (const [id, o] of this.orders) {
       if (o.status !== 'open' && !open.has(id)) this.orders.delete(id);
     }
+    // 플레이어별 미체결 주문을 다시 모아 추적 목록을 맞춘다.
+    // (호가창에 남은 옛 주문을 AI가 잊어버리면 300명 시대에 미체결 주문이 끝없이 쌓인다)
+    const byOwner = new Map();
+    for (const o of this.orders.values()) {
+      if (o.status !== 'open') continue;
+      let a = byOwner.get(o.ownerId);
+      if (!a) { a = []; byOwner.set(o.ownerId, a); }
+      a.push(o);
+    }
     for (const p of this.players.values()) {
-      p.orders = p.orders.filter((id) => {
-        const o = this.orders.get(id); return o && o.status === 'open';
-      });
+      const rows = byOwner.get(p.id);
+      if (!rows) { p.orders = []; continue; }
+      // AI 호가 상한 초과분은 오래된 것부터 회수한다(에스크로·수량은 취소로 반환).
+      if (p.kind === 'ai' && rows.length > C.AI_ORDER_CAP) {
+        rows.sort((a, b) => a.createdAt - b.createdAt);
+        const excess = rows.length - C.AI_ORDER_CAP;
+        for (let i = 0; i < excess; i++) this.cancelOrder(p.id, rows[i].id, true);
+      }
+      p.orders = rows.filter((o) => o.status === 'open').map((o) => o.id);
     }
   }
 

@@ -1,0 +1,11 @@
+<!doctype html><meta charset="utf-8"><style>
+  body{background:#0b1018;color:#cfe0f5;font-family:sans-serif;margin:0;padding:14px}
+  .g{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+  .c{background:#141b26;border:1px solid #22303f;border-radius:12px;padding:8px;text-align:center}
+  .i{width:110px;height:110px;margin:0 auto}.i svg{width:110px;height:110px}
+  .n{font-size:10px;margin-top:4px;color:#9fb3c8}
+  </style><div class="g" id="g"></div>
+  <script src="/public/icons.js"></script><script>
+  const items=[["mat","star_forge_core","별의 용광로 핵"],["mat","eternal_mythril","영원의 신금"],["mat","genesis_crown","창세의 왕관"],["mat","absolute_light","절대의 빛"],["item","star_forge","별의 용광로"],["item","mythril_diadem","영원신금의 관"],["item","genesis_apex","창세의 정점"],["item","absolute_grail","절대자의 성배"]];
+  document.getElementById('g').innerHTML=items.map(([k,key,n])=>'<div class="c"><div class="i">'+window.AURELIA_ICONS[k](key)+'</div><div class="n">'+n+'</div></div>').join('');
+  </script>

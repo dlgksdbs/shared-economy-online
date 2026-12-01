@@ -79,7 +79,7 @@ function rankBadge(rank, total) {
   if (!rank) return '';
   const cls = rank === 1 ? 'r1' : rank === 2 ? 'r2' : rank === 3 ? 'r3' : 'rn';
   const medal = rank === 1 ? '🏆 ' : '';
-  return `<span class="rank-badge ${cls}" title="전체 ${total || 30}종 중 ${rank}위 (100% +0강 기준)">${medal}${rank}위</span>`;
+  return `<span class="rank-badge ${cls}" title="전체 ${total || 34}종 중 ${rank}위 (100% +0강 기준)">${medal}${rank}위</span>`;
 }
 function pct(n) {
   if (n == null || !Number.isFinite(n)) return '0%';
@@ -526,7 +526,7 @@ function switchTab(tab) {
 }
 
 // ── 거래소 ───────────────────────────────────────────────────
-const TIERS = [0, 1, 2, 3, 4, 5, 6];
+const TIERS = [0, 1, 2, 3, 4, 5, 6, 7];
 
 function tierChipHtml(cur, attr) {
   return TIERS.map((t) => `<button class="chip ${cur === t ? 'on' : ''}" data-${attr}="${t}">${t ? 'T' + t : '전체'}</button>`).join('');
@@ -543,7 +543,8 @@ function remainPct(m) {
 }
 function tierLabel(m) {
   if (!m) return '';
-  if (m.tier >= 6) return '창세 재료';
+  if (m.tier >= 7) return '절대 재료';
+  if (m.tier === 6) return '창세 재료';
   if (m.tier === 5) return '신화 재료';
   return '기초 재료';
 }
@@ -1524,9 +1525,11 @@ const TYPE_GROUPS = [
   { key: 'myth', label: '신화·최상급', types: ['compass', 'undying_heart', 'celestial_scepter', 'seraph_wings', 'world_seed'] },
   { key: 'ultimate', label: '궁극 유물', types: ['aurelia_relic', 'star_crown', 'worldheart'] },
   { key: 'transcend', label: '초월 유물', types: ['sky_ark', 'primordial_heart', 'dimensional_throne', 'eternal_grail', 'infinity_laurel'] },
+  { key: 'absolute', label: '절대 유물', types: ['star_forge', 'mythril_diadem', 'genesis_apex', 'absolute_grail'] },
 ];
 // 초월 유물 — 제작 카드에 금빛 테두리·'초월 유물' 라벨을 준다
-const ULTIMATE_TYPES = ['sky_ark', 'primordial_heart', 'dimensional_throne', 'eternal_grail', 'infinity_laurel'];
+const ULTIMATE_TYPES = ['sky_ark', 'primordial_heart', 'dimensional_throne', 'eternal_grail', 'infinity_laurel',
+  'star_forge', 'mythril_diadem', 'genesis_apex', 'absolute_grail'];
 function groupOf(key) { return TYPE_GROUPS.find((g) => g.key === key) || TYPE_GROUPS[0]; }
 function marketTypesFor(key) { return groupOf(key).types; }
 function groupChips(cur, attr) {
@@ -1840,7 +1843,7 @@ function renderCraft(s) {
     return `<div class="recipe${can ? ' can' : ''}${ult ? ' ultimate' : ''}">
       <div class="recipe-top">
         <span class="ico">${ico('item', key, r.icon)}</span>
-        <span class="rname">${r.name}${r.tier ? `<span class="rtier">T${r.tier}</span>` : ''}${ult ? `<span class="rtier" style="color:var(--gold)">${key === 'aurelia_relic' ? `재료 ${r.recipe.length}종` : '초월 유물'}</span>` : ''}${topBadge}</span>
+        <span class="rname">${r.name}${r.tier ? `<span class="rtier">T${r.tier}</span>` : ''}${ult ? `<span class="rtier" style="color:var(--gold)">${key === 'aurelia_relic' ? `재료 ${r.recipe.length}종` : (ULTIMATE_TYPES.indexOf(key) >= 5 ? '절대 유물' : '초월 유물')}</span>` : ''}${topBadge}</span>
         <span class="rval">${compact(r.base)}G</span>
         <button class="mini-btn ${can ? 'buy' : ''}" data-craft="${key}" ${can ? '' : 'disabled'}>제작</button>
       </div>

@@ -866,8 +866,8 @@ async function pickSymbol(page, key) {
     const r = await fetch('/healthz').then((x) => x.json());
     return r;
   });
-  ok(ais.ais >= 400, `AI ${ais.ais}명 활동`, { ais: ais.ais, players: ais.players });
-  ok(ais.dispositions && ais.dispositions.rich === 50, `부자형 AI ${ais.dispositions && ais.dispositions.rich}명`, ais.dispositions);
+  ok(ais.ais >= 480, `AI ${ais.ais}명 활동`, { ais: ais.ais, players: ais.players });
+  ok(ais.dispositions && ais.dispositions.rich === 70, `부자형 AI ${ais.dispositions && ais.dispositions.rich}명`, ais.dispositions);
   ok(ais.tickMs == null || ais.tickMs < 50, `1초 틱 ${ais.tickMs}ms (50ms 이내)`, ais);
   const aiDisp = await page.evaluate(() => {
     const by = {};

@@ -69,6 +69,13 @@ const MATERIALS = {
   eternal_crownstone: { name: '영원의 왕관석', icon: '👑', base: 5200000,  total: 2200, tier: 6 },
   aurelia_crystal:    { name: '아우렐리아 결정', icon: '🪩', base: 9500000,  total: 1600, tier: 6 },
   primordial_light:   { name: '태고의 빛무리', icon: '💫', base: 18000000, total: 1100, tier: 6 },
+
+  // ── Tier 7 · 절대(세계의 끝) ──
+  // AURELIA 1.9 — T6의 1.5배 가격, 총수량은 더 적다. 세계에서 손에 꼽는 재료.
+  star_forge_core:  { name: '별의 용광로 핵', icon: '⚛️', base: 4200000,  total: 2400, tier: 7 },
+  eternal_mythril:  { name: '영원의 신금',   icon: '🔱', base: 7800000,  total: 1800, tier: 7 },
+  genesis_crown:    { name: '창세의 왕관',   icon: '♛',  base: 14250000, total: 1200, tier: 7 },
+  absolute_light:   { name: '절대의 빛',     icon: '🌞', base: 27000000, total: 800,  tier: 7 },
 };
 
 const MATERIAL_KEYS = Object.keys(MATERIALS);
@@ -193,6 +200,61 @@ const ITEM_TYPES = {
       phoenix_feather: 200, abyss_core: 170, eternal_flame: 160, world_tree_seed: 125,
       genesis_shard: 240, star_heart: 205, infinity_crystal: 140, genesis_ember: 95,
       mythic_fragment: 400, eternal_crownstone: 300, aurelia_crystal: 170, primordial_light: 80,
+    },
+  },
+
+  // ══ 절대 유물 — AURELIA 1.9의 T7 엔드게임 4종 ══════════════════════
+  // T7 재료 4종 + T6 8종 + T1~T5. 기본가·희귀도 모두 직전 T6 유물의 1.5배 이상.
+  star_forge: {
+    name: '별의 용광로', icon: '🌠', base: 1050000000, rarity: 26,
+    recipe: {
+      coal: 4200, copper_ore: 4000, iron_ore: 4400, tin_ore: 3700, silver_ore: 4000, quartz: 3500,
+      mana_stone: 2300, amber: 1900, sapphire: 1650, ruby: 1450, enhance_stone: 2150, topaz: 1300, mythril_ore: 1550, obsidian_shard: 1080,
+      starlight_dust: 850, frost_crystal: 780, cursed_coin: 650, moonstone: 580, rune_stone: 500, vortex_shard: 430, ember_core: 400, blessing_scroll: 310, quality_ticket: 210,
+      dragon_scale: 420, spirit_essence: 400, void_essence: 325, titan_bone: 290, star_metal: 250,
+      phoenix_feather: 250, abyss_core: 210, eternal_flame: 200, world_tree_seed: 155,
+      genesis_shard: 300, star_heart: 255, infinity_crystal: 175, genesis_ember: 120,
+      mythic_fragment: 500, eternal_crownstone: 380, aurelia_crystal: 215, primordial_light: 100,
+      star_forge_core: 40, eternal_mythril: 30, genesis_crown: 18, absolute_light: 10,
+    },
+  },
+  mythril_diadem: {
+    name: '영원신금의 관', icon: '👸', base: 1300000000, rarity: 32,
+    recipe: {
+      coal: 5200, copper_ore: 5000, iron_ore: 5500, tin_ore: 4600, silver_ore: 5000, quartz: 4400,
+      mana_stone: 2900, amber: 2400, sapphire: 2050, ruby: 1800, enhance_stone: 2700, topaz: 1600, mythril_ore: 1950, obsidian_shard: 1350,
+      starlight_dust: 1060, frost_crystal: 970, cursed_coin: 810, moonstone: 720, rune_stone: 620, vortex_shard: 540, ember_core: 500, blessing_scroll: 390, quality_ticket: 260,
+      dragon_scale: 530, spirit_essence: 500, void_essence: 405, titan_bone: 360, star_metal: 310,
+      phoenix_feather: 310, abyss_core: 260, eternal_flame: 250, world_tree_seed: 195,
+      genesis_shard: 375, star_heart: 320, infinity_crystal: 220, genesis_ember: 150,
+      mythic_fragment: 625, eternal_crownstone: 475, aurelia_crystal: 270, primordial_light: 125,
+      star_forge_core: 50, eternal_mythril: 38, genesis_crown: 23, absolute_light: 13,
+    },
+  },
+  genesis_apex: {
+    name: '창세의 정점', icon: '🔺', base: 1650000000, rarity: 40,
+    recipe: {
+      coal: 6400, copper_ore: 6200, iron_ore: 6800, tin_ore: 5700, silver_ore: 6200, quartz: 5400,
+      mana_stone: 3600, amber: 2950, sapphire: 2550, ruby: 2200, enhance_stone: 3300, topaz: 1950, mythril_ore: 2400, obsidian_shard: 1650,
+      starlight_dust: 1300, frost_crystal: 1200, cursed_coin: 1000, moonstone: 890, rune_stone: 770, vortex_shard: 660, ember_core: 620, blessing_scroll: 480, quality_ticket: 320,
+      dragon_scale: 650, spirit_essence: 620, void_essence: 500, titan_bone: 440, star_metal: 380,
+      phoenix_feather: 380, abyss_core: 320, eternal_flame: 310, world_tree_seed: 240,
+      genesis_shard: 460, star_heart: 390, infinity_crystal: 270, genesis_ember: 185,
+      mythic_fragment: 770, eternal_crownstone: 580, aurelia_crystal: 330, primordial_light: 155,
+      star_forge_core: 62, eternal_mythril: 47, genesis_crown: 28, absolute_light: 16,
+    },
+  },
+  absolute_grail: {
+    name: '절대자의 성배', icon: '🏆', base: 2100000000, rarity: 50,
+    recipe: {
+      coal: 7800, copper_ore: 7500, iron_ore: 8200, tin_ore: 6900, silver_ore: 7500, quartz: 6500,
+      mana_stone: 4400, amber: 3600, sapphire: 3100, ruby: 2700, enhance_stone: 4000, topaz: 2400, mythril_ore: 2900, obsidian_shard: 2000,
+      starlight_dust: 1600, frost_crystal: 1450, cursed_coin: 1220, moonstone: 1080, rune_stone: 940, vortex_shard: 800, ember_core: 750, blessing_scroll: 590, quality_ticket: 390,
+      dragon_scale: 790, spirit_essence: 750, void_essence: 610, titan_bone: 540, star_metal: 460,
+      phoenix_feather: 460, abyss_core: 390, eternal_flame: 380, world_tree_seed: 290,
+      genesis_shard: 560, star_heart: 475, infinity_crystal: 330, genesis_ember: 225,
+      mythic_fragment: 940, eternal_crownstone: 710, aurelia_crystal: 400, primordial_light: 190,
+      star_forge_core: 76, eternal_mythril: 57, genesis_crown: 34, absolute_light: 20,
     },
   },
 };
@@ -393,20 +455,39 @@ const AI_ROSTER = [
   ['문스톤', 'rich'], ['아메티스타', 'rich'], ['시트린', 'rich'], ['온익스', 'rich'], ['바론', 'rich'],
   ['마르퀴스', 'rich'], ['듀크', 'rich'], ['아치듀크', 'rich'], ['콘테사', 'rich'], ['임페리알', 'rich'],
   ['소브린', 'rich'], ['리젠트', 'rich'], ['마그나트', 'rich'], ['타이쿤', 'rich'], ['골드만', 'rich'],
+  // ── 480명 확장분 · rich +20명 ──
+  ['아우구스투스2세', 'rich'], ['황금황제', 'rich'], ['골드리온', 'rich'], ['테산트', 'rich'], ['리치몬드', 'rich'],
+  ['바론네', 'rich'], ['킹메이커', 'rich'], ['골드러시', 'rich'], ['플루토스', 'rich'], ['크레오', 'rich'],
+  ['미다스2세', 'rich'], ['엘도라도2세', 'rich'], ['아틀란티스', 'rich'], ['오르곤', 'rich'], ['페트로', 'rich'],
+  ['다이아몬드', 'rich'], ['루비안', 'rich'], ['제미니', 'rich'], ['코러스', 'rich'], ['솔라리스', 'rich'],
+  // ── 480명 확장분 · artisan +30명 ──
+  ['장인왕', 'artisan'], ['비르투스', 'artisan'], ['마이스터', 'artisan'], ['코그니', 'artisan'], ['아르스', 'artisan'],
+  ['파브리카', 'artisan'], ['포르자', 'artisan'], ['테크네', 'artisan'], ['오푸스', 'artisan'], ['스킬라', 'artisan'],
+  ['아틀리에2', 'artisan'], ['무라노2', 'artisan'], ['기법가', 'artisan'], ['연마공', 'artisan'], ['제작왕', 'artisan'],
+  ['공방주', 'artisan'], ['명장', 'artisan'], ['달인', 'artisan'], ['금속공', 'artisan'], ['보석공', 'artisan'],
+  ['직조공', 'artisan'], ['도예가', 'artisan'], ['각인사', 'artisan'], ['주조장', 'artisan'], ['세공왕', 'artisan'],
+  ['대장장이', 'artisan'], ['용광로지기', 'artisan'], ['불꽃장인', 'artisan'], ['쇠북장인', 'artisan'], ['은빛장인', 'artisan'],
+  // ── 480명 확장분 · collector +30명 ──
+  ['수집왕', 'collector'], ['큐레이터', 'collector'], ['아카이브', 'collector'], ['뮤지엄', 'collector'], ['콜렉트', 'collector'],
+  ['보관자', 'collector'], ['기록자', 'collector'], ['유물지기', 'collector'], ['고고학자', 'collector'], ['탐험가', 'collector'],
+  ['발굴자', 'collector'], ['전시관', 'collector'], ['진열자', 'collector'], ['소장가', 'collector'], ['보물지기', 'collector'],
+  ['수호자', 'collector'], ['박물관장', 'collector'], ['유산지기', 'collector'], ['연대기', 'collector'], ['사료지기', 'collector'],
+  ['장서가', 'collector'], ['골동품상', 'collector'], ['명품상', 'collector'], ['감정사', 'collector'], ['보석감정', 'collector'],
+  ['예술품상', 'collector'], ['희귀품상', 'collector'], ['진품상', 'collector'], ['유물상', 'collector'], ['골동수집', 'collector'],
 ];
 
 // AI 초기 자금 (성향별)
 const AI_START_GOLD = {
-  normal: [150000000, 400000000],
-  greedy: [250000000, 600000000],
-  desperate: [50000000, 150000000],
-  collector: [1000000000, 2500000000],
-  artisan: [800000000, 2000000000],
-  // 부자형(큰손) — 초월 유물(27억~161억G)을 실제로 사고 만들 수 있는 자금
-  rich: [5000000000, 12000000000],
+  normal: [300000000, 800000000],
+  greedy: [500000000, 1200000000],
+  desperate: [100000000, 300000000],
+  collector: [2000000000, 5000000000],
+  artisan: [1600000000, 4000000000],
+  // 부자형(큰손) — T6·T7 유물(수십억~1,400억G)을 거침없이 사 모을 자금
+  rich: [20000000000, 50000000000],
 };
 // 기존 world.json AI 보유 골드 보충 (배포 직후 한 번) — 성향별 최소 보유액
-const AI_FUND_TIER = 1;
+const AI_FUND_TIER = 2;
 
 // ── 거래소 호가창·시세 변동성 ──────────────────────────────
 // 호가 한 단계의 목표 금액(G)과 최소/최대 수량. 얇은 호가창 + 촘촘한 호가 단계가
@@ -438,7 +519,7 @@ const HISTORY_POINTS = 72;         // 보관·전송하는 시세 포인트 수 
 
 const AI_ITEM_CAP = 48;
 const AI_ORDER_CAP = 18;
-const AI_LISTING_CAP = 9;
+const AI_LISTING_CAP = 16;
 const AI_CRAFT_COST_CAP = 0.55; // 보유 골드 대비 제작 허용치
 
 // ── 장신구 성능 지표 ──────────────────────────────────────
@@ -464,11 +545,11 @@ const ENHANCE_GOLD_POW = 1.6;     // 단계가 오를수록 비싸지는 지수
 // 상위 길드(명성 12,000~500,000)까지 승급하는 순환이 돈다.
 // 수집형·부자형·전문 제작형은 '고급을 모으고 만드는' 역할이라 한 단계 더 높다.
 const AI_INCOME_MUL = {
-  normal: 12, greedy: 13, desperate: 9, collector: 25, artisan: 20, rich: 40,
+  normal: 18, greedy: 20, desperate: 14, collector: 38, artisan: 30, rich: 60,
 };
 // 성향별 보유 장신구 한도 — 부자형·수집형은 많이 모은다
-const AI_ITEM_CAP_BY_DISPO = { normal: 48, greedy: 48, desperate: 40, collector: 72, artisan: 56, rich: 96 };
-const AI_TARGET_COUNT = 400;      // 세계를 굴리는 AI 수 (N·G·D 각 70 · 수집형 40 · 전문 제작형 100 · 부자형 50)
+const AI_ITEM_CAP_BY_DISPO = { normal: 56, greedy: 56, desperate: 44, collector: 90, artisan: 70, rich: 120 };
+const AI_TARGET_COUNT = 480;      // 세계를 굴리는 AI 수 (N·G·D 각 70 · 수집형 70 · 전문 제작형 130 · 부자형 70)
 const AI_TICK_PER_SEC = 100;      // 1초에 활동하는 AI 수 상한 (라운드로빈) — 400명이면 한 AI가 약 4초마다 한 번 행동
 // 부자형이 기존 세계(5,000만 설정 시절)에 감액 없이 들어와 있던 경우, 새 하한까지 한 번만 채워 준다.
 const RICH_TOPUP_TIER = 2;        // player.richTier 가 이 값이면 이미 증액 완료

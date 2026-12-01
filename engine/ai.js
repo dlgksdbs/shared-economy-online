@@ -85,7 +85,10 @@ function pickTargetType(w, agent, bias = 0.5, pool = null) {
 
 // ── 제작 ────────────────────────────────────────────────────
 function craftAction(w, agent) {
-  if (!ready(w, agent, 'craft', 45)) return false;
+  // 제작 빈도 — 만드는 게 본업인 전문 제작형이 가장 자주, 부자형·수집형도 자주 만든다.
+  const craftEvery = agent.disposition === 'artisan' ? 8 : agent.disposition === 'rich' ? 14
+    : agent.disposition === 'collector' ? 18 : 22;
+  if (!ready(w, agent, 'craft', craftEvery)) return false;
   if (agent.items.length >= C.AI_ITEM_CAP) return false;
   const affordable = [];
   for (const type of C.ITEM_TYPE_KEYS) {
@@ -115,7 +118,9 @@ function craftAction(w, agent) {
 
 // ── 오픈마켓 판매 등록 ──────────────────────────────────────
 function listAction(w, agent) {
-  if (!ready(w, agent, 'list', 6)) return false;
+  // 출품 빈도 — 모두 자주 내놓아 오픈마켓이 계속 돌아가게 (제작형·부자형은 더 자주)
+  const listEvery = agent.disposition === 'artisan' ? 2 : agent.disposition === 'rich' ? 3 : 4;
+  if (!ready(w, agent, 'list', listEvery)) return false;
   if (agent.listings.length >= C.AI_LISTING_CAP) return false;
   const owned = agent.items
     .map((u) => w.items.get(u))

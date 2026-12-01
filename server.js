@@ -134,7 +134,7 @@ app.get('/healthz', (req, res) => {
   for (const k of Object.keys(C.DISPOSITIONS)) dispositions[k] = 0;
   for (const p of aisPlayers) dispositions[p.disposition] = (dispositions[p.disposition] || 0) + 1;
   res.json({
-    ok: true, name: 'aurelia-exchange', version: '1.8.0', assetVersion: ASSET_VERSION,
+    ok: true, name: 'aurelia-exchange', version: '1.9.0', assetVersion: ASSET_VERSION,
     uptime: Math.floor(process.uptime()), tick: world.tick,
     players: world.players.size, humans, ais,
     listings: world.listings.size, items: world.items.size,

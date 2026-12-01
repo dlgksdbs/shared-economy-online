@@ -29,8 +29,8 @@ const ok = (cond, name, extra) => {
 
   const health = await fetch(URL.replace(/\/$/, '') + '/healthz').then((r) => r.json());
   ok(health.ok === true, 'GET /healthz 정상', health);
-  ok(health.ais === 400, `AI ${health.ais}명 (부자형 50명 포함)`, health.ais);
-  ok(health.dispositions && health.dispositions.rich === 50, `부자형 AI ${health.dispositions && health.dispositions.rich}명`, health.dispositions);
+  ok(health.ais === 480, `AI ${health.ais}명 (부자형 70명 포함)`, health.ais);
+  ok(health.dispositions && health.dispositions.rich === 70, `부자형 AI ${health.dispositions && health.dispositions.rich}명`, health.dispositions);
   ok(health.version === '1.8.0', `버전 ${health.version}`, health.version);
   ok(health.humans >= 3, `사람 계정 ${health.humans}명 (보존 확인)`, health.humans);
   ok(health.loadedFrom === 'world' || health.loadedFrom === 'seed', '영구 저장본에서 부팅', health.loadedFrom);

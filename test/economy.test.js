@@ -941,6 +941,41 @@ test('강화 — 모든 유물이 같은 가격(강화 단계에만 의존) · �
   assert.deepEqual(view.enhanceNext, w.enhanceCost(it), '카드 강화비 = 실제 비용');
 });
 
+test('절대 — T7 재료 4종 · T7 유물 4종 (T6 대비 1.5배 가격·성능)', () => {
+  const t7 = C.MATERIAL_KEYS.filter((k) => C.MATERIALS[k].tier === 7);
+  assert.equal(t7.length, 4, `T7 재료 ${t7.length}종`);
+  for (const k of t7) {
+    const m = C.MATERIALS[k];
+    assert.ok(m.base >= 4200000, `${m.name} 기준가 ${m.base}G`);
+    assert.ok(m.total <= 2400, `${m.name} 총량 ${m.total}개`);
+  }
+  const t6max = Math.max(...C.MATERIAL_KEYS.filter((k) => C.MATERIALS[k].tier === 6).map((k) => C.MATERIALS[k].base));
+  assert.ok(Math.max(...t7.map((k) => C.MATERIALS[k].base)) > t6max, 'T7 최고가 > T6 최고가');
+
+  const relics = ['star_forge', 'mythril_diadem', 'genesis_apex', 'absolute_grail'];
+  const t6Top = C.ITEM_TYPES.infinity_laurel;
+  const t6Inc = U.itemIncome({ type: 'infinity_laurel', quality: 80, enh: 0, passive: { key: 'income' } });
+  let prev = t6Top.base;
+  for (const t of relics) {
+    const d = C.ITEM_TYPES[t];
+    assert.ok(d, `${t} 존재`);
+    assert.ok(d.base >= prev * 1.2, `${d.name} 기본가 ${d.base}G`);
+    assert.ok(d.rarity >= t6Top.rarity, `${d.name} 희귀도 ${d.rarity} ≥ T6 최고`);
+    for (const k of t7) assert.ok(d.recipe[k] > 0, `${d.name} 레시피에 ${C.MATERIALS[k].name}`);
+    assert.equal(Object.keys(d.recipe).length, 44, `${d.name} 재료 44종`);
+    const cost = Object.entries(d.recipe).reduce((sum, [k, q]) => sum + q * C.MATERIALS[k].base, 0);
+    const val = d.base * d.rarity * 1.35;
+    assert.ok(val > 30e9, `${d.name} 80% 적정가 ${(val / 1e8).toFixed(0)}억G`);
+    assert.ok(val > cost * 2, `${d.name} 적정가 > 재료 원가 ×2`);
+    const inc = U.itemIncome({ type: t, quality: 80, enh: 0, passive: { key: 'income' } });
+    assert.ok(inc > t6Inc * 1.5, `${d.name} 초당 ${inc.toFixed(0)}/s > T6 최고 ×1.5`);
+    prev = d.base;
+  }
+  // 최대 제작 가능 개수 — 세계에서 손에 꼽는다
+  const cap = Math.min(...Object.entries(C.ITEM_TYPES.absolute_grail.recipe).map(([k, q]) => Math.floor(C.MATERIALS[k].total / q)));
+  assert.ok(cap <= 50, `절대자의 성배 최대 ${cap}개`);
+});
+
 test('전체 순위 — 모든 완제품에 1위부터 끝까지 순위가 매겨진다', () => {
   const w = new World({ seed: 11 });
   const cp = w.craftPreview();
@@ -950,9 +985,10 @@ test('전체 순위 — 모든 완제품에 1위부터 끝까지 순위가 매�
   assert.equal(ranks[ranks.length - 1], C.ITEM_TYPE_KEYS.length, `${C.ITEM_TYPE_KEYS.length}위까지`);
   assert.equal(new Set(ranks).size, ranks.length, '순위 중복 없음');
   assert.ok(Object.values(cp).every((r) => r.total === C.ITEM_TYPE_KEYS.length), 'total 표시');
-  const top = Object.values(cp).sort((a, b) => a.rank - b.rank).slice(0, 5).map((r) => r.key);
-  for (const k of ['sky_ark', 'primordial_heart', 'dimensional_throne', 'eternal_grail', 'infinity_laurel']) {
-    assert.ok(top.includes(k), `${C.ITEM_TYPES[k].name} 파워 TOP5`);
+  const top = Object.values(cp).sort((a, b) => a.rank - b.rank).slice(0, 9).map((r) => r.key);
+  for (const k of ['sky_ark', 'primordial_heart', 'dimensional_throne', 'eternal_grail', 'infinity_laurel',
+    'star_forge', 'mythril_diadem', 'genesis_apex', 'absolute_grail']) {
+    assert.ok(top.includes(k), `${C.ITEM_TYPES[k].name} 파워 TOP9`);
   }
   // 아이템 카드에도 순위가 실린다
   const p = guy(w, 'rank', 1000);
@@ -1054,41 +1090,41 @@ test('품질 상향권 — 1장 15만G 기준 · 세계 45만 장으로 고가·
   assert.equal(p.inv.quality_ticket, 333, '재실행해도 그대로');
 });
 
-test('AI — 400명 로스터 (N·G·D 70 · 수집 40 · 제작 100 · 부자 50) · 이름 중복 없음', () => {
+test('AI — 480명 로스터 (N·G·D 70 · 수집 70 · 제작 130 · 부자 70) · 이름 중복 없음', () => {
   const names = new Set(C.AI_ROSTER.map(([n]) => n));
-  assert.equal(C.AI_ROSTER.length, 400, `로스터 ${C.AI_ROSTER.length}명`);
-  assert.equal(names.size, 400, '이름 중복 없음');
+  assert.equal(C.AI_ROSTER.length, 480, `로스터 ${C.AI_ROSTER.length}명`);
+  assert.equal(names.size, 480, '이름 중복 없음');
   const by = {};
   for (const [, d] of C.AI_ROSTER) by[d] = (by[d] || 0) + 1;
-  const want = { normal: 70, greedy: 70, desperate: 70, collector: 40, artisan: 100, rich: 50 };
+  const want = { normal: 70, greedy: 70, desperate: 70, collector: 70, artisan: 130, rich: 70 };
   for (const k of Object.keys(want)) assert.equal(by[k], want[k], `${C.DISPOSITIONS[k].name} ${by[k]}명`);
   assert.equal(Object.keys(by).length, Object.keys(C.DISPOSITIONS).length, '모든 성향이 로스터에 있다');
-  assert.equal(C.AI_TARGET_COUNT, 400);
+  assert.equal(C.AI_TARGET_COUNT, 480);
   assert.ok(C.DISPOSITIONS.rich, '부자형 성향 정의');
   assert.ok(C.AI_START_GOLD.rich[0] >= 100000000, '부자형 시작 골드 1억 이상');
 
   const w = new World({ seed: 77 });
   const ais = [...w.players.values()].filter((p) => p.kind === 'ai');
-  assert.equal(ais.length, 400, '창세기 AI 400명');
+  assert.equal(ais.length, 480, '창세기 AI 480명');
   const rich = ais.filter((a) => a.disposition === 'rich');
-  assert.equal(rich.length, 50, '부자형 AI 50명');
+  assert.equal(rich.length, 70, '부자형 AI 70명');
   assert.ok(rich.every((a) => a.gold >= 100000000), '부자형은 1억G 이상으로 시작');
 });
 
-test('AI — 100명 세계를 불러오면 400명으로 보충되고 성향이 고르다', () => {
+test('AI — 100명 세계를 불러오면 480명으로 보충되고 성향이 고르다', () => {
   const w = new World({ seed: 77 });
   const before = [...w.players.values()].filter((p) => p.kind === 'ai');
   for (const [name] of C.AI_ROSTER) assert.ok(before.some((p) => p.name === name), `창세기 AI ${name}`);
 
   // 구버전(100명) 세계를 흉내: AI 300명 제거 후 복원
-  const ids = before.slice(0, 300).map((p) => p.id);
+  const ids = before.slice(0, 380).map((p) => p.id);
   for (const id of ids) w.players.delete(id);
   assert.equal([...w.players.values()].filter((p) => p.kind === 'ai').length, 100);
 
   const added = w.topUpAI();
-  assert.equal(added, 300, `보충 ${added}명`);
+  assert.equal(added, 380, `보충 ${added}명`);
   const ais = [...w.players.values()].filter((p) => p.kind === 'ai');
-  assert.equal(ais.length, C.AI_TARGET_COUNT, 'AI 400명');
+  assert.equal(ais.length, C.AI_TARGET_COUNT, 'AI 480명');
   const byDisp = {};
   for (const p of ais) byDisp[p.disposition] = (byDisp[p.disposition] || 0) + 1;
   for (const k of Object.keys(C.DISPOSITIONS)) {
@@ -1103,26 +1139,26 @@ test('AI — 100명 세계를 불러오면 400명으로 보충되고 성향이 �
   assert.ok(w.players.get(h.id), '사람 유지');
 });
 
-test('AI — 350명 세계를 불러오면 부자형 50명만 새로 들어온다', () => {
+test('AI — 부자형이 빠진 세계를 불러오면 부자형 70명만 새로 들어온다', () => {
   const w = new World({ seed: 78 });
   const all = [...w.players.values()].filter((p) => p.kind === 'ai');
-  assert.equal(all.length, 400);
-  // 로스터 마지막 50명(부자형)을 지워 350명 세계로 만든다
+  assert.equal(all.length, 480);
+  // 로스터의 부자형을 모두 지워 부자형 없는 세계로 만든다
   const richNames = new Set(C.AI_ROSTER.filter(([, d]) => d === 'rich').map(([n]) => n));
   for (const p of all) if (richNames.has(p.name)) w.players.delete(p.id);
   const kept = [...w.players.values()].filter((p) => p.kind === 'ai');
-  assert.equal(kept.length, 350, '350명 세계');
+  assert.equal(kept.length, 410, '부자형 없는 410명 세계');
   const goldBefore = new Map(kept.map((p) => [p.name, p.gold]));
 
   const added = w.ensureAiRoster();
-  assert.equal(added, 50, `보충 ${added}명`);
+  assert.equal(added, 70, `보충 ${added}명`);
   const ais = [...w.players.values()].filter((p) => p.kind === 'ai');
-  assert.equal(ais.length, 400, 'AI 400명');
-  // 기존 350명은 손대지 않는다(골드·이름 그대로)
+  assert.equal(ais.length, 480, 'AI 480명');
+  // 기존 410명은 손대지 않는다(골드·이름 그대로)
   for (const p of ais) if (goldBefore.has(p.name)) assert.equal(p.gold, goldBefore.get(p.name), `기존 AI ${p.name} 유지`);
-  // 증원분은 부자형 50명
+  // 증원분은 부자형 70명
   const addedRows = ais.filter((p) => !goldBefore.has(p.name));
-  assert.equal(addedRows.length, 50);
+  assert.equal(addedRows.length, 70);
   assert.ok(addedRows.every((p) => p.disposition === 'rich' && richNames.has(p.name)), '증원분은 부자형');
   assert.ok(addedRows.every((p) => p.gold >= 100000000), '새 부자형은 1억G 이상');
 });
@@ -1141,9 +1177,9 @@ test('AI — 기존 세계의 성향도 로스터 변경(수집형→전문 제�
   w.ensureAiRoster();
   const by = {};
   for (const p of [...w.players.values()].filter((x) => x.kind === 'ai')) by[p.disposition] = (by[p.disposition] || 0) + 1;
-  assert.equal(by.collector, 40, `수집형 ${by.collector}명`);
-  assert.equal(by.artisan, 100, `전문 제작형 ${by.artisan}명`);
-  assert.equal(by.rich, 50, `부자형 ${by.rich}명`);
+  assert.equal(by.collector, 70, `수집형 ${by.collector}명`);
+  assert.equal(by.artisan, 130, `전문 제작형 ${by.artisan}명`);
+  assert.equal(by.rich, 70, `부자형 ${by.rich}명`);
   assert.equal(by.normal, 70, `일반형 ${by.normal}명`);
 });
 
@@ -1185,9 +1221,9 @@ test('AI — 명성이 오르면 상위 길드(Lv.4+)로 자동 이적하고 장
   assert.equal(AI.guildAction(w, ai), false);
 });
 
-test('AI 400명 경제 — 1초 틱 시간 예산(50ms) 안에서 돌아간다', () => {
+test('AI 480명 경제 — 1초 틱 시간 예산(50ms) 안에서 돌아간다', () => {
   const w = new World({ seed: 91 });
-  assert.equal([...w.players.values()].filter((p) => p.kind === 'ai').length, 400);
+  assert.equal([...w.players.values()].filter((p) => p.kind === 'ai').length, 480);
   const times = [];
   for (let i = 0; i < 300; i++) {
     const t = process.hrtime.bigint();
@@ -1536,9 +1572,10 @@ test('성능 순위 — 100% +0강 기준 최강 장신구와 TOP 3를 서버가
   assert.equal(rows[0].enh, 0, '+0강 기준');
   assert.equal(rows[0].quality, 100, '품질 100% 기준');
   assert.ok(rows[0].power > 0 && rows[0].income > 0, '성능 수치');
-  // 최고는 초월 유물 (세계의 심장·성좌의 왕관보다 위)
-  assert.equal(rows[0].key, 'infinity_laurel', `최강은 ${rows[0].key}`);
-  assert.deepEqual(rows.slice(0, 5).map((r) => r.key), ['infinity_laurel', 'eternal_grail', 'dimensional_throne', 'primordial_heart', 'sky_ark'], '초월 5종이 1~5위');
+  // 최고는 T7 절대 유물 (T6 초월 유물보다 위)
+  assert.equal(rows[0].key, 'absolute_grail', `최강은 ${rows[0].key}`);
+  assert.deepEqual(rows.slice(0, 4).map((r) => r.key), ['absolute_grail', 'genesis_apex', 'mythril_diadem', 'star_forge'], '절대 4종이 1~4위');
+  assert.deepEqual(rows.slice(4, 9).map((r) => r.key), ['infinity_laurel', 'eternal_grail', 'dimensional_throne', 'primordial_heart', 'sky_ark'], '초월 5종이 5~9위');
   assert.equal(rows[0].top, 1, '최강 배지');
   assert.equal(rows[1].top, 2);
   assert.equal(rows[2].top, 3);

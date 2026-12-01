@@ -1,0 +1,35 @@
+'use strict';
+const fs=require('fs'),os=require('os'),path=require('path'),{spawn}=require('child_process');
+let puppeteer; try{puppeteer=require('puppeteer');}catch(e){puppeteer=require('/workspace/.cache/uitest/node_modules/puppeteer');}
+const EXEC='/workspace/.cache/puppeteer/chrome-headless-shell/linux-148.0.7778.97/chrome-headless-shell-linux64/chrome-headless-shell';
+process.env.LD_LIBRARY_PATH='/workspace/.cache/chromelibs/root/usr/lib/x86_64-linux-gnu';
+const OUT='/workspace/screenshots-aurelia-t7'; fs.mkdirSync(OUT,{recursive:true});
+const sleep=(ms)=>new Promise(r=>setTimeout(r,ms));
+(async()=>{
+ const dd=fs.mkdtempSync(path.join(os.tmpdir(),'t7-'));const data=path.join(dd,'data');fs.mkdirSync(data);
+ const srv=spawn(process.execPath,['server.js'],{cwd:path.join(__dirname,'..'),env:{...process.env,PORT:'3160',DATA_DIR:data},stdio:'ignore'});
+ await sleep(3000);
+ const b=await puppeteer.launch({executablePath:EXEC,args:['--no-sandbox','--disable-dev-shm-usage','--disable-gpu']});
+ const p=await b.newPage();await p.setViewport({width:390,height:844,deviceScaleFactor:2,isMobile:true,hasTouch:true});
+ await p.goto('http://127.0.0.1:3160/',{waitUntil:'networkidle2'});await sleep(2200);
+ const tab=async(n)=>{await p.evaluate(x=>{const b=[...document.querySelectorAll('.tabbar button')].find(e=>e.textContent.includes(x));if(b)b.click();},n);await sleep(900);};
+ await tab('제작');
+ await p.evaluate(()=>{const c=[...document.querySelectorAll('#craft-filters .chip')].find(x=>x.textContent.includes('절대 유물'));if(c)c.click();});
+ await sleep(1200);
+ await p.screenshot({path:path.join(OUT,'01-t7-craft.png')});
+ await p.evaluate(()=>{const el=document.querySelector('#recipes');if(el)el.scrollIntoView({block:'start'});window.scrollBy(0,300);});
+ await sleep(500); await p.screenshot({path:path.join(OUT,'02-t7-card.png')});
+ await tab('거래소');
+ await sleep(500);
+ await p.evaluate(()=>{const el=document.querySelector('#symbol-bar');if(el)el.click();});
+ await sleep(700);
+ await p.screenshot({path:path.join(OUT,'03-tiers.png')});
+ await p.evaluate(()=>{const b=[...document.querySelectorAll('#tier-filters .chip')].find(x=>x.textContent==='T7');if(b)b.click();});
+ await sleep(700);
+ await p.screenshot({path:path.join(OUT,'04-t7-sheet.png')});
+ await p.evaluate(()=>{const b=[...document.querySelectorAll('#sym-sheet .sym-item')].find(x=>x.textContent.includes('절대의 빛'));if(b)b.click();});
+ await sleep(900);
+ await p.screenshot({path:path.join(OUT,'05-t7-exchange.png')});
+ await b.close(); srv.kill();
+ console.log('done');
+})();

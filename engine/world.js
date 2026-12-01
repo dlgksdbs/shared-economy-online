@@ -919,20 +919,27 @@ class World {
   // 1초에 한 번만 가치를 계산해 '가성비 순'으로 정렬해 두고, AI는 이 창(window)만 훑는다.
   // 사람이 올린 매물은 전부 창에 넣는다 — 적정가 근처면 AI가 바로 사가도록.
   listingWatch(limit = 120) {
-    if (this._lwTick === this.tick && this._lwLimit === limit && this._lw) return this._lw;
-    const rows = [];
+    // 2초에 한 번만 다시 만든다 — 매 틱 정렬·재계산하면 300명 세계에서 GC 부담이 커진다.
+    if (this._lw && this._lwLimit === limit && this._lwTick != null && this.tick - this._lwTick <= 1) return this._lw;
+    const rowsMap = this._lwRows || (this._lwRows = new Map());
+    if (rowsMap.size > this.listings.size * 2 + 64) rowsMap.clear(); // 오래된 행 정리
+    const rows = this._lwArr || (this._lwArr = []);
+    rows.length = 0;
     for (const l of this.listings.values()) {
       const item = this.items.get(l.itemUid);
       if (!item) continue;
-      rows.push({ l, item, value: U.itemValue(item, this) });
+      let row = rowsMap.get(l.id);
+      if (!row) { row = { l: null, item: null, value: 0 }; rowsMap.set(l.id, row); }
+      row.l = l; row.item = item; row.value = U.itemValue(item, this);
+      rows.push(row);
     }
     rows.sort((a, b) => (a.l.price / Math.max(1, a.value)) - (b.l.price / Math.max(1, b.value)));
-    const top = rows.slice(0, limit);
-    const picked = new Set(top.map((r) => r.l.id));
-    for (const r of rows) {
-      if (picked.has(r.l.id)) continue;
-      const s = this.players.get(r.l.sellerId);
-      if (s && s.kind === 'human') { top.push(r); picked.add(r.l.id); }
+    const top = this._lwTop || (this._lwTop = []);
+    top.length = 0;
+    for (let i = 0; i < rows.length && i < limit; i++) top.push(rows[i]);
+    for (let i = limit; i < rows.length; i++) {
+      const s = this.players.get(rows[i].l.sellerId);
+      if (s && s.kind === 'human') top.push(rows[i]);
     }
     this._lwTick = this.tick;
     this._lwLimit = limit;

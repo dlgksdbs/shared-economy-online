@@ -52,6 +52,29 @@ function ensureMaterials(w, agent, type, budgetRatio = 0.4) {
   return ok;
 }
 
+// ── 제작 · 대상 선택 ───────────────────────────
+// 레시피 원가(기준가 합) — 목표로 삼을 만한 완제품인지 판단한다.
+// 초월 유물처럼 재료만 수억~수십억 G가 넘는 물건을 4백 명 AI가 한꺼번에 사재기하지 않도록,
+// 자기 자금 대비 배율(성향별) 안에서 감당할 수 있는 대상만 노린다. 기존 물건은 영향 없음.
+const AI_TARGET_FLOOR = 5000000; // 기존 상위 장신구(성유물·성좌의 왕관 등)는 예전처럼 계속 노린다
+const RECIPE_COST = {};
+function recipeCost(type) {
+  if (RECIPE_COST[type] != null) return RECIPE_COST[type];
+  const def = C.ITEM_TYPES[type];
+  let sum = 0;
+  for (const [k, q] of Object.entries(def.recipe)) sum += q * ((C.MATERIALS[k] && C.MATERIALS[k].base) || 0);
+  RECIPE_COST[type] = sum;
+  return sum;
+}
+function targetPool(agent) {
+  // 성향별 장기 목표 배율 — 부자형·수집형·전문 제작형은 수억~수십억 G 초월 유물도
+  // 당장 전액을 못 내더라도 재료를 오래 모아 완성한다(한 번에 쓰는 돈은 예산 비율로 제한).
+  const mult = { rich: 2.5, collector: 1.5, artisan: 1.2 }[agent.disposition] || C.AI_CRAFT_COST_CAP;
+  const cap = Math.max(agent.gold * mult, AI_TARGET_FLOOR);
+  const pool = C.ITEM_TYPE_KEYS.filter((t) => recipeCost(t) <= cap);
+  return pool.length ? pool : ['ring'];
+}
+
 // 상위 완제품 위주로 목표를 고른다 (bias가 클수록 기본가 높은 쪽)
 function pickTargetType(w, agent, bias = 0.5, pool = null) {
   const keys = (pool && pool.length ? pool : C.ITEM_TYPE_KEYS)
@@ -72,9 +95,9 @@ function craftAction(w, agent) {
   if (!affordable.length) {
     // 부족한 자재를 사들인다 (전문 제작형·부자형은 상위 완제품을 노린다)
     const target = agent.disposition === 'rich'
-      ? pickTargetType(w, agent, 0.9)
+      ? pickTargetType(w, agent, 0.9, targetPool(agent))
       : agent.disposition === 'artisan'
-        ? pickTargetType(w, agent, 0.6)
+        ? pickTargetType(w, agent, 0.6, targetPool(agent))
         : 'ring';
     ensureMaterials(w, agent, target, agent.disposition === 'rich' ? 0.25 : 0.4);
     return false;
@@ -500,7 +523,7 @@ function aiTick(w, agent) {
 
 function ensureMaterialsWrapped(w, agent) {
   const bias = agent.disposition === 'rich' ? 0.85 : agent.disposition === 'artisan' ? 0.55 : 0.35;
-  const type = pickTargetType(w, agent, bias);
+  const type = pickTargetType(w, agent, bias, targetPool(agent));
   return ensureMaterials(w, agent, type, agent.disposition === 'rich' ? 0.25 : 0.4);
 }
 

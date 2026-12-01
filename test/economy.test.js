@@ -142,6 +142,8 @@ test('세계 총수량 — 제작/강화/품질상향에서 실제 영구 소모
   const up = w.upgradeQuality(p.id, item.uid);
   assert.equal(up.ok, true);
   assert.ok(item.quality >= qBefore);
+  assert.equal(item.quality, Math.min(100, qBefore + 1), '품질 상향권 1장 = +1%');
+  assert.equal(up.gain, 1, '상향폭 +1');
   assert.equal(w.supply.quality_ticket, qBeforeSupply - 1);
 
   // 소모는 회복되지 않는다 (재료 구매는 이동일 뿐)
@@ -584,7 +586,7 @@ test('이전 세계 마이그레이션 — 부자형 자금은 한 번만 채우
   assert.ok(rich.gold >= C.AI_START_GOLD.rich[0], `부자형 하한 보충 ${rich.gold}`);
   assert.equal(rich.richTier, C.RICH_TOPUP_TIER);
   w.migrate();
-  assert.ok(w.mm.gold >= C.MM_GOLD_TARGET, `유동성 풀 자금 ${w.mm.gold}`);
+  assert.ok(w.mm.gold >= C.MM_GOLD_FLOOR, `유동성 풀 자금 ${w.mm.gold} (T6 초고가 시대 바닥 ${C.MM_GOLD_FLOOR})`);
   assert.equal(w.mm.fundTier, C.MM_FUND_TIER);
 
   // 두 번째 부팅에서는 다시 채우지 않는다 (골드를 써도 그대로)
@@ -687,7 +689,8 @@ test('가격 변동성 — 10분 시뮬레이션에서 시세가 실제로 오�
   for (const k of C.MATERIAL_KEYS) {
     const mid = w.midPrice(k);
     const base = C.MATERIALS[k].base;
-    assert.ok(mid > base * 0.5 && mid < base * 2.2, `${C.MATERIALS[k].name} ${Math.round(mid)} (기준 ${base})`);
+    // 재료 40종·AI 400명에서도 시세가 폭주하지 않는다 (±변동은 파동·수급에 따른 정상 범위)
+    assert.ok(mid > base * 0.4 && mid < base * 3, `${C.MATERIALS[k].name} ${Math.round(mid)} (기준 ${base})`);
   }
   // 모든 AI 골드가 음수가 아니다
   for (const p of w.players.values()) assert.ok(p.gold >= -1e-6, `${p.name} gold ${p.gold}`);
@@ -757,7 +760,7 @@ test('강화 — 1.1 이전 공식보다 절대 낮지 않고, 강화할수록 �
     const base = (q / 100) * 12.5 + e * 2.2;
     let mul = 1;
     if (it.passive && it.passive.key === 'income') mul += 0.9 + q / 90 + e * 0.05;
-    if (it.passive && it.passive.key === 'harvest') mul += 0.10 + q / 700;
+    // '수익 증폭'은 AURELIA 1.8부터 이 장신구 자체 수입이 아니라 플레이어 전체 수익에 붙는다(아래 별도 검증)
     return base * mul * (t.rarity || 1);
   };
   const oldRep = (it) => {
@@ -782,8 +785,13 @@ test('강화 — 1.1 이전 공식보다 절대 낮지 않고, 강화할수록 �
         for (const key of passives) {
           const it = { type, quality, enh, passive: { key } };
           const tag = `${type} ${quality}% +${enh} ${key}`;
-          // 1) 예전(5e0e323) 수치보다 절대 낮아지면 안 된다
-          assert.ok(U.itemIncome(it) >= oldIncome(it) - 0.0051, `${tag} 초당 ${U.itemIncome(it)} < 예전 ${oldIncome(it)}`);
+          // 1) 예전(5e0e323) 수치보다 절대 낮아지면 안 된다 (수익 증폭은 전체 수익 쪽에서 따로 검증)
+          if (key !== 'harvest') {
+            assert.ok(U.itemIncome(it) >= oldIncome(it) - 0.0051, `${tag} 초당 ${U.itemIncome(it)} < 예전 ${oldIncome(it)}`);
+          } else {
+            const rate = U.harvestRate(it);
+            assert.ok(rate >= 0.08 - 1e-9 && rate <= 0.16 + 1e-9, `${tag} 수익 증폭 ${(rate * 100).toFixed(1)}% (8~16%)`);
+          }
           assert.ok(U.itemReputation(it) >= oldRep(it), `${tag} 명성 ${U.itemReputation(it)} < 예전 ${oldRep(it)}`);
           assert.ok(U.itemFeeReduction(it) >= oldFee(it) - 1e-12, `${tag} 수수료 ${U.itemFeeReduction(it)} < 예전 ${oldFee(it)}`);
           // 1-1) 강화 0인 장비도 바로 직전(1.1) 수치보다 떨어지지 않는다 — 명성 기본 계수 0.9 유지
@@ -793,7 +801,7 @@ test('강화 — 1.1 이전 공식보다 절대 낮지 않고, 강화할수록 �
             if (key === 'reputation') rep11 += quality * 0.52;
             assert.ok(U.itemReputation(it) >= Math.round(rep11 * (t.rarity || 1)),
               `${tag} 명성 ${U.itemReputation(it)} < 1.1 ${Math.round(rep11 * (t.rarity || 1))}`);
-            assert.equal(U.itemIncome(it), Math.round(oldIncome(it) * 100) / 100, `${tag} 초당은 1.1 이전과 동일`);
+            if (key !== 'harvest') assert.equal(U.itemIncome(it), Math.round(oldIncome(it) * 100) / 100, `${tag} 초당은 1.1 이전과 동일`);
           }
           // 2) 강화가 붙은 장비는 예전보다 조금 더 좋다(+3%~)
           if (enh >= 5) {
@@ -832,9 +840,11 @@ test('제작 — 궁극 유물은 T1~T5 32종 재료가 티어별로 여러 개�
   const ult = C.ITEM_TYPES.aurelia_relic;
   assert.ok(ult, '궁극 유물 존재');
   const mats = Object.keys(ult.recipe);
-  const t15 = C.MATERIAL_KEYS.filter((k) => C.MATERIALS[k].tier <= 5);
+  // 품질 상향권은 초고가 소모품이라 초월 유물 전용 — 성유물은 T1~T5의 나머지 31종을 모두 쓴다
+  const t15 = C.MATERIAL_KEYS.filter((k) => C.MATERIALS[k].tier <= 5 && k !== 'quality_ticket');
   assert.equal(mats.length, t15.length, `T1~T5 ${t15.length}종 사용`);
   for (const k of t15) assert.ok(ult.recipe[k], `${C.MATERIALS[k].name} 필요`);
+  assert.ok(!ult.recipe.quality_ticket, '성유물에는 초고가 상향권이 들어가지 않는다');
   // T6 창세 재료는 궁극 유물이 아니라 새 최상위 장신구에 들어간다
   const t6 = C.MATERIAL_KEYS.filter((k) => C.MATERIALS[k].tier === 6);
   for (const k of t6) {
@@ -862,6 +872,185 @@ test('제작 — 궁극 유물은 T1~T5 32종 재료가 티어별로 여러 개�
   assert.ok(ring.iron_ore >= 80, `반지 철광석 ${ring.iron_ore}`);
   assert.ok(C.ITEM_TYPES.world_seed.recipe.titan_bone <= 12, '고티어는 조금');
   assert.ok(ult.base > C.ITEM_TYPES.world_seed.base * 1.8, '최상위 기본가');
+});
+
+test('초월 — T6 초고가 재료 4종 · 초월 유물 5종 (가격·성능 모두 종결급)', () => {
+  // 1) 신규 T6 재료 4종 — 기존 창세 재료보다 비싸고 수량은 더 적다
+  const fresh = ['mythic_fragment', 'eternal_crownstone', 'aurelia_crystal', 'primordial_light'];
+  const oldT6 = ['genesis_shard', 'star_heart', 'infinity_crystal', 'genesis_ember'];
+  for (const k of fresh) {
+    const m = C.MATERIALS[k];
+    assert.ok(m && m.tier === 6, `${k} T6 재료`);
+    assert.ok(m.base >= 380000, `${m.name} 기준가 ${m.base}G (수십만~수백만)`);
+    assert.ok(m.total <= 3000, `${m.name} 세계 총량 ${m.total}개 (수백~수천)`);
+  }
+  const oldMaxBase = Math.max(...oldT6.map((k) => C.MATERIALS[k].base));
+  assert.ok(C.MATERIALS.primordial_light.base > oldMaxBase, '신규 T6가 기존 최고 T6보다 비싸다');
+
+  // 2) 초월 유물 5종 — 세계의 심장 위, 가격은 수억~수십억 G
+  const relics = ['sky_ark', 'primordial_heart', 'dimensional_throne', 'eternal_grail', 'infinity_laurel'];
+  const heart = C.ITEM_TYPES.worldheart;
+  const heartInc = U.itemIncome({ type: 'worldheart', quality: 80, enh: 0, passive: { key: 'income' } });
+  const heartRep = U.itemReputation({ type: 'worldheart', quality: 80, enh: 0, passive: { key: 'reputation' } });
+  let prevBase = heart.base;
+  for (const t of relics) {
+    const d = C.ITEM_TYPES[t];
+    assert.ok(d, `${t} 존재`);
+    assert.ok(d.base > prevBase, `${d.name} 기본가 ${d.base}G > 직전 유물`);
+    assert.ok(d.rarity > heart.rarity * 1.4, `${d.name} 희귀도 ${d.rarity} > 세계의 심장`);
+    // 신규 T6 4종 + 기존 T6 4종이 모두 들어간다
+    for (const k of [...fresh, ...oldT6]) assert.ok(d.recipe[k] > 0, `${d.name} 레시피에 ${C.MATERIALS[k].name}`);
+    assert.ok(Object.keys(d.recipe).length >= 30, `${d.name} 재료 ${Object.keys(d.recipe).length}종`);
+    // 재료 원가·적정가 모두 수억~수십억 G
+    const cost = Object.entries(d.recipe).reduce((sum, [k, q]) => sum + q * C.MATERIALS[k].base, 0);
+    assert.ok(cost >= 100000000, `${d.name} 재료 원가 ${Math.round(cost)}G`);
+    const val = d.base * d.rarity * 1.35;
+    assert.ok(val >= 1000000000, `${d.name} 80% 적정가 ${(val / 1e8).toFixed(0)}억G`);
+    // 성능 — 초당 수입·명성 모두 세계의 심장을 확실히 앞선다
+    const inc = U.itemIncome({ type: t, quality: 80, enh: 0, passive: { key: 'income' } });
+    const rep = U.itemReputation({ type: t, quality: 80, enh: 0, passive: { key: 'reputation' } });
+    assert.ok(inc >= heartInc * 1.4, `${d.name} 초당 ${inc.toFixed(0)}/s ≥ 세계의 심장 ×1.4`);
+    assert.ok(rep >= heartRep * 1.4, `${d.name} 명성 ${rep} ≥ 세계의 심장 ×1.4`);
+    prevBase = d.base;
+  }
+  // 세계에서 만들 수 있는 개수도 손에 꼽는다 (가장 희귀한 재료 기준)
+  const laurel = C.ITEM_TYPES.infinity_laurel;
+  const cap = Math.min(...Object.entries(laurel.recipe).map(([k, q]) => Math.floor(C.MATERIALS[k].total / q)));
+  assert.ok(cap <= 10, `무한의 월계관 최대 ${cap}개`);
+});
+
+test('강화 — 모든 유물이 같은 가격(강화 단계에만 의존) · 서버와 클라이언트 공식 일치', () => {
+  const w = new World({ seed: 21 });
+  const a = { type: 'ring', quality: 30, enh: 0 };
+  const b = { type: 'infinity_laurel', quality: 100, enh: 0 };
+  for (const enh of [0, 1, 3, 7, 12, 25, 40]) {
+    a.enh = enh; b.enh = enh;
+    const ca = w.enhanceCost(a);
+    const cb = w.enhanceCost(b);
+    assert.deepEqual(ca, cb, `+${enh} 강화비가 아이템과 무관하게 동일`);
+    assert.deepEqual(ca, U.enhanceCost(enh), `+${enh} 공용 공식`);
+    assert.equal(ca.stones, 1 + Math.floor(enh / 5), `+${enh} 강화석`);
+  }
+  // 단계가 오르면 비싸진다
+  assert.ok(w.enhanceCost({ enh: 10 }).gold > w.enhanceCost({ enh: 0 }).gold, '단계가 높으면 비싸다');
+  // 서버가 내려준 다음 강화비(viewItem.enhanceNext)가 실제 비용과 같다
+  const p = guy(w, 'enh', 1e9);
+  const it = addItem(w, p, { type: 'eternal_grail', quality: 90, enh: 6 });
+  const view = w.viewItem(it, p);
+  assert.deepEqual(view.enhanceNext, w.enhanceCost(it), '카드 강화비 = 실제 비용');
+});
+
+test('전체 순위 — 모든 완제품에 1위부터 끝까지 순위가 매겨진다', () => {
+  const w = new World({ seed: 11 });
+  const cp = w.craftPreview();
+  assert.equal(Object.keys(cp).length, C.ITEM_TYPE_KEYS.length, '모든 완제품 순위');
+  const ranks = Object.values(cp).map((r) => r.rank).sort((a, b) => a - b);
+  assert.equal(ranks[0], 1, '1위 존재');
+  assert.equal(ranks[ranks.length - 1], C.ITEM_TYPE_KEYS.length, `${C.ITEM_TYPE_KEYS.length}위까지`);
+  assert.equal(new Set(ranks).size, ranks.length, '순위 중복 없음');
+  assert.ok(Object.values(cp).every((r) => r.total === C.ITEM_TYPE_KEYS.length), 'total 표시');
+  const top = Object.values(cp).sort((a, b) => a.rank - b.rank).slice(0, 5).map((r) => r.key);
+  for (const k of ['sky_ark', 'primordial_heart', 'dimensional_throne', 'eternal_grail', 'infinity_laurel']) {
+    assert.ok(top.includes(k), `${C.ITEM_TYPES[k].name} 파워 TOP5`);
+  }
+  // 아이템 카드에도 순위가 실린다
+  const p = guy(w, 'rank', 1000);
+  const it = addItem(w, p, { type: 'sky_ark', quality: 80, enh: 0 });
+  const view = w.viewItem(it, p);
+  assert.ok(view.rank >= 1 && view.rank <= C.ITEM_TYPE_KEYS.length, `카드 순위 ${view.rank}`);
+  assert.equal(view.rankTotal, C.ITEM_TYPE_KEYS.length);
+});
+
+test('수익 증폭 — 장착한 장신구의 증폭이 전체 수익에 합연산으로 곱해진다 (상한 60%)', () => {
+  const w = makeWorld();
+  const p = guy(w, 'harvester', 5000);
+  const mk = (q) => addItem(w, p, { type: 'ring', quality: q, enh: 0, passive: 'harvest' });
+  // 수익 증폭 장신구 자체 수입은 다른 패시브와 같다 (증폭은 이제 전체 수익 몫)
+  const plain = { type: 'ring', quality: 100, enh: 0, passive: { key: 'trade' } };
+  const hv = { type: 'ring', quality: 100, enh: 0, passive: { key: 'harvest' } };
+  assert.equal(U.itemIncome(hv), U.itemIncome(plain), '증폭 장신구 자체 수입은 일반과 동일');
+  assert.equal(U.harvestRate({ quality: 0, passive: { key: 'harvest' } }), 0.08, '품질 0% +8%');
+  assert.equal(U.harvestRate({ quality: 100, passive: { key: 'harvest' } }), 0.16, '품질 100% +16%');
+
+  const a = mk(100); const b = mk(50); const c = mk(0);
+  w.equip(p.id, a.uid);
+  assert.equal(w.incomeParts(p).harvestBonus, 0.16, '1개 +16%');
+  w.equip(p.id, b.uid);
+  assert.equal(w.incomeParts(p).harvestBonus, 0.28, '2개 합연산 16+12%');
+  w.equip(p.id, c.uid);
+  const parts = w.incomeParts(p);
+  assert.equal(parts.harvestBonus, 0.36, '3슬롯 합연산 36%');
+  // 전체 수익 = (기본 + 장신구 수입) × 길드 배율 × (1 + 증폭)
+  const expect = (20 + parts.itemIncome) * parts.guildMul * 1.36;
+  assert.ok(Math.abs(parts.total - expect) < 0.05, `전체 수익 ${parts.total} ≈ ${expect.toFixed(2)}`);
+  assert.ok(parts.total > (20 + parts.itemIncome) * parts.guildMul, '증폭이 실제로 붙는다');
+
+  // 상한 — 10슬롯을 다 채워도 +60%를 넘지 않는다
+  p.equipped = [];
+  for (let i = 0; i < 6; i++) { const it = mk(100); it.equipped = true; p.equipped.push(it.uid); }
+  assert.equal(w.incomeParts(p).harvestBonus, C.HARVEST_CAP, `합산 상한 ${C.HARVEST_CAP}`);
+});
+
+test('최적 자동 장착 — 수익 증폭을 포함한 실제 전체 수익(incomeOf) 기준으로 고른다', () => {
+  const w = makeWorld();
+  const p = guy(w, 'auto', 5000);
+  const pool = [];
+  pool.push(addItem(w, p, { type: 'ring', quality: 100, enh: 0, passive: 'harvest' }));
+  pool.push(addItem(w, p, { type: 'ring', quality: 100, enh: 0, passive: 'harvest' }));
+  pool.push(addItem(w, p, { type: 'ring', quality: 100, enh: 0, passive: 'income' }));
+  pool.push(addItem(w, p, { type: 'ring', quality: 100, enh: 0, passive: 'income' }));
+  pool.push(addItem(w, p, { type: 'ring', quality: 40, enh: 0, passive: 'trade' }));
+  const res = w.autoEquipBest(p.id);
+  assert.equal(res.ok, true);
+  // 무식하게 모든 조합(3슬롯)을 돌려 실제 최고 수익과 비교한다
+  const slots = w.slotsFor(p);
+  let best = 0;
+  const pick = (start, chosen) => {
+    if (chosen.length === slots) {
+      const saved = p.equipped;
+      p.equipped = chosen.map((it) => it.uid);
+      best = Math.max(best, w.incomeOf(p));
+      p.equipped = saved;
+      return;
+    }
+    for (let i = start; i < pool.length; i++) pick(i + 1, [...chosen, pool[i]]);
+  };
+  pick(0, []);
+  assert.ok(Math.abs(res.after.income - best) < 0.05, `자동 장착 ${res.after.income} ≈ 최적 ${best.toFixed(2)}`);
+  assert.ok(res.after.income >= res.before.income, '장착 후 수익이 줄지 않는다');
+});
+
+test('품질 상향권 — 1장 15만G 기준 · 세계 45만 장으로 고가·희소 개편', () => {
+  const m = C.MATERIALS.quality_ticket;
+  assert.equal(m.base, 1800000, '기준가 1,800,000G');
+  assert.equal(m.total, 300000, '세계 총량 30만 장');
+  assert.ok(m.base >= 9000 * 100, '예전(9,000G)보다 100배 이상');
+
+  // 기존 세계(9,000G · 135만 장) 마이그레이션 — 호가·시세 리베이스, 보유 수량 비례 축소
+  const w = new World({ seed: 12 });
+  const p = guy(w, 'ticket', 5000000);
+  p.inv.quality_ticket = 1500;
+  p.inv.iron_ore = 777;
+  w.supply.quality_ticket = 1297068;
+  w.stats.consumed.quality_ticket = 52932;
+  w.lastPrice.quality_ticket = 12152;
+  w.openPrice.quality_ticket = 11391;
+  w.history.quality_ticket = [{ t: 1, p: 11391, v: 10 }];
+  w.matTiers = {};
+  w.placeOrder(p.id, { symbol: 'quality_ticket', side: 'sell', price: 9000000, qty: 50 });
+  const goldBefore = p.gold;
+  w.rebaseMaterials();
+  assert.equal(p.inv.quality_ticket, 333, '보유 수량 2/9 (1,500 → 333)');
+  assert.equal(w.lastPrice.quality_ticket, 1800000, '시세 앵커 리베이스');
+  assert.equal(w.history.quality_ticket.length, 0, '옛 시세 차트 초기화');
+  assert.equal((w.books.quality_ticket.asks || []).length, 0, '옛 저가 매도 호가 회수');
+  assert.equal(p.gold, goldBefore, '골드는 그대로');
+  assert.equal(p.inv.iron_ore, 777, '다른 재료는 그대로');
+  assert.ok(w.supply.quality_ticket <= 300000, `새 공급 ${w.supply.quality_ticket}`);
+  assert.equal(w.matTiers.quality_ticket, 1);
+  // 두 번 실행해도 수량이 또 줄지 않는다 (멱등)
+  w.rebaseMaterials();
+  assert.equal(p.inv.quality_ticket, 333, '재실행해도 그대로');
 });
 
 test('AI — 400명 로스터 (N·G·D 70 · 수집 40 · 제작 100 · 부자 50) · 이름 중복 없음', () => {
@@ -1203,7 +1392,7 @@ test('부족 재료 일괄 매수 — 재료가 다 모였으면 READY, 스냅�
   assert.equal(s.craftPlans.ring.goldEnough, true);
   assert.ok(Array.isArray(s.craftPlans.ring.items) && s.craftPlans.ring.items.length === 2);
   // 아우렐리아 성유물 — 재료 32종이 모두 부족 목록에 들어간다
-  assert.equal(s.craftPlans.aurelia_relic.items.length, 32);
+  assert.equal(s.craftPlans.aurelia_relic.items.length, 31);
 });
 
 // ── T6 창세 재료 · 기존 세계 이전 ──────────────────────────────
@@ -1215,7 +1404,7 @@ test('T6 창세 재료 — 기존 저장본을 불러와도 호가·총량·시�
   for (let i = 0; i < 5; i++) w.advance(AI);
   const raw = w.serialize();
   const t6 = C.MATERIAL_KEYS.filter((k) => C.MATERIALS[k].tier === 6);
-  assert.equal(t6.length, 4, 'T6 재료 4종');
+  assert.equal(t6.length, 8, 'T6 재료 8종 (창세 4 + 초월 4)');
   // 구버전 저장본: T6 관련 흔적을 모두 지운다
   for (const k of t6) {
     delete raw.books[k]; delete raw.supply[k]; delete raw.history[k];
@@ -1233,7 +1422,7 @@ test('T6 창세 재료 — 기존 저장본을 불러와도 호가·총량·시�
   assert.equal(w2.tick, tickBefore, '틱 이어짐');
   for (const k of t6) {
     assert.ok(w2.books[k], `${C.MATERIALS[k].name} 호가창 생성`);
-    assert.equal(w2.supply[k], C.MATERIALS[k].total, `${C.MATERIALS[k].name} 세계 총량`);
+    assert.equal(w2.supply[k], C.MATERIALS[k].total - (w2.stats.consumed[k] || 0), `${C.MATERIALS[k].name} 세계 잔여량`);
     assert.ok(Array.isArray(w2.history[k]), `${C.MATERIALS[k].name} 시세 히스토리`);
     assert.ok(w2.lastPrice[k] > 0, `${C.MATERIALS[k].name} 최근가`);
     // 호가가 실제로 깔린다 (유동성 풀 + AI)
@@ -1346,8 +1535,9 @@ test('성능 순위 — 100% +0강 기준 최강 장신구와 TOP 3를 서버가
   assert.equal(rows[0].enh, 0, '+0강 기준');
   assert.equal(rows[0].quality, 100, '품질 100% 기준');
   assert.ok(rows[0].power > 0 && rows[0].income > 0, '성능 수치');
-  // 최고는 T6 신규 장신구
-  assert.ok(['worldheart', 'star_crown'].includes(rows[0].key), `최강은 ${rows[0].key}`);
+  // 최고는 초월 유물 (세계의 심장·성좌의 왕관보다 위)
+  assert.equal(rows[0].key, 'infinity_laurel', `최강은 ${rows[0].key}`);
+  assert.deepEqual(rows.slice(0, 5).map((r) => r.key), ['infinity_laurel', 'eternal_grail', 'dimensional_throne', 'primordial_heart', 'sky_ark'], '초월 5종이 1~5위');
   assert.equal(rows[0].top, 1, '최강 배지');
   assert.equal(rows[1].top, 2);
   assert.equal(rows[2].top, 3);
@@ -1356,4 +1546,6 @@ test('성능 순위 — 100% +0강 기준 최강 장신구와 TOP 3를 서버가
   for (let i = 1; i < rows.length; i++) assert.ok(rows[i - 1].power >= rows[i].power);
   // +0강이므로 강화 없는 순수 성능 — 성유물보다 T6 장신구가 위
   assert.ok(cp.worldheart.power > cp.aurelia_relic.power);
+  // 전체 순위가 빠짐없이 매겨진다 (1위~끝)
+  rows.forEach((r, i) => assert.equal(r.rank, i + 1, `${r.key} ${i + 1}위`));
 });

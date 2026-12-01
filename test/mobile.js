@@ -409,7 +409,7 @@ async function pickSymbol(page, key) {
     tiles: [...document.querySelectorAll('#income-breakdown .income-grid .ig .k')].map((e) => e.textContent.trim()),
     note: ((document.querySelector('#income-breakdown .income-note') || {}).textContent || '').replace(/\s+/g, ' ').trim(),
   }));
-  ok(incCard.tiles.length === 3 && !incCard.tiles.some((t) => /보유/.test(t)), '수익 카드에서 미착용 보유 항목 제거', incCard.tiles);
+  ok(incCard.tiles.length >= 4 && incCard.tiles.includes('수익 증폭') && !incCard.tiles.some((t) => /보유/.test(t)), '수익 카드 — 수익 증폭 포함 · 미착용 보유 항목 제거', incCard.tiles);
   ok(/미착용/.test(incCard.note), '미착용 보유분은 수익 없음 안내', incCard.note);
   ok(new RegExp(`\\+${QTY}개 미체결`).test(assetsState.mat), `재료 보유 옆 +${QTY}개 미체결`, assetsState.mat);
   const trkHiddenOnAssets = await page.$eval('#inbound-tracker', (el) => el.classList.contains('hidden'));
@@ -843,7 +843,7 @@ async function pickSymbol(page, key) {
     };
   });
   ok(ult.found, '궁극 유물 레시피 카드 표시', ult);
-  ok(ult.mats === 32, `궁극 유물 재료 32종 (${ult.mats})`, ult.firstMats);
+  ok(ult.mats === 31, `궁극 유물 재료 31종 (${ult.mats})`, ult.firstMats);
   ok(ult.ultClass && /아우렐리아 성유물/.test(ult.title), '궁극 유물 이름·스타일', ult.title);
   await page.evaluate(() => {
     const card = [...document.querySelectorAll('#recipes .recipe')].find((c) => c.querySelector('button[data-craft="aurelia_relic"]'));
@@ -1019,16 +1019,16 @@ async function pickSymbol(page, key) {
   const craftUi = await page.evaluate(() => ({
     top: (document.querySelector('#craft-top') || {}).textContent || '',
     p9: document.querySelectorAll('#recipes .p9').length,
-    badges: [...document.querySelectorAll('#recipes .top-badge')].map((b) => b.textContent.trim()),
+    badges: [...document.querySelectorAll('#recipes .rank-badge')].map((b) => b.textContent.trim()),
     firstP9: (document.querySelector('#recipes .p9') || {}).textContent.replace(/\s+/g, ' ').trim(),
     hasWorldheart: !!document.querySelector('#recipes button[data-craft="worldheart"]'),
     recCount: document.querySelectorAll('#recipes .recipe').length,
   }));
   ok(/최강 장신구/.test(craftUi.top), '제작 탭 상단 최강 장신구 요약', craftUi.top.slice(0, 60));
-  ok(/세계의 심장|성좌의 왕관/.test(craftUi.top), '최상위 장신구가 TOP에 표시', craftUi.top.slice(0, 60));
+  ok(/무한의 월계관|영원불멸의 성배/.test(craftUi.top), '초월 유물이 TOP에 표시', craftUi.top.slice(0, 60));
   ok(craftUi.p9 >= 20 && craftUi.p9 === craftUi.recCount, `모든 카드에 +0강 기준 미리보기 (${craftUi.p9}/${craftUi.recCount})`);
   ok(/100% \+0강 기준/.test(craftUi.firstP9) && /명성 \+/.test(craftUi.firstP9) && /⚡/.test(craftUi.firstP9), '+0강 기준 수치', craftUi.firstP9);
-  ok(craftUi.badges.includes('🏆 최강') && craftUi.badges.some((b) => /TOP \d/.test(b)), '최강·TOP 배지', craftUi.badges);
+  ok(craftUi.badges.some((b) => /1위/.test(b)) && craftUi.badges.some((b) => /\d+위/.test(b)), '전체 순위 배지 (1위~)', craftUi.badges);
   ok(craftUi.hasWorldheart, 'T6 신규 완제품(세계의 심장) 카드');
   await shot(page, path.join(OUT, '24-craft-top9.png'));
 

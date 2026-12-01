@@ -74,6 +74,13 @@ function compact(n) {
   return nf.format(Math.round(n));
 }
 function priceFmt(n) { return nf.format(Math.round(n)); }
+// 전체 장신구 서열 배지 — 100% +0강 기준 파워 순위(1위~전체 끝까지)를 모든 카드에 붙인다.
+function rankBadge(rank, total) {
+  if (!rank) return '';
+  const cls = rank === 1 ? 'r1' : rank === 2 ? 'r2' : rank === 3 ? 'r3' : 'rn';
+  const medal = rank === 1 ? '🏆 ' : '';
+  return `<span class="rank-badge ${cls}" title="전체 ${total || 30}종 중 ${rank}위 (100% +0강 기준)">${medal}${rank}위</span>`;
+}
 function pct(n) {
   if (n == null || !Number.isFinite(n)) return '0%';
   return (n > 0 ? '+' : '') + n.toFixed(2) + '%';
@@ -130,12 +137,18 @@ function compareBadge(it, s) {
   return `<span class="cmp-badge cmp-down">▼ ${incomeTxt(Math.abs(d))}/s 낮음</span>`;
 }
 // 카드 공통 성능 줄
+function harvestPct(it) {
+  if (!it || !it.passive || it.passive.key !== 'harvest') return 0;
+  return Math.round(Math.min(16, 8 + (it.quality || 0) * 0.08));
+}
 function statLine(it, cls = 'statline') {
   const fee = (it.feeReduction || 0) > 0;
+  const hv = harvestPct(it);
   return `<div class="${cls}">
     <span class="st inc">+${incomeTxt(it.income)}/s</span>
     <span class="st rep">명성 +${num(it.reputation || 0)}</span>
     <span class="st fee ${fee ? 'on' : ''}">수수료 ${feeTxt(it)}</span>
+    ${hv ? `<span class="st hv on">전체 수익 +${hv}%</span>` : ''}
     <span class="st pw">⚡ ${compact(powerOf(it))}</span>
   </div>`;
 }
@@ -1508,8 +1521,11 @@ const TYPE_GROUPS = [
   { key: 'royal', label: '왕관·성배·모래시계', types: ['crown', 'goblet', 'hourglass'] },
   { key: 'relic', label: '유물·석판·등불', types: ['relic', 'rune_tablet', 'lantern', 'obelisk'] },
   { key: 'myth', label: '신화·최상급', types: ['compass', 'undying_heart', 'celestial_scepter', 'seraph_wings', 'world_seed'] },
-  { key: 'ultimate', label: '궁극 유물', types: ['aurelia_relic'] },
+  { key: 'ultimate', label: '궁극 유물', types: ['aurelia_relic', 'star_crown', 'worldheart'] },
+  { key: 'transcend', label: '초월 유물', types: ['sky_ark', 'primordial_heart', 'dimensional_throne', 'eternal_grail', 'infinity_laurel'] },
 ];
+// 초월 유물 — 제작 카드에 금빛 테두리·'초월 유물' 라벨을 준다
+const ULTIMATE_TYPES = ['sky_ark', 'primordial_heart', 'dimensional_throne', 'eternal_grail', 'infinity_laurel'];
 function groupOf(key) { return TYPE_GROUPS.find((g) => g.key === key) || TYPE_GROUPS[0]; }
 function marketTypesFor(key) { return groupOf(key).types; }
 function groupChips(cur, attr) {
@@ -1588,7 +1604,7 @@ function renderMarket(s) {
     <div class="item-row ${gradeCls(gr.name)}" data-grade="${gr.name}" style="${gradeStyle(gr.color)}">
       <div class="ico">${ico('item', l.item.type, def.icon)}</div>
       <div class="imain">
-        <div class="iname">${esc(def.name)} <span class="grade-badge" style="color:${gr.color}">${gr.name}</span> ${l.item.quality}% <span class="enh">+${l.item.enh}</span> <span class="listing-state wait">판매 대기 중</span></div>
+        <div class="iname">${esc(def.name)} ${rankBadge(l.item.rank, l.item.rankTotal)} <span class="grade-badge" style="color:${gr.color}">${gr.name}</span> ${l.item.quality}% <span class="enh">+${l.item.enh}</span> <span class="listing-state wait">판매 대기 중</span></div>
         <div class="isub">${esc(passiveName(s, l.item.passive))} · 희망가 ${priceFmt(l.price)}G · ${timeAgo(l.createdAt)} 등록</div>
         ${statLine(l.item)}
       </div>
@@ -1634,6 +1650,7 @@ function listingCard(l, s) {
     <div class="ico">${ico('item', it.type, def.icon)}</div>
     <div class="mid">
       <div class="mname">${esc(def.name)}
+        ${rankBadge(it.rank, it.rankTotal)}
         <span class="grade-badge ${gradeCls(gr.name)}" style="color:${gr.color}">${gr.name}</span>
         <span class="enh">+${it.enh}</span>
       </div>
@@ -1813,18 +1830,16 @@ function renderCraft(s) {
       return `<span class="mat-chip ${have >= m.qty ? 'ok' : 'lack'}"><span class="mc-ico">${ico('mat', m.key, m.icon)}</span><span class="mc-name">${m.name}</span><span class="mc-n"><b>${num(have)}</b>/${num(m.qty)}</span></span>`;
     }).join('');
     const can = r.recipe.every((m) => (s.me.inv[m.key] || 0) >= m.qty);
-    const ult = key === 'aurelia_relic';
+    const ult = key === 'aurelia_relic' || ULTIMATE_TYPES.includes(key);
     const pv = (s.craftPreview || {})[key];
-    const topBadge = pv && pv.top
-      ? (pv.top === 1 ? '<span class="top-badge top1">🏆 최강</span>' : `<span class="top-badge">TOP ${pv.top}</span>`)
-      : '';
+    const topBadge = pv ? rankBadge(pv.rank, pv.total) : '';
     const p9 = pv
       ? `<div class="p9">100% <b>+0강</b> 기준 <span class="p9-inc">+${incomeTxt(pv.income)}/s</span> · 명성 +${num(pv.reputation)} · ⚡${compact(pv.power)} <i>${passiveName(s, pv.passive)}</i></div>`
       : '';
     return `<div class="recipe${can ? ' can' : ''}${ult ? ' ultimate' : ''}">
       <div class="recipe-top">
         <span class="ico">${ico('item', key, r.icon)}</span>
-        <span class="rname">${r.name}${r.tier ? `<span class="rtier">T${r.tier}</span>` : ''}${ult ? `<span class="rtier" style="color:var(--gold)">재료 ${r.recipe.length}종</span>` : ''}${topBadge}</span>
+        <span class="rname">${r.name}${r.tier ? `<span class="rtier">T${r.tier}</span>` : ''}${ult ? `<span class="rtier" style="color:var(--gold)">${key === 'aurelia_relic' ? `재료 ${r.recipe.length}종` : '초월 유물'}</span>` : ''}${topBadge}</span>
         <span class="rval">${compact(r.base)}G</span>
         <button class="mini-btn ${can ? 'buy' : ''}" data-craft="${key}" ${can ? '' : 'disabled'}>제작</button>
       </div>
@@ -1883,19 +1898,24 @@ function itemCalc(s, it, enh, quality) {
   const pk = it.passive && it.passive.key;
   let mul = 1;
   if (pk === 'income') mul += 0.9 + q / 90 + e * 0.05;
-  if (pk === 'harvest') mul += 0.10 + q / 700;
   const bonus = 1 + 0.006 * Math.min(e, 25); // 강화 1단계마다 +0.6% (최대 +15%, 서버 engine/util.js와 동일)
   const income = Math.round(((q / 100) * 12.5 + e * 2.2) * mul * bonus * rar * 100) / 100;
   let rep = q * 0.9 + e * 12;
   if (pk === 'reputation') rep += q * 0.52 + e * 9;
-  return { income, rep: Math.round(rep * rar * bonus) };
+  // 수익 증폭은 이 장신구 자체가 아니라 '플레이어 전체 수익'에 곱해진다 (서버 incomeOf와 동일)
+  const harvest = pk === 'harvest' ? Math.min(16, 8 + q * 0.08) : 0;
+  return { income, rep: Math.round(rep * rar * bonus), harvest };
 }
 
+// 강화 비용 — 모든 유물 공통(강화 단계에만 의존). 서버가 내려준 enhanceNext와 100% 동일해야 한다.
+const ENHANCE_GOLD_BASE = 4000;
+const ENHANCE_GOLD_POW = 1.6;
 function enhanceCostOf(s, it) {
-  const def = itemMeta(s, it.type) || {};
+  if (it && it.enhanceNext) return it.enhanceNext;
+  const e = Math.max(0, Math.floor(it ? it.enh : 0));
   return {
-    gold: Math.max(40, Math.round((def.base || 0) * 0.045 * Math.pow(it.enh + 1, 1.3))),
-    stones: 1 + Math.floor(it.enh / 5),
+    gold: Math.max(40, Math.round(ENHANCE_GOLD_BASE * Math.pow(e + 1, ENHANCE_GOLD_POW))),
+    stones: 1 + Math.floor(e / 5),
   };
 }
 
@@ -1910,6 +1930,7 @@ function itemRow(it, s, showCraft) {
     <div class="ico">${ico('item', it.type, it.icon)}</div>
     <div class="imain">
       <div class="iname">${esc(it.typeName)}
+        ${rankBadge(it.rank, it.rankTotal)}
         <span class="grade-badge" style="color:${it.gradeColor}">${it.grade}</span>
         <span style="color:${it.gradeColor}">${it.quality}%</span>
         <span class="enh">+${it.enh}</span>
@@ -1947,13 +1968,16 @@ function renderAssets(s) {
   const equippedInc = (s.me.equipped || []).reduce((a, b) => a + b.income, 0);
   const base = s.me.baseIncome || 20;
   const mul = s.me.guildPassive || (guild ? guild.passive : 1);
+  const hb = s.me.harvestBonus || 0;
   $('#income-breakdown').innerHTML = `
     <div class="income-grid">
-      <div class="ig"><div class="k">기본</div><div class="v">${base * mul} /s</div></div>
+      <div class="ig"><div class="k">기본</div><div class="v">${(base * mul).toFixed(1)} /s</div></div>
       <div class="ig"><div class="k">착용 ${s.me.equipped.length}개</div><div class="v up">+${(equippedInc * mul).toFixed(1)}</div></div>
+      <div class="ig"><div class="k">수익 증폭</div><div class="v ${hb > 0 ? 'up' : ''}">${hb > 0 ? `+${(hb * 100).toFixed(0)}%` : '—'}</div></div>
       <div class="ig"><div class="k">길드 배율</div><div class="v">×${mul.toFixed(2)}</div></div>
+      <div class="ig total"><div class="k">합계</div><div class="v up">${(s.me.incomePerSec || 0).toFixed(1)} /s</div></div>
     </div>
-    <div class="income-note">미착용 보유 장신구는 수익이 없습니다 — <b>착용한 장신구만</b> 초당 골드에 반영됩니다.</div>
+    <div class="income-note">미착용 보유 장신구는 수익이 없습니다 — <b>착용한 장신구만</b> 초당 골드에 반영됩니다. <b>수익 증폭</b>은 기본 수당·장신구 수입·길드 배율까지 계산한 <b>전체 수익</b>에 곱해집니다(합산 상한 +60%).</div>
     <details class="fold inline"><summary>ℹ️ 수익 계산 방식</summary>
       <div class="fold-note">아이템을 팔면 패시브는 즉시 새 소유자에게 넘어갑니다. 착용 중인 아이템은 판매 등록이 차단됩니다.</div>
     </details>`;

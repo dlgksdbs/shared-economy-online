@@ -171,7 +171,7 @@ const ok = (cond, name, extra) => {
       qty: [...card.querySelectorAll('.mat-chip')].slice(0, 4).map((m) => m.textContent.replace(/\s+/g, '')),
     };
   });
-  ok(ult.found && ult.mats === 32, '궁극 유물 32종 재료', ult);
+  ok(ult.found && ult.mats === 31, '궁극 유물 31종 재료', ult);
   await page.evaluate(() => {
     const c = [...document.querySelectorAll('#recipes .recipe')].find((x) => x.querySelector('button[data-craft="aurelia_relic"]'));
     if (c) c.scrollIntoView({ block: 'center' });

@@ -134,7 +134,7 @@ app.get('/healthz', (req, res) => {
   for (const k of Object.keys(C.DISPOSITIONS)) dispositions[k] = 0;
   for (const p of aisPlayers) dispositions[p.disposition] = (dispositions[p.disposition] || 0) + 1;
   res.json({
-    ok: true, name: 'aurelia-exchange', version: '1.6.0', assetVersion: ASSET_VERSION,
+    ok: true, name: 'aurelia-exchange', version: '1.8.0', assetVersion: ASSET_VERSION,
     uptime: Math.floor(process.uptime()), tick: world.tick,
     players: world.players.size, humans, ais,
     listings: world.listings.size, items: world.items.size,
@@ -148,6 +148,15 @@ app.get('/healthz', (req, res) => {
     // 길드 단계별 멤버 수 — 상위 길드에 AI가 올라오는지 바로 확인한다
     guildMembers: C.GUILDS.map((g) => ({ tier: g.tier, id: g.id, members: (world.guilds[g.id] || { members: [] }).members.length })),
     dispositions,
+    // AI 경제력 — 성향별 평균 초당 수익 (인간은 기본 20/s 그대로)
+    aiIncome: (() => {
+      const by = {};
+      for (const d of Object.keys(C.DISPOSITIONS)) by[d] = { n: 0, sum: 0 };
+      for (const p of aisPlayers) { const r = by[p.disposition] || (by[p.disposition] = { n: 0, sum: 0 }); r.n += 1; r.sum += world.incomeOf(p); }
+      const out = {};
+      for (const [d, r] of Object.entries(by)) out[d] = { n: r.n, avg: r.n ? Math.round((r.sum / r.n) * 10) / 10 : 0 };
+      return out;
+    })(),
     // 유동성 풀 상태 — 깊은 호가를 받쳐 줄 자금이 남아 있는지 바로 확인한다
     pool: world.mm ? {
       gold: Math.round(world.mm.gold),

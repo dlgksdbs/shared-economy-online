@@ -3,7 +3,8 @@
 const {
   GRADES, ITEM_TYPES, PASSIVES, MATERIALS,
   ENH_INCOME, ENH_INCOME_PASSIVE, ENH_REP, ENH_REP_PASSIVE, ENH_BONUS, ENH_BONUS_CAP, ENH_FEE, ENH_STEP, ENH_VALUE_STEP,
-  POWER_WEIGHT,
+  POWER_WEIGHT, BASE_SALARY, HARVEST_RATE_BASE, HARVEST_RATE_QUALITY, HARVEST_CAP,
+  ENHANCE_GOLD_BASE, ENHANCE_GOLD_POW,
 } = require('./config');
 
 function mulberry32(seed) {
@@ -58,6 +59,14 @@ function enhFeeMul(enh) {
   return 1 + ENH_STEP * e;
 }
 
+// '수익 증폭'(harvest) — 장신구 1개가 플레이어 전체 수익에 더하는 비율(+8%~+16%).
+// 실제 적용은 world.incomeOf 가 장착분을 모두 더해(상한 HARVEST_CAP) 길드 배율 뒤에 곱한다.
+function harvestRate(item) {
+  if (!item || !item.passive || item.passive.key !== 'harvest') return 0;
+  const q = Math.max(0, Math.min(100, Number(item.quality) || 0));
+  return round(Math.min(HARVEST_CAP, HARVEST_RATE_BASE + q * HARVEST_RATE_QUALITY), 4);
+}
+
 // 완제품의 초당 패시브 수입 (장착했을 때만 반영 — 미착용 보유분 수익은 AURELIA 1.3에서 폐지)
 // 기본치는 품질 비례, 강화는 1.1 이전처럼 +1당 +2.2 (황금 수급은 +0.05 추가) + 단계 보너스.
 function itemIncome(item) {
@@ -67,7 +76,6 @@ function itemIncome(item) {
   const base = (item.quality / 100) * 12.5 + e * ENH_INCOME;
   let mul = 1;
   if (item.passive && item.passive.key === 'income') mul += 0.9 + item.quality / 90 + e * ENH_INCOME_PASSIVE;
-  if (item.passive && item.passive.key === 'harvest') mul += 0.10 + item.quality / 700;
   return round(base * mul * enhBonus(e) * (t.rarity || 1), 2);
 }
 
@@ -89,12 +97,15 @@ function itemFeeReduction(item) {
 }
 
 // 종합 성능 점수 — 카드마다 비교할 수 있는 하나의 숫자
-function itemPower(item) {
+// contextIncome: 이 장신구를 끼는 플레이어의 (수익 증폭 전) 초당 수익.
+// '수익 증폭'은 전체 수익에 곱해지는 패시브라, 그 플레이어의 수익이 클수록 가치도 커진다.
+function itemPower(item, contextIncome = BASE_SALARY) {
   if (!item) return 0;
   const inc = itemIncome(item);
   const rep = itemReputation(item);
   const fee = itemFeeReduction(item) * 100;
-  return Math.round(inc * POWER_WEIGHT.income + rep * POWER_WEIGHT.reputation + fee * POWER_WEIGHT.fee);
+  const harvest = harvestRate(item) * Math.max(0, contextIncome) * POWER_WEIGHT.income;
+  return Math.round(inc * POWER_WEIGHT.income + rep * POWER_WEIGHT.reputation + fee * POWER_WEIGHT.fee + harvest);
 }
 
 function passiveLabel(item) {
@@ -105,7 +116,7 @@ function passiveLabel(item) {
     case 'income': return `${def.name} +${itemIncome(item).toFixed(2)}/s`;
     case 'trade': return `${def.name} ${(itemFeeReduction(item) * 100).toFixed(1)}%`;
     case 'reputation': return `${def.name} +${Math.round(itemReputation(item))}`;
-    case 'harvest': return `${def.name} +${(10 + item.quality / 7).toFixed(0)}%`;
+    case 'harvest': return `${def.name} +${Math.round(harvestRate(item) * 100)}% (전체 수익)`;
     default: return def.name;
   }
 }
@@ -136,6 +147,15 @@ function itemValue(item, world) {
   return Math.round(v);
 }
 
+// 강화 비용 — 모든 유물 공통. 아이템 종류·기본가와 무관하게 '강화 단계'에만 따른다.
+function enhanceCost(enh) {
+  const e = Math.max(0, Math.floor(Number(enh) || 0));
+  return {
+    gold: Math.max(40, Math.round(ENHANCE_GOLD_BASE * Math.pow(e + 1, ENHANCE_GOLD_POW))),
+    stones: 1 + Math.floor(e / 5),
+  };
+}
+
 function materialName(key) {
   return (MATERIALS[key] && MATERIALS[key].name) || key;
 }
@@ -149,6 +169,6 @@ function fmtGold(n) {
 
 module.exports = {
   mulberry32, uid, clamp, round, randInt, pick, median, mean,
-  gradeOf, qualityLabel, itemIncome, itemReputation, itemFeeReduction, itemPower,
-  passiveLabel, baseItemValue, itemValue, materialName, fmtGold,
+  gradeOf, qualityLabel, itemIncome, itemReputation, itemFeeReduction, itemPower, harvestRate,
+  passiveLabel, baseItemValue, itemValue, materialName, fmtGold, enhanceCost,
 };

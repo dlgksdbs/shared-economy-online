@@ -5,6 +5,14 @@ const U = require('./util');
 
 const now = () => Date.now();
 
+// 기준가가 크게 바뀐 재료를 기존 세계에 한 번만 리베이스한다 (값 = 적용 단계).
+// AURELIA 1.8 — T6 재료를 진짜 비싸게, 품질 상향권을 초고가로.
+// 품질 상향권: 9,000G · 135만 장 → 180만 G · 30만 장 / T6 창세 재료: 기준가 6~10배 인상
+const MATERIAL_REBASE = {
+  quality_ticket: 1,
+  genesis_shard: 1, star_heart: 1, infinity_crystal: 1, genesis_ember: 1,
+};
+
 function emptyInv() {
   const o = {};
   for (const k of C.MATERIAL_KEYS) o[k] = 0;
@@ -59,6 +67,7 @@ class World {
     };
     this.demandIndex = {};
     this.pulses = {};            // 재료별 수요 파동(급등/투매 사이클)
+    this.matTiers = {};          // 재료 기준 개편 적용 표시 (예: quality_ticket 1 → 새 고가 기준)
     this.aiCursor = 0;
     this.aiCostMs = 0;           // AI 한 명 처리 실측 비용(ms, 지수이동평균)
     this.aiStats = null;         // 직전 틱의 AI 처리량·소요 시간(healthz 노출용)
@@ -106,24 +115,47 @@ class World {
     }
     return Math.round(rep);
   }
-  // 초당 골드 — 오직 '장착한' 장신구만 반영한다(AURELIA 1.3: 미착용 보유분 수익 폐지).
-  // 보유만 한 장신구는 팔거나 장착하기 전까지 아무 수익도 내지 않는다.
-  incomeOf(p) {
-    let inc = C.BASE_SALARY;
+  // '수익 증폭'(harvest) — 장착한 장신구들의 증폭률을 합연산하고 상한을 씌운다 (3슬롯 +24~48%).
+  harvestBonus(p) {
+    let sum = 0;
     for (const uid of p.equipped) {
       const it = this.items.get(uid);
-      if (it) inc += U.itemIncome(it);
+      if (it) sum += U.harvestRate(it);
+    }
+    return U.round(Math.min(C.HARVEST_CAP, sum), 4);
+  }
+
+  // 초당 골드 — 오직 '장착한' 장신구만 반영한다(AURELIA 1.3: 미착용 보유분 수익 폐지).
+  // 보유만 한 장신구는 팔거나 장착하기 전까지 아무 수익도 내지 않는다.
+  // '수익 증폭'은 설명대로 '모든 골드 수익'에 적용된다 — 기본 수당 + 장착 장신구 수입을
+  // 길드 배율까지 곱한 뒤, 마지막에 (1 + 수익 증폭 합)을 곱한다.
+  incomeParts(p) {
+    let itemInc = 0;
+    for (const uid of p.equipped) {
+      const it = this.items.get(uid);
+      if (it) itemInc += U.itemIncome(it);
     }
     if (C.HOLD_RATIO > 0) {
       for (const uid of p.items) {
         if (p.equipped.includes(uid)) continue;
         const it = this.items.get(uid);
-        if (it) inc += U.itemIncome(it) * C.HOLD_RATIO;
+        if (it) itemInc += U.itemIncome(it) * C.HOLD_RATIO;
       }
     }
-    const g = this.guildOf(p);
-    if (g) inc *= g.passive;
-    return U.round(inc, 2);
+    const guildMul = (this.guildOf(p) || { passive: 1 }).passive;
+    const harvest = this.harvestBonus(p);
+    // AI는 성향별 수익 배율을 받는다 (인간은 1). 초고가 유물·T6 재료를 사고팔고
+    // 상위 길드로 승급하는 순환이 돌 만큼의 경제력을 준다.
+    const aiMul = p.kind === 'ai' ? (C.AI_INCOME_MUL[p.disposition] || 1) : 1;
+    const beforeHarvest = (C.BASE_SALARY + itemInc) * guildMul * aiMul;
+    return {
+      base: C.BASE_SALARY, itemIncome: U.round(itemInc, 2), guildMul,
+      aiMul, harvestBonus: harvest, beforeHarvest: U.round(beforeHarvest, 2),
+      total: U.round(beforeHarvest * (1 + harvest), 2),
+    };
+  }
+  incomeOf(p) {
+    return this.incomeParts(p).total;
   }
 
   // ── 플레이어 생성 ─────────────────────────────────────────
@@ -222,7 +254,10 @@ class World {
 
   migrate() {
     this.pulses = this.pulses || {};
+    this.matTiers = this.matTiers || {};
     this.ensureGuildStates();
+    // 재료 기준가 개편(품질 상향권 고가화) — 기존 세계의 낡은 호가·시세를 새 기준으로 리베이스
+    this.rebaseMaterials();
     this.mm = this.players.get('mm_pool') || null;
     if (!this.mm) {
       this.mm = {
@@ -375,6 +410,58 @@ class World {
     return created.length;
   }
 
+  // ── 재료 기준가 개편 마이그레이션 ──────────────
+  // 품질 상향권처럼 세계관이 바뀌며 기준가가 크게 오른 재료는, 기존 world.json의
+  // 낡은 호가·시세를 그대로 두면 옛 가격에 싹쓸이된다. 그래서 한 번만:
+  //   1) 해당 재료의 미체결 주문을 모두 회수(에스크로 골드·수량은 주인에게 그대로 반환)
+  //   2) 보유 수량을 새 총량 비율만큼 축소 (가격이 크게 올라 가치는 오히려 상승)
+  //   3) 공급·누적 소모·시세 앵커를 새 기준으로 재설정
+  // 다른 재료·플레이어 골드·장신구는 건드리지 않는다.
+  rebaseMaterials() {
+    for (const [key, tier] of Object.entries(MATERIAL_REBASE)) {
+      if ((this.matTiers[key] || 0) >= tier) continue;
+      const def = C.MATERIALS[key];
+      if (!def) continue;
+      const consumedOld = (this.stats.consumed && this.stats.consumed[key]) || 0;
+      const oldTotal = (this.supply[key] || 0) + consumedOld;
+      const ratio = oldTotal > def.total ? def.total / oldTotal : 1;
+      // 1) 낡은 호가 회수 — 매수 에스크로는 골드로, 매도 잔량은 수량으로 되돌아온다
+      const book = this.books[key] || { bids: [], asks: [] };
+      for (const side of ['bids', 'asks']) {
+        for (const o of [...(book[side] || [])]) {
+          const owner = this.players.get(o.ownerId);
+          if (owner) this.cancelOrder(owner.id, o.id, true);
+          else { book[side] = (book[side] || []).filter((x) => x.id !== o.id); this.orders.delete(o.id); }
+        }
+      }
+      // 2) 보유 수량 비례 축소 — 1장이라도 있던 사람은 1장은 남긴다
+      if (ratio < 1) {
+        for (const p of this.players.values()) {
+          const q = p.inv ? (p.inv[key] || 0) : 0;
+          if (q > 0) p.inv[key] = Math.max(1, Math.round(q * ratio));
+        }
+        for (const g of Object.values(this.guilds)) {
+          if (!g || !g.treasury) continue;
+          const q = g.treasury[key] || 0;
+          if (q > 0) g.treasury[key] = Math.max(1, Math.round(q * ratio));
+        }
+      }
+      // 3) 공급·누적 소모·시세 앵커를 새 기준으로
+      const consumedNew = Math.round(consumedOld * ratio);
+      if (this.stats.consumed) this.stats.consumed[key] = consumedNew;
+      this.supply[key] = Math.max(0, def.total - consumedNew);
+      this.lastPrice[key] = def.base;
+      this.openPrice[key] = def.base;
+      this.history[key] = [];
+      this.volume24[key] = { qty: 0, notional: 0, buckets: [] };
+      this.histVol[key] = 0;
+      this.pulses[key] = nextPulse(this, this.tick);
+      this.matTiers[key] = tier;
+      this.log(`${def.name}이(가) 새 기준 ${def.base.toLocaleString('ko-KR')}G로 개편되었습니다`, 'system');
+      this.dirty = true;
+    }
+  }
+
   // 구버전 세계(재료 6종 시절)를 불러올 때, 새로 추가된 재료를 창세기와 같은 비율로 배분한다
   seedMissingMaterials() {
     const ais = [...this.players.values()].filter((p) => p.kind === 'ai');
@@ -421,10 +508,13 @@ class World {
     if (!mm) return;
     this.mm = mm;
     const LADDER = C.MM_LADDER_LEVELS;
+    // T6는 1개가 수백만~1천만 G라 호가 단계를 4단계로 줄여 풀 자금을 아낀다
+    const ladderFor = (key) => (C.MATERIALS[key].tier >= 6 ? Math.min(LADDER, 4) : LADDER);
     for (const key of C.MATERIAL_KEYS) {
       const book = this.books[key];
       if (!book) continue;
       const lvl = this.bookLevelQty(key);
+      const LAD = ladderFor(key);
       const mid = Math.max(1, Math.round(this.midPrice(key)));
       const step = Math.max(1, Math.round(mid * 0.0025));
       // 유동성 풀은 최우선 호가보다 바깥(±0.6% 이상)에만 깔린다.
@@ -442,10 +532,10 @@ class World {
 
       const haveAt = (side, price) => (book[side] || []).some((o) => o.price === price && o.remaining > 0);
       let askLv = 0;
-      for (let i = 0; i < LADDER + 2; i++) {
+      for (let i = 0; i < LAD + 2; i++) {
         const price = Math.round(mid * (1 + edge) + step * i);
         if (haveAt('asks', price)) { askLv++; continue; }
-        if (askLv >= LADDER) break;
+        if (askLv >= LAD) break;
         const qty = Math.max(1, Math.round(lvl * C.MM_LEVEL_MULT * (0.55 + this.rng() * 0.7)));
         if ((mm.inv[key] || 0) < qty) break;
         if (this.bestBid(key) != null && price <= this.bestBid(key)) continue;
@@ -453,10 +543,10 @@ class World {
         if (r.ok) askLv++;
       }
       let bidLv = 0;
-      for (let i = 0; i < LADDER + 2; i++) {
+      for (let i = 0; i < LAD + 2; i++) {
         const price = Math.max(1, Math.round(mid * (1 - edge) - step * i));
         if (haveAt('bids', price)) { bidLv++; continue; }
-        if (bidLv >= LADDER) break;
+        if (bidLv >= LAD) break;
         const qty = Math.max(1, Math.round(lvl * C.MM_LEVEL_MULT * (0.55 + this.rng() * 0.7)));
         if (mm.gold < price * qty) break;
         if (this.bestAsk(key) != null && price >= this.bestAsk(key)) continue;
@@ -1080,12 +1170,9 @@ class World {
     return { ok: true, count, refund: Math.round(refund), backQty };
   }
 
+  // 강화 비용 — 모든 유물이 동일한 공식(강화 단계에만 의존). 아이템 기본가·등급은 보지 않는다.
   enhanceCost(item) {
-    const def = C.ITEM_TYPES[item.type];
-    return {
-      gold: Math.max(40, Math.round(def.base * 0.045 * Math.pow(item.enh + 1, 1.3))),
-      stones: 1 + Math.floor(item.enh / 5),
-    };
+    return U.enhanceCost(item ? item.enh : 0);
   }
 
   enhance(playerId, uid) {
@@ -1128,7 +1215,7 @@ class World {
     const before = { reputation: this.reputationOf(p), income: this.incomeOf(p), quality: item.quality };
     p.inv.quality_ticket -= 1;
     this.consume('quality_ticket', 1);
-    const gain = 4 + Math.floor(this.rng() * 9);
+    const gain = 1; // 품질 상향권 1장 = 정확히 +1% (AURELIA 1.8 사용자 지정)
     item.quality = Math.min(100, item.quality + gain);
     this.stats.qualityUps += 1;
     this.dirty = true;
@@ -1181,10 +1268,30 @@ class World {
       pool.push(it);
     }
     if (!pool.length) return { ok: false, error: '장착할 장신구가 없습니다', slots };
-    const byPower = (a, b) => (U.itemPower(b) - U.itemPower(a))
-      || (U.itemIncome(b) - U.itemIncome(a))
-      || (U.itemReputation(b) - U.itemReputation(a));
-    const best = pool.slice().sort(byPower).slice(0, slots);
+    // '수익 증폭'은 전체 수익에 곱해지므로 아이템 하나의 점수만으로는 비교할 수 없다.
+    // 슬롯을 하나씩 채우며, 실제 incomeOf(장착 조합) 기준 종합 점수가 가장 높아지는 조합을 고른다.
+    const scoreSet = (items) => {
+      const saved = p.equipped;
+      p.equipped = items.map((it) => it.uid);
+      const inc = this.incomeOf(p);
+      const rep = this.reputationOf(p);
+      let fee = 0;
+      for (const it of items) fee += U.itemFeeReduction(it) * 100;
+      p.equipped = saved;
+      return inc * C.POWER_WEIGHT.income + rep * C.POWER_WEIGHT.reputation + fee * C.POWER_WEIGHT.fee;
+    };
+    const chosen = [];
+    const rest = pool.slice().sort((a, b) => U.itemPower(b) - U.itemPower(a));
+    while (chosen.length < slots && rest.length) {
+      let bestIdx = 0; let bestScore = -Infinity;
+      for (let i = 0; i < rest.length; i++) {
+        const sc = scoreSet([...chosen, rest[i]]);
+        if (sc > bestScore) { bestScore = sc; bestIdx = i; }
+      }
+      chosen.push(rest[bestIdx]);
+      rest.splice(bestIdx, 1);
+    }
+    const best = chosen;
     const bestIds = new Set(best.map((it) => it.uid));
     const beforeIds = new Set(p.equipped);
     const changed = [...bestIds].filter((uid) => !beforeIds.has(uid)).length;
@@ -1753,9 +1860,15 @@ class World {
     if (!item) return null;
     const def = C.ITEM_TYPES[item.type] || { name: item.type, icon: '❔', base: 0, rarity: 1 };
     const grade = U.gradeOf(item.quality);
+    // 전체 장신구 서열 — 100% +0강 기준 파워 순위(1위가 가장 강함). 모든 아이템 카드에 배지로 보여준다.
+    const preview = this.craftPreview();
+    const rank = preview[item.type] ? preview[item.type].rank : null;
+    const rankTotal = preview[item.type] ? preview[item.type].total : C.ITEM_TYPE_KEYS.length;
     return {
       uid: item.uid, type: item.type, typeName: def.name, icon: def.icon,
       quality: item.quality, grade: grade.name, gradeColor: grade.color,
+      rank, rankTotal,
+      enhanceNext: U.enhanceCost(item.enh),
       enh: item.enh, passive: {
         key: item.passive ? item.passive.key : null,
         name: item.passive ? C.PASSIVES[item.passive.key].name : '—',
@@ -1892,6 +2005,8 @@ class World {
         id: me.id, name: me.name, gold: Math.round(me.gold * 100) / 100,
         incomePerSec: this.incomeOf(me), baseIncome: C.BASE_SALARY,
         guildPassive: (this.guildOf(me) || { passive: 1 }).passive,
+        harvestBonus: this.harvestBonus(me), harvestCap: C.HARVEST_CAP,
+        incomeParts: this.incomeParts(me),
         reputation: this.reputationOf(me), guildId: me.guildId,
         slots: this.slotsFor(me), equipped, items: myItems,
         inv: { ...me.inv }, orders: myOrders, listings: myListings,
@@ -2000,7 +2115,7 @@ class World {
       lastPrice: this.lastPrice, openPrice: this.openPrice, volume24: this.volume24,
       feePool: this.feePool, feesCollected: this.feesCollected,
       guilds: this.guilds, aiLog: this.aiLog.slice(-60), stats: this.stats,
-      demandIndex: this.demandIndex, aiCursor: this.aiCursor, pulses: this.pulses,
+      demandIndex: this.demandIndex, aiCursor: this.aiCursor, pulses: this.pulses, matTiers: this.matTiers,
     };
   }
 
@@ -2057,7 +2172,7 @@ class World {
         volume24: raw.volume24, feePool: raw.feePool || 0, feesCollected: raw.feesCollected || 0,
         guilds: raw.guilds, aiLog: raw.aiLog || [], stats: raw.stats,
         demandIndex: raw.demandIndex || {}, aiCursor: raw.aiCursor || 0,
-        pulses: raw.pulses || {},
+        pulses: raw.pulses || {}, matTiers: raw.matTiers || {},
         rng: U.mulberry32((raw.seed || 1) + (raw.tick || 0)), dirty: false,
       });
       for (const k of C.MATERIAL_KEYS) if (!w.books[k]) w.books[k] = { bids: [], asks: [] };

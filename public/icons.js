@@ -1,7 +1,7 @@
 'use strict';
 /* ─────────────────────────────────────────────────────────────
    AURELIA — 전용 SVG 아이콘 세트
-   기초 재료 36종(T6 창세 재료 포함) · 완제품 25종 · UI 아이콘.
+   기초 재료 40종(T6 창세·초월 재료 포함) · 완제품 30종 · UI 아이콘.
    각 아이콘은 다색 그라데이션 · 유리 광택 · 입체 음영 · 스페큘러 하이라이트로
    그려지고, 전설·신화급 완제품은 바깥 후광(aura)까지 포함한다.
    ───────────────────────────────────────────────────────────── */
@@ -1182,6 +1182,235 @@
     ${spark(34.4, 12.4, 3.4, '#fff0f4', 0.95)}
     ${spark(13.4, 15.4, 2.2, '#ffe9a8', 0.8)}
     ${spark(30.4, 33.4, 1.8, '#9adfff', 0.7)}
+  `);
+
+  /* ══════════════════════════════════════════════════════════
+     기초 재료 · Tier 6 — 초월(최상위 극희귀)
+     AURELIA 1.8에서 추가된 네 가지. 세계에 수천 개뿐인 재료로,
+     유리 결정의 깊은 광채와 금빛 후광으로 창세 재료보다 한 단계 위를 표현한다.
+     ══════════════════════════════════════════════════════════ */
+
+  MAT.mythic_fragment = (k) => svg(k, [
+    L(`${k}-a`, [[0, '#fff4ff'], [0.2, '#e6bcff'], [0.46, '#a45cf0'], [0.74, '#4e1a92'], [1, '#180632']], 0, 0, 1, 1),
+    L(`${k}-b`, [[0, '#fffbe6'], [0.42, '#ffd97a'], [1, '#a9761f']], 0, 0, 1, 1),
+    L(`${k}-c`, [[0, '#ffffff'], [0.6, '#c9a8ff'], [1, '#6a2fc0']], 0, 0, 1, 1),
+    R(`${k}-g`, [[0, '#d0a0ff', 0.62], [0.5, '#7b3bd8', 0.2], [1, '#1a0632', 0]]),
+  ], `
+    ${shadow(9.5)}
+    <ellipse cx="24" cy="24" rx="17.5" ry="17.5" fill="url(#${k}-g)"/>
+    <path d="M24 4.4 33.6 12.6 31.2 26.4 24 43.4 16.8 26.4 14.4 12.6Z" fill="url(#${k}-a)" stroke="rgba(24,6,50,.5)" stroke-width=".6"/>
+    <path d="M24 4.4 27.6 12.6 24 30.4 20.4 12.6Z" fill="#ffffff" opacity=".34"/>
+    <path d="M33.6 12.6 31.2 26.4 24 43.4 26.2 24.4Z" fill="#2a0a56" opacity=".28"/>
+    <path d="M14.4 12.6 16.8 26.4 24 43.4 21.8 24.4Z" fill="#ffffff" opacity=".12"/>
+    <path d="M17.6 16.4 24 25.4 30.4 16.4 24 10.4Z" fill="url(#${k}-b)" opacity=".9"/>
+    <path d="M20.6 17.4 24 21.4 27.4 17.4 24 14.4Z" fill="#fffbe6" opacity=".8"/>
+    <path d="M24 28.4 26.6 33.4 24 39.4 21.4 33.4Z" fill="url(#${k}-c)" opacity=".85"/>
+    ${spark(34.4, 10.4, 3, '#fff4ff', 0.95)}
+    ${spark(14.4, 30.4, 2.2, '#e6bcff', 0.75)}
+    ${spark(31.4, 30.4, 1.6, '#ffd97a', 0.65)}
+  `);
+
+  MAT.eternal_crownstone = (k) => svg(k, [
+    METAL.gold(`${k}-g`),
+    L(`${k}-a`, [[0, '#ffffff'], [0.18, '#d8fbff'], [0.42, '#6fe6ff'], [0.68, '#2a86d8'], [1, '#123a7a']], 0, 0, 1, 1),
+    L(`${k}-b`, [[0, '#fffbe6'], [0.45, '#ffe27a'], [1, '#c98a2e']], 0, 0, 1, 1),
+    R(`${k}-core`, [[0, '#ffffff', 0.98], [0.35, '#d8fbff', 0.8], [0.75, '#4ab8ff', 0.35], [1, '#123a7a', 0]]),
+    R(`${k}-h`, [[0, '#ffe9a8', 0.5], [0.55, '#ffc95c', 0.16], [1, '#8a5010', 0]]),
+  ], `
+    ${shadow(10.5)}
+    <ellipse cx="24" cy="24" rx="18" ry="18" fill="url(#${k}-h)"/>
+    <path d="M24 4.4 34.4 10.4 37.4 23.4 24 43.4 10.6 23.4 13.6 10.4Z" fill="url(#${k}-a)" stroke="rgba(8,30,64,.5)" stroke-width=".7"/>
+    <path d="M24 4.4 28.6 10.4 24 24.4 19.4 10.4Z" fill="#ffffff" opacity=".4"/>
+    <path d="M34.4 10.4 37.4 23.4 24 43.4 27.4 22.4Z" fill="#0a2a58" opacity=".24"/>
+    <path d="M13.6 10.4 10.6 23.4 24 43.4 20.6 22.4Z" fill="#ffffff" opacity=".14"/>
+    <circle cx="24" cy="21.4" r="6.4" fill="url(#${k}-core)"/>
+    <circle cx="24" cy="21.4" r="3.2" fill="#ffffff" opacity=".92"/>
+    <path d="M11.4 25.4 13.4 11.4 18.4 16.4 24 8.4 29.6 16.4 34.6 11.4 36.6 25.4Z" fill="none" stroke="url(#${k}-g)" stroke-width="2.2" stroke-linejoin="round"/>
+    <circle cx="13.4" cy="10.4" r="2" fill="url(#${k}-b)"/>
+    <circle cx="34.6" cy="10.4" r="2" fill="url(#${k}-b)"/>
+    <circle cx="24" cy="7.6" r="2.4" fill="url(#${k}-b)"/>
+    ${spark(35.4, 28.4, 2.8, '#eaffff', 0.9)}
+    ${spark(13.4, 17.4, 2, '#fffbe6', 0.75)}
+  `);
+
+  MAT.aurelia_crystal = (k) => svg(k, [
+    L(`${k}-a`, [[0, '#ffffff'], [0.16, '#ffe9a8'], [0.38, '#ff9ad0'], [0.6, '#a86bff'], [0.82, '#2ab8e8'], [1, '#0a1c3e']], 0, 0, 1, 1),
+    L(`${k}-b`, [[0, '#ffffff'], [0.4, '#ffe9a8'], [1, '#e0a040']], 0, 0, 1, 1),
+    R(`${k}-core`, [[0, '#ffffff', 0.98], [0.3, '#fff0b0', 0.85], [0.65, '#ff9ad0', 0.4], [1, '#5a1060', 0]]),
+    R(`${k}-g`, [[0, '#ffd0f0', 0.55], [0.45, '#a86bff', 0.22], [1, '#0a1c3e', 0]]),
+  ], `
+    ${shadow(9.5)}
+    <ellipse cx="24" cy="24" rx="18" ry="18" fill="url(#${k}-g)"/>
+    <path d="M24 3.4 36.4 14.4 33.4 33.4 24 44.4 14.6 33.4 11.6 14.4Z" fill="url(#${k}-a)" stroke="rgba(10,20,50,.45)" stroke-width=".6"/>
+    <path d="M24 3.4 30.4 14.4 24 28.4 17.6 14.4Z" fill="#ffffff" opacity=".36"/>
+    <path d="M36.4 14.4 33.4 33.4 24 44.4 27.4 28.4Z" fill="#0a1c3e" opacity=".26"/>
+    <path d="M11.6 14.4 14.6 33.4 24 44.4 20.6 28.4Z" fill="#ffffff" opacity=".15"/>
+    <path d="M24 16.4 28.4 24.4 24 34.4 19.6 24.4Z" fill="url(#${k}-core)"/>
+    <path d="M24 20.4 26.2 24.4 24 29.4 21.8 24.4Z" fill="#ffffff" opacity=".9"/>
+    <path d="M24 3.4 24 16.4M11.6 14.4 19.6 22.4M36.4 14.4 28.4 22.4" stroke="#ffffff" stroke-opacity=".35" stroke-width=".9"/>
+    ${spark(34.4, 9.4, 3.2, '#ffffff', 0.95)}
+    ${spark(13.4, 27.4, 2.2, '#ffe9a8', 0.8)}
+    ${spark(31.4, 34.4, 1.8, '#ff9ad0', 0.7)}
+  `);
+
+  MAT.primordial_light = (k) => svg(k, [
+    L(`${k}-a`, [[0, '#ffffff'], [0.22, '#fff6d0'], [0.5, '#ffd97a'], [0.76, '#ff9a3c'], [1, '#8a2a10']], 0, 0, 1, 1),
+    R(`${k}-core`, [[0, '#ffffff', 0.98], [0.28, '#fff6d0', 0.9], [0.6, '#ffcf5c', 0.5], [1, '#ff6a2a', 0]]),
+    R(`${k}-g`, [[0, '#fff0b0', 0.7], [0.45, '#ffb347', 0.28], [1, '#7a1a08', 0]]),
+  ], `
+    ${shadow(8.5)}
+    <ellipse cx="24" cy="24" rx="19" ry="19" fill="url(#${k}-g)"/>
+    <g stroke="url(#${k}-a)" stroke-linecap="round" fill="none">
+      <path d="M24 2.4 24 10.4" stroke-width="2.2" opacity=".9"/>
+      <path d="M24 37.4 24 45.6" stroke-width="2.2" opacity=".9"/>
+      <path d="M2.4 24 10.4 24" stroke-width="2.2" opacity=".9"/>
+      <path d="M37.4 24 45.6 24" stroke-width="2.2" opacity=".9"/>
+      <path d="M8.6 8.6 14.4 14.4M39.4 39.4 33.6 33.6M39.4 8.6 33.6 14.4M8.6 39.4 14.4 33.6" stroke-width="1.7" opacity=".72"/>
+    </g>
+    <circle cx="24" cy="24" r="11.4" fill="url(#${k}-core)"/>
+    <circle cx="24" cy="24" r="7.4" fill="url(#${k}-a)" opacity=".85"/>
+    <circle cx="24" cy="24" r="4.4" fill="#ffffff" opacity=".95"/>
+    <ellipse cx="24" cy="24" rx="15.4" ry="6.4" fill="none" stroke="#fff6d0" stroke-opacity=".5" stroke-width=".9" transform="rotate(-24 24 24)"/>
+    <ellipse cx="24" cy="24" rx="15.4" ry="6.4" fill="none" stroke="#ffd97a" stroke-opacity=".38" stroke-width=".9" transform="rotate(32 24 24)"/>
+    ${spark(35.4, 12.4, 3, '#ffffff', 0.95)}
+    ${spark(12.4, 33.4, 2.2, '#fff6d0', 0.8)}
+  `);
+
+  /* ══════════════════════════════════════════════════════════
+     완제품 — 초월 유물 5종 (AURELIA 1.8 엔드게임)
+     가격만이 아니라 성능도 종결급 — 금빛 후광 위에 세계관 최상위 장신구를 그린다.
+     ══════════════════════════════════════════════════════════ */
+
+  ITEM.sky_ark = (k) => svg(k, [
+    METAL.gold(`${k}-g`),
+    L(`${k}-a`, [[0, '#fffbe6'], [0.24, '#ffe27a'], [0.56, '#e0b04c'], [0.82, '#9a6a1e'], [1, '#4a2c06']], 0, 0, 1, 1),
+    L(`${k}-b`, [[0, '#ffffff'], [0.3, '#c8f0ff'], [0.66, '#6ab8f0'], [1, '#1a3a72']], 0, 0, 1, 1),
+    R(`${k}-core`, [[0, '#ffffff', 0.98], [0.32, '#fff6d0', 0.85], [0.7, '#9adfff', 0.35], [1, '#1a3a72', 0]]),
+    R(`${k}-h`, [[0, '#ffe9a8', 0.62], [0.55, '#ffc95c', 0.2], [1, '#5a3a08', 0]]),
+  ], `
+    ${shadow(12.5)}
+    <ellipse cx="24" cy="23" rx="21" ry="21" fill="url(#${k}-h)"/>
+    <ellipse cx="24" cy="23" rx="16.5" ry="16.5" fill="url(#${k}-halo)" opacity=".7"/>
+    <path d="M9.4 20.4c-3.4-2.6-5.4-6-5.4-9.4 3.4.6 6.4 2.6 8.6 5.4Z" fill="url(#${k}-b)" opacity=".85"/>
+    <path d="M38.6 20.4c3.4-2.6 5.4-6 5.4-9.4-3.4.6-6.4 2.6-8.6 5.4Z" fill="url(#${k}-b)" opacity=".85"/>
+    <path d="M10.4 22.4h27.2l-1.6 15.4c-.2 1.8-1.7 3.2-3.6 3.2H15.6c-1.9 0-3.4-1.4-3.6-3.2Z" fill="url(#${k}-a)" stroke="rgba(50,30,4,.45)" stroke-width=".7"/>
+    <path d="M10.4 22.4h27.2l-.5 4.6H10.9Z" fill="url(#${k}-g)"/>
+    <path d="M12.4 15.4c2.6-3.4 6.4-5.4 11.6-5.4s9 2 11.6 5.4c-3.6 2-7.4 3-11.6 3s-8-1-11.6-3Z" fill="url(#${k}-a)" stroke="rgba(50,30,4,.4)" stroke-width=".6"/>
+    <path d="M14.4 15.4c2.2-2.2 5.4-3.4 9.6-3.4s7.4 1.2 9.6 3.4c-3 1.2-6.2 1.8-9.6 1.8s-6.6-.6-9.6-1.8Z" fill="#fff6d8" opacity=".55"/>
+    <path d="M24 27.4v9.4" stroke="url(#${k}-b)" stroke-width="2.2" stroke-linecap="round"/>
+    <circle cx="24" cy="24.6" r="4.4" fill="url(#${k}-core)"/>
+    <circle cx="24" cy="24.6" r="2.2" fill="#ffffff"/>
+    <circle cx="14.4" cy="30.4" r="1.7" fill="url(#${k}-b)"/>
+    <circle cx="33.6" cy="30.4" r="1.7" fill="url(#${k}-b)"/>
+    <path d="M13.4 36.4h21.2l-1.4 5.4H14.8Z" fill="url(#${k}-g)" opacity=".85"/>
+    ${spark(36.4, 10.4, 3.2, '#fffbe6', 0.95)}
+    ${spark(11.4, 16.4, 2.2, '#d8f4ff', 0.8)}
+    ${spark(31.4, 38.4, 1.8, '#fff6d0', 0.65)}
+  `);
+
+  ITEM.primordial_heart = (k) => svg(k, [
+    L(`${k}-a`, [[0, '#fff0f6'], [0.2, '#ffb0d0'], [0.48, '#e0346a'], [0.72, '#8a0a48'], [1, '#2a0218']], 0, 0, 1, 1),
+    L(`${k}-b`, [[0, '#fffbe6'], [0.35, '#ffd97a'], [0.7, '#ff9a3c'], [1, '#8a2a10']], 0, 0, 1, 1),
+    L(`${k}-c`, [[0, '#eaffff'], [0.5, '#9adfff'], [1, '#3a6ae8']], 0, 0, 1, 1),
+    R(`${k}-core`, [[0, '#ffffff', 0.98], [0.28, '#fff6d0', 0.9], [0.66, '#ff8ab8', 0.45], [1, '#7a0a3a', 0]]),
+    R(`${k}-h`, [[0, '#ffd0e0', 0.62], [0.5, '#ff6a9a', 0.22], [1, '#2a0218', 0]]),
+  ], `
+    ${shadow(12.5)}
+    <ellipse cx="24" cy="23.4" rx="21" ry="21" fill="url(#${k}-h)"/>
+    <ellipse cx="24" cy="23.4" rx="16.5" ry="16.5" fill="url(#${k}-halo)" opacity=".7"/>
+    <path d="M24 42.4c-10-6.8-15.6-12.6-15.6-19 0-5 3.8-8.8 8.4-8.8 3.1 0 5.8 1.9 7.2 4.4 1.4-2.5 4.1-4.4 7.2-4.4 4.6 0 8.4 3.8 8.4 8.8 0 6.4-5.6 12.2-15.6 19Z" fill="url(#${k}-a)" stroke="rgba(50,2,24,.45)" stroke-width=".8"/>
+    <path d="M24 37.4c-7.4-5.2-11.6-9.6-11.6-14 0-3.2 2.2-5.6 5.2-5.6 2.4 0 4.2 1.6 5.4 3.8 1.2-2.2 3-3.8 5.4-3.8 3 0 5.2 2.4 5.2 5.6 0 4.4-4.2 8.8-11.6 14Z" fill="#ffffff" opacity=".22"/>
+    <circle cx="24" cy="24.4" r="7.4" fill="url(#${k}-core)"/>
+    <circle cx="24" cy="24.4" r="3.4" fill="#ffffff" opacity=".95"/>
+    <g stroke="url(#${k}-b)" stroke-width="1.5" fill="none" stroke-linecap="round" opacity=".9">
+      <path d="M16.4 24.4 10.4 22.4M31.6 24.4 37.6 26.4"/>
+    </g>
+    <path d="M9.4 24.4c-2.6.8-4.4 2.6-4.4 5 0 3 2.8 5.4 6.2 5.4" stroke="url(#${k}-c)" stroke-width="1.6" fill="none" opacity=".75" stroke-linecap="round"/>
+    <path d="M38.6 24.4c2.6.8 4.4 2.6 4.4 5 0 3-2.8 5.4-6.2 5.4" stroke="url(#${k}-c)" stroke-width="1.6" fill="none" opacity=".75" stroke-linecap="round"/>
+    ${spark(35.4, 11.4, 3.4, '#fff0f6', 0.95)}
+    ${spark(12.4, 17.4, 2.2, '#fff6d0', 0.8)}
+    ${spark(30.4, 34.4, 1.8, '#9adfff', 0.7)}
+  `);
+
+  ITEM.dimensional_throne = (k) => svg(k, [
+    METAL.gold(`${k}-g`),
+    L(`${k}-a`, [[0, '#fff0ff'], [0.22, '#c8a8ff'], [0.5, '#7b4bd8'], [0.76, '#3a1a78'], [1, '#12042a']], 0, 0, 1, 1),
+    L(`${k}-b`, [[0, '#ffffff'], [0.35, '#c8f0ff'], [0.72, '#5a9aff'], [1, '#1a2a6a']], 0, 0, 1, 1),
+    R(`${k}-core`, [[0, '#ffffff', 0.98], [0.3, '#e0d0ff', 0.85], [0.66, '#7b4bd8', 0.45], [1, '#12042a', 0]]),
+    R(`${k}-h`, [[0, '#e0c8ff', 0.55], [0.52, '#a86bff', 0.2], [1, '#12042a', 0]]),
+  ], `
+    ${shadow(12.5)}
+    <ellipse cx="24" cy="24" rx="21" ry="21" fill="url(#${k}-h)"/>
+    <ellipse cx="24" cy="21.4" rx="14.4" ry="14.4" fill="url(#${k}-core)" opacity=".55"/>
+    <path d="M24 6.4c7 0 12.4 5.4 12.4 12.4 0 4.4-2.2 8.2-5.6 10.4v4.4h-13.6v-4.4c-3.4-2.2-5.6-6-5.6-10.4C11.6 11.8 17 6.4 24 6.4Z" fill="url(#${k}-a)" stroke="rgba(18,4,42,.5)" stroke-width=".7" opacity=".95"/>
+    <ellipse cx="24" cy="18.4" rx="8.4" ry="8.4" fill="none" stroke="#c8f0ff" stroke-opacity=".75" stroke-width="1.2"/>
+    <ellipse cx="24" cy="18.4" rx="5.4" ry="5.4" fill="none" stroke="#ffffff" stroke-opacity=".6" stroke-width=".9"/>
+    <circle cx="24" cy="18.4" r="2.6" fill="#ffffff" opacity=".95"/>
+    <path d="M8.4 35.4h31.2l-1.4 6.4c-.3 1.4-1.5 2.4-3 2.4H12.8c-1.5 0-2.7-1-3-2.4Z" fill="url(#${k}-g)"/>
+    <path d="M8.4 35.4h31.2l-.4 1.8H8.8Z" fill="#fff2c4" opacity=".55"/>
+    <path d="M10.4 31.4h27.2v4H10.4Z" fill="url(#${k}-b)" opacity=".55"/>
+    <path d="M12.4 27.4 6.4 22.4M35.6 27.4 41.6 22.4" stroke="url(#${k}-g)" stroke-width="2.4" stroke-linecap="round"/>
+    <circle cx="24" cy="9.4" r="2.6" fill="url(#${k}-b)"/>
+    <circle cx="24" cy="9.4" r="1.3" fill="#ffffff"/>
+    ${spark(36.4, 13.4, 3, '#fff0ff', 0.9)}
+    ${spark(11.4, 19.4, 2.2, '#c8f0ff', 0.75)}
+    ${spark(30.4, 30.4, 1.6, '#ffe9a8', 0.6)}
+  `);
+
+  ITEM.eternal_grail = (k) => svg(k, [
+    METAL.gold(`${k}-g`),
+    L(`${k}-a`, [[0, '#fffbe6'], [0.22, '#ffe27a'], [0.5, '#e0a840'], [0.76, '#a06a18'], [1, '#4a2a04']], 0, 0, 1, 1),
+    L(`${k}-b`, [[0, '#ffffff'], [0.32, '#e8f4ff'], [0.7, '#9adfff'], [1, '#2a6ac0']], 0, 0, 1, 1),
+    R(`${k}-core`, [[0, '#ffffff', 0.98], [0.32, '#fff6d0', 0.85], [0.68, '#9adfff', 0.4], [1, '#2a3a72', 0]]),
+    R(`${k}-h`, [[0, '#ffe9a8', 0.62], [0.55, '#ffc95c', 0.2], [1, '#4a2a04', 0]]),
+  ], `
+    ${shadow(11.5)}
+    <ellipse cx="24" cy="23.4" rx="21" ry="21" fill="url(#${k}-h)"/>
+    <ellipse cx="24" cy="23.4" rx="16.4" ry="16.4" fill="url(#${k}-halo)" opacity=".7"/>
+    <path d="M11.4 10.4h25.2c0 8.4-2.4 14.4-6.6 17.6-2.2 1.7-3.9 2.6-6 2.6s-3.8-.9-6-2.6c-4.2-3.2-6.6-9.2-6.6-17.6Z" fill="url(#${k}-a)" stroke="rgba(50,28,4,.45)" stroke-width=".7"/>
+    <path d="M14.4 12.4h19.2c-.3 6.4-2.2 11-5.4 13.6-1.8 1.4-3 2-3.6 2-.7 0-1.9-.6-3.7-2-3.2-2.6-5-7.2-5.5-13.6Z" fill="#ffffff" opacity=".2"/>
+    <ellipse cx="24" cy="10.4" rx="12.6" ry="3.4" fill="url(#${k}-g)"/>
+    <ellipse cx="24" cy="10.4" rx="10.4" ry="2.4" fill="#4a2a04" opacity=".55"/>
+    <ellipse cx="24" cy="10.6" rx="10.4" ry="2.4" fill="url(#${k}-b)" opacity=".9"/>
+    <circle cx="24" cy="10.6" r="3.2" fill="url(#${k}-core)"/>
+    <circle cx="24" cy="10.6" r="1.5" fill="#ffffff"/>
+    <path d="M24 31.4v5.4" stroke="url(#${k}-g)" stroke-width="3" stroke-linecap="round"/>
+    <path d="M16.4 40.4h15.2l-1 3.2c-.3 1-1.2 1.6-2.2 1.6H19.6c-1 0-1.9-.6-2.2-1.6Z" fill="url(#${k}-g)"/>
+    <path d="M24 16.4c2.6 2 4 4.4 4 7s-1.4 5-4 7c-2.6-2-4-4.4-4-7s1.4-5 4-7Z" fill="url(#${k}-b)" opacity=".55"/>
+    <path d="M10.4 13.9c1.6 4 4.4 6.8 8.4 8.4M37.6 13.9c-1.6 4-4.4 6.8-8.4 8.4" stroke="url(#${k}-b)" stroke-width="1.6" fill="none" opacity=".6" stroke-linecap="round"/>
+    ${spark(35.4, 12.4, 3.2, '#fffbe6', 0.95)}
+    ${spark(12.4, 22.4, 2.2, '#e8f4ff', 0.75)}
+    ${spark(30.4, 37.4, 1.8, '#fff6d0', 0.65)}
+  `);
+
+  ITEM.infinity_laurel = (k) => svg(k, [
+    METAL.gold(`${k}-g`),
+    L(`${k}-a`, [[0, '#fffbe6'], [0.22, '#ffe27a'], [0.52, '#d9a93f'], [0.8, '#8a5e14'], [1, '#3a2404']], 0, 0, 1, 1),
+    L(`${k}-b`, [[0, '#ffffff'], [0.3, '#e8d0ff'], [0.7, '#a86bff'], [1, '#4a1a8a']], 0, 0, 1, 1),
+    R(`${k}-core`, [[0, '#ffffff', 0.98], [0.3, '#fff6d0', 0.85], [0.68, '#e8c8ff', 0.45], [1, '#4a1a8a', 0]]),
+    R(`${k}-h`, [[0, '#ffe9a8', 0.62], [0.55, '#ffc95c', 0.2], [1, '#3a2404', 0]]),
+  ], `
+    ${shadow(12)}
+    <ellipse cx="24" cy="24" rx="21" ry="21" fill="url(#${k}-h)"/>
+    <ellipse cx="24" cy="24" rx="16.4" ry="16.4" fill="url(#${k}-halo)" opacity=".65"/>
+    <path d="M24 6.4c9.6 0 17.4 7.8 17.4 17.4S33.6 41.2 24 41.2 6.6 33.4 6.6 23.8" fill="none" stroke="url(#${k}-a)" stroke-width="2.6" stroke-linecap="round"/>
+    <path d="M24 6.4c-6.2 0-11.4 3.2-14.4 8" fill="none" stroke="url(#${k}-a)" stroke-width="2.6" stroke-linecap="round"/>
+    <g fill="url(#${k}-a)">
+      <path d="M11.4 11.4c3.2-.6 5.6.6 7 3.2-3 1-5.6.2-7-3.2Z"/>
+      <path d="M8.6 17.4c3.2.2 5.4 1.8 6.2 4.6-3.2.4-5.4-.8-6.2-4.6Z"/>
+      <path d="M7.4 24.4c3.2.8 5.2 2.8 5.6 5.6-3.2 0-5.2-1.6-5.6-5.6Z"/>
+      <path d="M36.6 11.4c-3.2-.6-5.6.6-7 3.2 3 1 5.6.2 7-3.2Z"/>
+      <path d="M39.4 17.4c-3.2.2-5.4 1.8-6.2 4.6 3.2.4 5.4-.8 6.2-4.6Z"/>
+      <path d="M40.6 24.4c-3.2.8-5.2 2.8-5.6 5.6 3.2 0 5.2-1.6 5.6-5.6Z"/>
+      <path d="M37.6 32.4c-3.2-.8-5.8-.2-7.6 2 2.8 1.6 5.6 1 7.6-2Z"/>
+      <path d="M10.4 32.4c3.2-.8 5.8-.2 7.6 2-2.8 1.6-5.6 1-7.6-2Z"/>
+    </g>
+    <path d="M18.4 25.4c-2-2.6-4.4-3.6-6.4-2.8-2 .8-2.6 3.4-1.2 5.4 1.4 2 4 2.4 6.4 1.2l6.8-3.8c2.4-1.2 5-0.8 6.4 1.2 1.4 2 .8 4.6-1.2 5.4-2 .8-4.4-.2-6.4-2.8" fill="none" stroke="url(#${k}-b)" stroke-width="2.4" stroke-linecap="round"/>
+    <circle cx="24" cy="24" r="3.4" fill="url(#${k}-core)"/>
+    <circle cx="24" cy="24" r="1.6" fill="#ffffff"/>
+    ${spark(35.4, 10.4, 3.2, '#fffbe6', 0.95)}
+    ${spark(12.4, 34.4, 2.2, '#e8d0ff', 0.75)}
+    ${spark(31.4, 37.4, 1.6, '#fff6d0', 0.6)}
   `);
 
   /* ══════════════════════════════════════════════════════════

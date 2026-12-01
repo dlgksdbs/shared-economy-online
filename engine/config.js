@@ -358,7 +358,8 @@ const MM_GOLD_TARGET = 160000000;    // 이만큼 보충해 깊은 매수 호가
 const MM_FUND_TIER = 1;              // player.fundTier — 기존 세계 한 번 자금 보충 표시
 const MM_BACKSTOP_MAX_G = 300000000; // 시장가 잔량을 풀이 즉시 받아주는 주문당 상한
 const MM_BACKSTOP_SLIP = 0.004;      // 잔량 체결 가격 슬리피지(±0.4%)
-const PRUNE_EVERY = 300;             // 종료 주문 정리 주기(초) — 400명·깊은 호가 시대에는 5분에 한 번이면 충분(틱 스파이크 감소)
+const PRUNE_EVERY = 180;             // 종료 주문 정리 주기(초) — 오래된 호가 회수의 안전망
+const MM_KEEP_BAND = 0.024;          // 시세에서 이만큼(±) 벗어난 풀 호가는 회수(호가 적체 방지)
 const HISTORY_EVERY = 5;           // 초 단위 시세 샘플링 주기 (차트)
 const HISTORY_POINTS = 72;         // 보관·전송하는 시세 포인트 수 (5초 × 72 = 6분)
 
@@ -390,7 +391,7 @@ const RICH_TOPUP_TIER = 2;        // player.richTier 가 이 값이면 이미 �
 const AI_TICK_BUDGET_MS = 26;
 const AI_MIN_TICK_PER_SEC = 24;   // 자동 감속 시에도 보장하는 초당 AI 행동 수
 const AI_NEWCOMER_GOLD = 0.5;     // 기존 세계에 새로 합류하는 AI의 시작 골드 배율(시장 충격 완화)
-const MM_ORDER_PER_SYMBOL = 60;   // 유동성 풀이 종목당 유지하는 최대 미체결 주문 수(초과분은 오래된 것부터 회수)
+const MM_ORDER_PER_SYMBOL = 36;   // 유동성 풀이 종목당 유지하는 최대 미체결 주문 수(초과분은 오래된 것부터 회수)
 
 // 종합 성능 점수(Power Score) 가중치
 const POWER_WEIGHT = { income: 40, reputation: 1.2, fee: 110 };
@@ -403,7 +404,7 @@ module.exports = {
   AI_ITEM_CAP, AI_ORDER_CAP, AI_LISTING_CAP, AI_CRAFT_COST_CAP,
   ENH_INCOME, ENH_INCOME_PASSIVE, ENH_REP, ENH_REP_PASSIVE, ENH_BONUS, ENH_BONUS_CAP, ENH_FEE, ENH_STEP, ENH_VALUE_STEP,
   AI_TARGET_COUNT, AI_TICK_PER_SEC, AI_TICK_BUDGET_MS, AI_MIN_TICK_PER_SEC, AI_NEWCOMER_GOLD, MM_ORDER_PER_SYMBOL, POWER_WEIGHT,
-  MM_LADDER_LEVELS, MM_LEVEL_MULT, MM_EDGE, MM_REFRESH_EVERY, MM_SEED_GOLD, MM_GOLD_FLOOR, MM_GOLD_TARGET, MM_FUND_TIER, MM_BACKSTOP_MAX_G, MM_BACKSTOP_SLIP, RICH_TOPUP_TIER, PRUNE_EVERY,
+  MM_LADDER_LEVELS, MM_LEVEL_MULT, MM_EDGE, MM_REFRESH_EVERY, MM_SEED_GOLD, MM_GOLD_FLOOR, MM_GOLD_TARGET, MM_FUND_TIER, MM_BACKSTOP_MAX_G, MM_BACKSTOP_SLIP, RICH_TOPUP_TIER, PRUNE_EVERY, MM_KEEP_BAND,
   BOOK_LEVEL_NOTIONAL, BOOK_MIN_QTY, BOOK_MAX_QTY, BOOK_ASK_LEVELS, BOOK_BID_LEVELS, MISSING_SLIP_MAX,
   HISTORY_EVERY, HISTORY_POINTS,
 };

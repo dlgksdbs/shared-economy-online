@@ -435,7 +435,7 @@ class World {
       for (const side of ['bids', 'asks']) {
         for (const o of [...book[side]]) {
           if (o.ownerId !== mm.id) continue;
-          const far = side === 'asks' ? o.price > mid * (1 + edge + 0.035) : o.price < mid * (1 - edge - 0.035);
+          const far = side === 'asks' ? o.price > mid * (1 + edge + C.MM_KEEP_BAND) : o.price < mid * (1 - edge - C.MM_KEEP_BAND);
           if (far) this.cancelOrder(mm.id, o.id, true);
         }
       }

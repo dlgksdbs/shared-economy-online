@@ -2276,3 +2276,22 @@ html { scroll-padding-bottom: 64px; }
 .material.zero .mn { color: #66738a; }
 .material.zero .mv { color: #748095; font-weight: 700; }
 .material.zero .mic { opacity: 0.6; }
+
+/* v17.7 — 재료 칩: 바탕은 중립, 부족/충족은 수치 색으로만 (재료 32종 카드가 붉게 뒤덮이지 않게) */
+.mat-chip {
+  background: rgba(255, 255, 255, 0.03);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.03);
+}
+.mat-chip.lack {
+  color: #8e8894;
+  background: rgba(255, 255, 255, 0.028);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.03);
+}
+.mat-chip.lack .mc-n b { color: #ff8f9a; }
+.mat-chip.lack .mc-ico { opacity: 0.72; }
+.mat-chip.ok {
+  color: #8ba79a;
+  background: rgba(61, 220, 151, 0.045);
+  box-shadow: inset 0 0 0 1px rgba(61, 220, 151, 0.08);
+}
+.mat-chip.ok .mc-n b { color: #7ee7a8; }

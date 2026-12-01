@@ -189,7 +189,9 @@ function equipBest(w, agent) {
   const cur = w.guildOf(agent);
   const next = C.GUILDS.find((g) => g.tier > (cur ? cur.tier : 0));
   const chasing = !!(next && w.reputationOf(agent) >= next.minRep * 0.65);
-  const scoreOf = (it) => U.itemValue(it, w) + (chasing ? U.itemReputation(it) * 600 : 0);
+  // 명성 장신구를 항상 조금은 챙기고, 다음 길드가 가까우면 더 무겁게 본다.
+  const repWeight = chasing ? 600 : 120;
+  const scoreOf = (it) => U.itemValue(it, w) + U.itemReputation(it) * repWeight;
   const equipped = owned.filter((it) => it.equipped).sort((a, b) => scoreOf(a) - scoreOf(b));
   const free = owned.filter((it) => !it.equipped).sort((a, b) => scoreOf(b) - scoreOf(a));
   while (agent.equipped.length < slots && free.length) {

@@ -1,5 +1,5 @@
 'use strict';
-/* 라이브 1.4 검증 — AI 300명·상위 길드 승급 · 틱/응답 성능 · 성능/비교 배지 · 판매 완료 배너 · 궁극 유물 · 하단 흰 줄(여러 뷰포트) */
+/* 라이브 1.5 검증 — AI 370명(부자형 포함)·상위 길드 승급 · 틱/응답 성능 · 성능/비교 배지 · 판매 완료 배너 · 궁극 유물 · 하단 흰 줄(여러 뷰포트) */
 const fs = require('fs');
 const path = require('path');
 
@@ -29,13 +29,14 @@ const ok = (cond, name, extra) => {
 
   const health = await fetch(URL.replace(/\/$/, '') + '/healthz').then((r) => r.json());
   ok(health.ok === true, 'GET /healthz 정상', health);
-  ok(health.ais === 300, `AI ${health.ais}명`, health.ais);
+  ok(health.ais === 370, `AI ${health.ais}명 (부자형 20명 포함)`, health.ais);
+  ok(health.version === '1.5.0', `버전 ${health.version}`, health.version);
   ok(health.humans >= 3, `사람 계정 ${health.humans}명 (보존 확인)`, health.humans);
   ok(health.loadedFrom === 'world' || health.loadedFrom === 'seed', '영구 저장본에서 부팅', health.loadedFrom);
   ok(health.saved === true && health.dataDir === '/app/data', '볼륨(/app/data)에 저장 중', { dataDir: health.dataDir, saved: health.saved });
   ok(health.tick > 47000, `세계 틱 ${health.tick} (초기화되지 않음)`, health.tick);
 
-  // 1초 틱 예산과 응답 지연 — 300명 세계의 성능 계측
+  // 1초 틱 예산과 응답 지연 — 370명 세계의 성능 계측
   ok(health.tickMs != null && health.tickMs < 50, `1초 틱 ${health.tickMs}ms (50ms 이내)`, health);
   ok(health.ai && health.ai.perSec >= 60, `초당 AI 행동 ${health.ai && health.ai.perSec}회`, health.ai);
   const tState = Date.now();

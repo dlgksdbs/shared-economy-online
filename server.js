@@ -127,7 +127,12 @@ app.get('/asset-version', (req, res) => {
 
 app.get('/healthz', (req, res) => {
   const humans = [...world.players.values()].filter((p) => p.kind === 'human').length;
-  const ais = [...world.players.values()].filter((p) => p.kind === 'ai').length;
+  const aisPlayers = [...world.players.values()].filter((p) => p.kind === 'ai');
+  const ais = aisPlayers.length;
+  // 성향별 인원 — 부자형(rich) 포함 로스터가 실제 세계에 반영됐는지 바로 확인한다
+  const dispositions = {};
+  for (const k of Object.keys(C.DISPOSITIONS)) dispositions[k] = 0;
+  for (const p of aisPlayers) dispositions[p.disposition] = (dispositions[p.disposition] || 0) + 1;
   res.json({
     ok: true, name: 'aurelia-exchange', version: '1.5.0', assetVersion: ASSET_VERSION,
     uptime: Math.floor(process.uptime()), tick: world.tick,
@@ -142,6 +147,7 @@ app.get('/healthz', (req, res) => {
     aiCostMs: world.aiCostMs ? Math.round(world.aiCostMs * 1000) / 1000 : null,
     // 길드 단계별 멤버 수 — 상위 길드에 AI가 올라오는지 바로 확인한다
     guildMembers: C.GUILDS.map((g) => ({ tier: g.tier, id: g.id, members: (world.guilds[g.id] || { members: [] }).members.length })),
+    dispositions,
     dataDir: DATA_DIR, saved: fs.existsSync(WORLD_FILE), loadedFrom: restoredFrom,
   });
 });

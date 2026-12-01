@@ -1131,8 +1131,11 @@ class World {
           try { agentsModule.aiTick(this, agent); } catch (e) { /* AI 격리 */ }
         }
         const ms = Number(process.hrtime.bigint() - t0) / 1e6;
-        const perAction = ms / perSec;
-        this.aiCostMs = this.aiCostMs > 0 ? this.aiCostMs * 0.82 + perAction * 0.18 : perAction;
+        // 예산을 크게 넘긴 틱(GC·일시 정지)은 비용 추정에서 빼서, 한 번의 튐으로 활동량이 줄지 않게 한다.
+        if (ms <= C.AI_TICK_BUDGET_MS * 1.2) {
+          const perAction = ms / perSec;
+          this.aiCostMs = this.aiCostMs > 0 ? this.aiCostMs * 0.82 + perAction * 0.18 : perAction;
+        }
         this.aiStats = { perSec, target, lastMs: U.round(ms, 2), costMs: U.round(this.aiCostMs, 3) };
       }
     }

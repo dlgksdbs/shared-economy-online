@@ -121,7 +121,7 @@ function compareBadge(it, s) {
   const slots = s.me.slots || 3;
   const gain = (it.income || 0);
   if (eq.length < slots) {
-    return `<span class="cmp-badge cmp-empty">★ 빈 슬롯 장착 가능 (+${incomeTxt(gain)}/s)</span>`;
+    return `<span class="cmp-badge cmp-empty">★ 빈 슬롯 장착 가능</span>`;
   }
   const worst = eq.reduce((lo, x) => ((x.income || 0) < (lo.income || 0) ? x : lo), eq[0]);
   const d = Math.round((gain - (worst.income || 0)) * 100) / 100;
@@ -1095,27 +1095,27 @@ function drawChart(m) {
     ctx.lineTo(xs[0], plotB);
     ctx.closePath();
     const g = ctx.createLinearGradient(0, padTop, 0, plotB);
-    g.addColorStop(0, colorSoft + '0.42)');
-    g.addColorStop(0.45, colorSoft + '0.15)');
+    g.addColorStop(0, colorSoft + '0.30)');
+    g.addColorStop(0.45, colorSoft + '0.10)');
     g.addColorStop(1, colorSoft + '0)');
     ctx.fillStyle = g;
     ctx.fill();
 
     // ── 메인 라인 (글로우 + 이중 스트로크) ──
     ctx.save();
-    ctx.shadowColor = colorSoft + '0.7)';
-    ctx.shadowBlur = 12;
+    ctx.shadowColor = colorSoft + '0.45)';
+    ctx.shadowBlur = 9;
     ctx.beginPath();
     smoothLine(ctx, xs, ys);
     ctx.strokeStyle = color;
-    ctx.lineWidth = 2.2;
+    ctx.lineWidth = 1.9;
     ctx.lineJoin = 'round';
     ctx.stroke();
     ctx.restore();
     ctx.beginPath();
     smoothLine(ctx, xs, ys);
-    ctx.strokeStyle = 'rgba(255,255,255,0.35)';
-    ctx.lineWidth = 0.8;
+    ctx.strokeStyle = 'rgba(255,255,255,0.18)';
+    ctx.lineWidth = 0.7;
     ctx.stroke();
   } else {
     // ── 캔들스틱 ──
@@ -1168,8 +1168,8 @@ function drawChart(m) {
   // ── 이동평균선 ──
   if (CHART.inds.ma) {
     const sets = [
-      { n: 7, color: 'rgba(240,201,107,0.9)' },
-      { n: 21, color: 'rgba(90,169,255,0.85)' },
+      { n: 7, color: 'rgba(240,201,107,0.75)' },
+      { n: 21, color: 'rgba(110,170,245,0.72)' },
     ];
     for (const st of sets) {
       ctx.beginPath();
@@ -1208,8 +1208,8 @@ function drawChart(m) {
       const bhh = Math.max(1.4, norm * (baseY - volTop));
       const x0 = (X(b.i) + X(Math.min(pts.length - 1, b.i + b.n - 1))) / 2;
       const gr = ctx.createLinearGradient(0, baseY - bhh, 0, baseY);
-      if (b.rise) { gr.addColorStop(0, 'rgba(61,220,151,0.62)'); gr.addColorStop(1, 'rgba(61,220,151,0.16)'); }
-      else { gr.addColorStop(0, 'rgba(255,92,108,0.58)'); gr.addColorStop(1, 'rgba(255,92,108,0.14)'); }
+      if (b.rise) { gr.addColorStop(0, 'rgba(61,220,151,0.48)'); gr.addColorStop(1, 'rgba(61,220,151,0.10)'); }
+      else { gr.addColorStop(0, 'rgba(255,92,108,0.44)'); gr.addColorStop(1, 'rgba(255,92,108,0.09)'); }
       ctx.fillStyle = gr;
       ctx.fillRect(x0 - bw / 2, baseY - bhh, bw, bhh);
     }
@@ -1222,29 +1222,27 @@ function drawChart(m) {
   const yLast = Y(lastP);
   ctx.save();
   ctx.setLineDash([4, 4]);
-  ctx.strokeStyle = colorSoft + '0.55)';
+  ctx.strokeStyle = colorSoft + '0.38)';
   ctx.lineWidth = 1;
   ctx.beginPath(); ctx.moveTo(0, yLast); ctx.lineTo(plotR, yLast); ctx.stroke();
   ctx.restore();
   const badgeTxt = priceFmt(lastP);
-  ctx.font = '800 10px -apple-system, "Noto Sans KR", sans-serif';
-  const btw = ctx.measureText(badgeTxt).width + 12;
+  ctx.font = '800 9.5px -apple-system, "Noto Sans KR", sans-serif';
+  const btw = ctx.measureText(badgeTxt).width + 14;
   const bx = w - btw - 1;
   const by = Math.max(1, Math.min(h - 17, yLast - 8.5));
-  const bg2 = ctx.createLinearGradient(bx, by, bx + btw, by + 17);
-  if (up) { bg2.addColorStop(0, '#2ee59a'); bg2.addColorStop(1, '#0f8a5f'); }
-  else { bg2.addColorStop(0, '#ff6d7c'); bg2.addColorStop(1, '#a01830'); }
   ctx.save();
-  ctx.shadowColor = colorSoft + '0.5)';
-  ctx.shadowBlur = 8;
-  ctx.fillStyle = bg2;
-  roundRectPath(ctx, bx, by, btw, 17, 4.5);
+  ctx.fillStyle = up ? 'rgba(38,70,58,0.92)' : 'rgba(74,32,40,0.92)';
+  roundRectPath(ctx, bx, by, btw, 16, 5);
   ctx.fill();
+  ctx.strokeStyle = colorSoft + '0.55)';
+  ctx.lineWidth = 1;
+  ctx.stroke();
   ctx.restore();
-  ctx.fillStyle = '#06170f';
+  ctx.fillStyle = up ? '#8df4c2' : '#ffa8b2';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(badgeTxt, bx + btw / 2, by + 9);
+  ctx.fillText(badgeTxt, bx + btw / 2, by + 8.5);
 
   // ── 끝점 (정적 발광 + CSS 펄스 마커) ──
   const lx = X(pts.length - 1), ly = Y(lastP);
@@ -1264,8 +1262,8 @@ function drawChart(m) {
 
   // ── 고가/저가 기준선 ──
   ctx.save();
-  ctx.setLineDash([2, 5]);
-  ctx.strokeStyle = 'rgba(255,255,255,0.13)';
+  ctx.setLineDash([1, 4]);
+  ctx.strokeStyle = 'rgba(255,255,255,0.08)';
   ctx.lineWidth = 1;
   for (const v of [hi, lo]) {
     const y = Y(v);
@@ -1628,9 +1626,9 @@ function listingCard(l, s) {
   const afford = l.price <= s.me.gold;
   const ratio = it.value ? l.price / it.value : 1;
   const diff = Math.round((ratio - 1) * 100);
-  const deal = diff <= -8 ? { cls: 'deal-low', text: `🔥 급매 ${diff}%` }
-    : diff >= 8 ? { cls: 'deal-high', text: `💎 고가 +${diff}%` }
-      : { cls: 'deal-fair', text: '시세 적정' };
+  const deal = diff <= -8 ? { cls: 'deal-low', text: `▼ 급매 ${diff}%` }
+    : diff >= 8 ? { cls: 'deal-high', text: `▲ 고가 +${diff}%` }
+      : { cls: 'deal-fair', text: '· 시세 적정' };
   return `
   <div class="mcard ${gradeCls(gr.name)}" data-grade="${gr.name}" style="${gradeStyle(gr.color)}">
     <div class="ico">${ico('item', it.type, def.icon)}</div>
@@ -1647,12 +1645,12 @@ function listingCard(l, s) {
       ${compareBadge(it, s)}
       <div class="mmeta">
         <span class="deal-tag ${deal.cls}">${deal.text}</span>
-        <span class="value-tag">적정 ${compact(it.value)}G</span>
-        <span class="seller">${disp ? `<span class="disp" style="background:${disp.color}">${disp.short}</span>` : ''}${esc(l.seller)}</span>
+        <span class="value-tag">기준 ${compact(it.value)}G</span>
+        <span class="seller">${disp ? `<span class="disp" style="--dc:${disp.color}">${disp.short}</span>` : ''}${esc(l.seller)}</span>
       </div>
     </div>
     <div class="right">
-      <div class="price">${priceFmt(l.price)}<span style="font-size:9px;color:var(--dim)"> G</span></div>
+      <div class="price">${priceFmt(l.price)}<span class="pu">G</span></div>
       <button class="buy-btn" data-act="buyListing" data-id="${l.id}" ${mineListing || !afford ? 'disabled' : ''}>${mineListing ? '내 매물' : afford ? '구매' : '골드 부족'}</button>
     </div>
   </div>`;
@@ -1812,7 +1810,7 @@ function renderCraft(s) {
   $('#recipes').innerHTML = recipes.map(([key, r]) => {
     const mats = r.recipe.map((m) => {
       const have = s.me.inv[m.key] || 0;
-      return `<span class="mat-chip ${have >= m.qty ? 'ok' : 'lack'}"><span class="mc-ico">${ico('mat', m.key, m.icon)}</span>${m.name} ${num(have)}/${num(m.qty)}</span>`;
+      return `<span class="mat-chip ${have >= m.qty ? 'ok' : 'lack'}"><span class="mc-ico">${ico('mat', m.key, m.icon)}</span><span class="mc-name">${m.name}</span><span class="mc-n"><b>${num(have)}</b>/${num(m.qty)}</span></span>`;
     }).join('');
     const can = r.recipe.every((m) => (s.me.inv[m.key] || 0) >= m.qty);
     const ult = key === 'aurelia_relic';
@@ -1847,7 +1845,7 @@ function renderCraft(s) {
     topEl.innerHTML = ranked.length ? `<div class="ct-title">100% +0강 기준 최강 장신구</div>` + ranked.map((v) => {
       const m = meta(v.key);
       return `<button class="ct-row ${v.rank === 1 ? 'on' : ''}" data-craft-jump="${v.key}">
-        <span class="ct-rank">${v.rank === 1 ? '🏆' : v.rank}</span>
+        <span class="ct-rank">${v.rank === 1 ? '1' : v.rank}</span>
         <span class="ct-ico">${ico('item', v.key, m.icon)}</span>
         <span class="ct-name">${esc(m.name)}</span>
         <span class="ct-pw">⚡ ${compact(v.power)}</span>
@@ -1991,10 +1989,9 @@ function renderAssets(s) {
     const pend = pendingBy[m.key] || 0;
     const fresh = have > 0 && isFresh(state.newMats, m.key);
     return `<div class="material${fresh ? ' fresh' : ''}${pend ? ' waiting' : ''}">
-      <div class="mn"><span class="mic">${ico('mat', m.key, m.icon)}</span>${esc(m.name)}${fresh ? ' <span class="new-badge">NEW</span>' : ''}</div>
-      <div class="mv">${num(have)}</div>
+      <div class="mtop"><span class="mic">${ico('mat', m.key, m.icon)}</span><span class="mn">${esc(m.name)}${fresh ? ' <span class="new-badge">NEW</span>' : ''}</span></div>
+      <div class="mrow"><span class="mv">${num(have)}</span><span class="mval">≈ ${compact(have * m.last)} G</span></div>
       ${pend ? `<div class="mpend">+${num(pend)}개 미체결</div>` : ''}
-      <div class="mval">≈ ${compact(have * m.last)} G</div>
     </div>`;
   }).join('');
 
@@ -2143,7 +2140,7 @@ function renderGuild(s) {
       <span class="rn">
         <span class="kind-${r.kind}">${r.kind === 'ai' ? 'AI' : '나'}</span>
         ${esc(r.name)}
-        ${disp ? `<span class="disp" style="background:${disp.color}">${disp.short}</span>` : ''}
+        ${disp ? `<span class="disp" style="--dc:${disp.color}">${disp.short}</span>` : ''}
       </span>
       <span class="rg">${compact(r.gold)} G</span>
       <span class="rr">명성 ${compact(r.reputation)}</span>
@@ -2153,7 +2150,7 @@ function renderGuild(s) {
   const disps = s.dispositions || {};
   $('#ai-legend').innerHTML = Object.entries(disps).map(([key, d]) => `
     <div class="legend-row">
-      <span class="disp" style="background:${d.color}">${d.short}</span>
+      <span class="disp" style="--dc:${d.color}">${d.short}</span>
       <b>${esc(d.name)}</b>
       <span>${esc(d.desc)}</span>
     </div>`).join('');
@@ -2297,6 +2294,8 @@ function openModal({ title, html, okText = '확인', cancelText = '취소', onOk
   $('#modal-title').textContent = title;
   $('#modal-body').innerHTML = html;
   $('#modal-ok').textContent = okText;
+  // 닫기 전용 확인 버튼은 골드 강조 대신 차분한 마감으로 (실제 실행 버튼만 골드)
+  $('#modal-ok').classList.toggle('soft', !!hideCancel && okText === '닫기');
   $('#modal-cancel').textContent = cancelText;
   $('#modal-cancel').classList.toggle('hidden', hideCancel);
   $('#modal').classList.remove('hidden');

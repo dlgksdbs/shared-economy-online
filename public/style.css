@@ -2334,3 +2334,30 @@ html { scroll-padding-bottom: 64px; }
   background: linear-gradient(180deg, rgba(240, 201, 107, 0.055), rgba(255, 255, 255, 0.012) 40%, rgba(0, 0, 0, 0.05));
 }
 .recipe.ultimate .rname { color: #ffe9b8; }
+
+/* v1.8.1 — 강화·품질 상향 결과 모달: 연타 편의 (잔량·다음 비용 즉시 갱신, 하단 큰 닫기) */
+.rc-stock {
+  display: flex; gap: 6px; margin-top: 8px;
+}
+.rc-stock .rs-item {
+  flex: 1; display: flex; flex-direction: column; gap: 1px;
+  padding: 7px 9px; border-radius: 10px;
+  background: rgba(255, 255, 255, 0.035);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+}
+.rc-stock .rs-item i { font-style: normal; font-size: 9px; color: var(--dim); }
+.rc-stock .rs-item b { font-size: 12px; color: #ffe9b8; font-variant-numeric: tabular-nums; }
+.rc-next {
+  margin-top: 8px; padding: 9px 10px; border-radius: 10px;
+  display: flex; flex-direction: column; gap: 2px;
+  background: linear-gradient(180deg, rgba(240, 201, 107, 0.08), rgba(255, 255, 255, 0.015));
+  border: 1px solid rgba(240, 201, 107, 0.22);
+}
+.rc-next > span { font-size: 9px; color: #d4b478; letter-spacing: 0.02em; }
+.rc-next > b { font-size: 12px; color: #ffe9b8; }
+.rc-next > i { font-style: normal; font-size: 9.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.rc-next.lack { border-color: rgba(255, 120, 130, 0.28); background: rgba(255, 90, 100, 0.06); }
+.rc-next.lack > b { color: #ff9aa4; }
+.modal-actions { margin-top: 14px; }
+.modal-actions .btn { min-height: 48px; font-size: 13px; font-weight: 800; border-radius: 12px; }
+.modal-actions #modal-ok:disabled { opacity: 0.5; }

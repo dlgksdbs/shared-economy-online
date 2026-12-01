@@ -307,6 +307,7 @@ function applyState(s) {
   renderTracker();
   renderActive();
   if (state.tab === 'assets') updateSellAllLabel(s);
+  refreshResultModal();
 }
 
 // ── 판매 완료 알림 ──────────────────────────────────
@@ -2327,6 +2328,7 @@ function openModal({ title, html, okText = '확인', cancelText = '취소', onOk
 
 function closeModal() {
   state.modal = null;
+  state.modalMeta = null;
   $('#modal').classList.add('hidden');
 }
 
@@ -2570,12 +2572,89 @@ function previewRows(before, after, mode) {
   }).join('');
 }
 
+// 강화/상향 결과 모달 — 닫지 않고 '한 번 더' 연타할 수 있게 잔량·다음 비용을 그 자리에서 보여준다.
+function myItemByUid(uid) {
+  const s = state.data;
+  if (!s || !s.me || !uid) return null;
+  return [...(s.me.equipped || []), ...(s.me.items || [])].find((i) => i.uid === uid) || null;
+}
+function stockBar(kind) {
+  const s = state.data;
+  const me = (s && s.me) || { gold: 0, inv: {} };
+  const gold = Math.round(me.gold || 0);
+  const stones = (me.inv && me.inv.enhance_stone) || 0;
+  const tickets = (me.inv && me.inv.quality_ticket) || 0;
+  return `<div class="rc-stock">
+    <span class="rs-item"><i>보유 골드</i><b>${compact(gold)}G</b></span>
+    ${kind === 'enhance'
+      ? `<span class="rs-item"><i>강화석</i><b>${num(stones)}개</b></span>`
+      : `<span class="rs-item"><i>상향권</i><b>${num(tickets)}장</b></span>`}
+  </div>`;
+}
+function nextEnhanceLine(it) {
+  if (!it) return '';
+  const cost = it.enhanceNext || enhanceCostOf(state.data, it);
+  const now = itemCalc(state.data, it);
+  const next = itemCalc(state.data, it, it.enh + 1);
+  const s = state.data;
+  const gold = (s && s.me && s.me.gold) || 0;
+  const stones = (s && s.me && s.me.inv && s.me.inv.enhance_stone) || 0;
+  const lack = gold < cost.gold || stones < cost.stones;
+  return `<div class="rc-next${lack ? ' lack' : ''}">
+    <span>다음 +${it.enh + 1}</span>
+    <b>${compact(cost.gold)}G · 강화석 ${num(cost.stones)}개</b>
+    <i>초당 ${now.income} → <b class="up">${next.income}</b> · 명성 +${now.rep} → <b class="up">+${next.rep}</b></i>
+  </div>`;
+}
+function nextUpgradeLine(it) {
+  if (!it) return '';
+  const s = state.data;
+  const tickets = (s && s.me && s.me.inv && s.me.inv.quality_ticket) || 0;
+  if (it.quality >= 100) return '<div class="rc-next lack"><span>품질 100%</span><b>이미 최고 품질입니다</b></div>';
+  const now = itemCalc(state.data, it);
+  const next = itemCalc(state.data, it, it.enh, Math.min(100, it.quality + 1));
+  return `<div class="rc-next${tickets < 1 ? ' lack' : ''}">
+    <span>다음 상향 (+1%)</span>
+    <b>품질 상향권 1장</b>
+    <i>품질 ${it.quality}% → <b class="up">${Math.min(100, it.quality + 1)}%</b> · 초당 ${now.income} → <b class="up">${next.income}</b></i>
+  </div>`;
+}
+function refreshResultModal() {
+  const meta = state.modalMeta;
+  if (!meta) return;
+  const it = myItemByUid(meta.uid);
+  if (!it) return;
+  const stock = document.querySelector('#modal-body .rc-stock');
+  if (stock) stock.outerHTML = stockBar(meta.kind);
+  const next = document.querySelector('#modal-body .rc-next');
+  if (next) next.outerHTML = (meta.kind === 'enhance' ? nextEnhanceLine(it) : nextUpgradeLine(it));
+  syncRepeatBtn(meta.kind, it);
+}
+function syncRepeatBtn(kind, it) {
+  const b = $('#modal-ok');
+  if (!b) return;
+  const s = state.data;
+  const me = (s && s.me) || { gold: 0, inv: {} };
+  if (kind === 'enhance') {
+    const cost = it.enhanceNext || enhanceCostOf(s, it);
+    const ok = me.gold >= cost.gold && ((me.inv && me.inv.enhance_stone) || 0) >= cost.stones;
+    b.disabled = !ok;
+    b.textContent = ok ? `한 번 더 강화 +${it.enh + 1}` : (me.gold < cost.gold ? '골드 부족' : '강화석 부족');
+  } else {
+    const maxed = it.quality >= 100;
+    const ok = !maxed && ((me.inv && me.inv.quality_ticket) || 0) >= 1;
+    b.disabled = !ok;
+    b.textContent = maxed ? '품질 100%' : ok ? '한 번 더 상향 (+1%)' : '상향권 부족';
+  }
+}
+
 function openEnhanceResult(r) {
   const it = r.item;
   if (!it) return;
   const pv = r.preview;
-  const cost = r.next || {};
   const eq = !!it.equipped;
+  state.modalMeta = { kind: 'enhance', uid: it.uid };
+  const cur = myItemByUid(it.uid) || it;
   openModal({
     title: '강화 성공',
     html: `<div class="result-card ${gradeCls(it.grade)}" style="${gradeStyle(it.gradeColor)}">
@@ -2584,14 +2663,17 @@ function openEnhanceResult(r) {
       <div class="rc-name">${esc(it.typeName)} <span class="enh big pop">+${it.enh}</span></div>
       <div class="qbar big" style="${gradeStyle(it.gradeColor)}"><i style="width:${it.quality}%"></i></div>
       <div class="rc-quality" style="color:${it.gradeColor}">${it.grade} ${it.quality}% · ${esc(it.passive.name)}</div>
+      ${stockBar('enhance')}
       <div class="rc-rows">${pv ? previewRows(pv.before, pv.after, eq ? 'player' : 'item') : ''}
         <div><span>적정가</span><b class="gold">${compact(it.value)}G</b></div>
-        <div><span>다음 강화</span><b>${compact(cost.gold || 0)}G · 강화석 ${cost.stones || 0}개</b></div>
       </div>
+      ${nextEnhanceLine(cur)}
       ${eq ? '' : '<div class="rc-note">미착용 상태 — 장착하면 위 수치가 내 능력치에 반영됩니다</div>'}
     </div>`,
-    okText: '닫기', hideCancel: true,
+    okText: '한 번 더 강화', cancelText: '닫기',
+    onOk: () => { sendAction('enhance', { uid: it.uid }); return false; },
   });
+  syncRepeatBtn('enhance', cur);
   resultFx(it, 'enhance');
 }
 
@@ -2600,6 +2682,8 @@ function openUpgradeResult(r) {
   if (!it) return;
   const pv = r.preview;
   const eq = !!it.equipped;
+  state.modalMeta = { kind: 'upgrade', uid: it.uid };
+  const cur = myItemByUid(it.uid) || it;
   openModal({
     title: '품질 상향 성공',
     html: `<div class="result-card ${gradeCls(it.grade)}" style="${gradeStyle(it.gradeColor)}">
@@ -2608,13 +2692,17 @@ function openUpgradeResult(r) {
       <div class="rc-name">${esc(it.typeName)} <span class="grade-badge ${gradeCls(it.grade)}" style="color:${it.gradeColor}">${it.grade}</span></div>
       <div class="qbar big" style="${gradeStyle(it.gradeColor)}"><i style="width:${it.quality}%"></i></div>
       <div class="rc-quality pop" style="color:${it.gradeColor}">품질 ${pv ? pv.before.quality : it.quality}% → ${it.quality}% (+${r.gain})</div>
+      ${stockBar('upgrade')}
       <div class="rc-rows">${pv && eq ? previewRows(pv.before, pv.after, 'player') : ''}
         <div><span>적정가</span><b class="gold">${compact(it.value)}G</b></div>
       </div>
-      ${eq ? '' : '<div class="rc-note">미착용 상태 — 장착하면 위 수치가 내 능력치에 반영됩니다</div>'}
+      ${nextUpgradeLine(cur)}
+      ${eq ? '' : '<div class="rc-note">미착용 상태 — 장착하면 위 수치가 내 능력치에 반영된다</div>'}
     </div>`,
-    okText: '닫기', hideCancel: true,
+    okText: '한 번 더 상향 (+1%)', cancelText: '닫기',
+    onOk: () => { sendAction('upgrade', { uid: it.uid }); return false; },
   });
+  syncRepeatBtn('upgrade', cur);
   resultFx(it, 'upgrade');
 }
 

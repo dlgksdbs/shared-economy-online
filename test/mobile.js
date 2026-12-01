@@ -613,8 +613,17 @@ async function pickSymbol(page, key) {
   }));
   ok(enhModal.open && enhModal.title === '강화 성공', '강화 성공 모달', enhModal.title);
   ok(/명성/.test(enhModal.body) && /초당/.test(enhModal.body) && /→/.test(enhModal.body), '강화 전/후 명성·초당 골드 표시', enhModal.body.slice(0, 140));
+  const enhRepeat = await page.evaluate(() => ({
+    ok: document.querySelector('#modal-ok').textContent.trim(),
+    cancel: document.querySelector('#modal-cancel').textContent.trim(),
+    stock: (document.querySelector('.rc-stock') || {}).textContent || '',
+    next: (document.querySelector('.rc-next') || {}).textContent || '',
+  }));
+  ok(/(한 번 더 강화|강화석 부족|골드 부족)/.test(enhRepeat.ok) && enhRepeat.cancel === '닫기', '강화 모달에서 연속 강화·닫기 버튼', enhRepeat);
+  ok(/보유 골드/.test(enhRepeat.stock) && /강화석/.test(enhRepeat.stock), '강화 모달 잔량 표시', enhRepeat.stock.slice(0, 60));
+  ok(/다음 \+/.test(enhRepeat.next) && /강화석/.test(enhRepeat.next), '강화 모달 다음 단계 비용', enhRepeat.next.slice(0, 60));
   await shot(page, path.join(OUT, '13-enhance-result.png'));
-  await page.click('#modal-ok');
+  await page.click('#modal-cancel');
   await sleep(300);
 
   // 빈 슬롯 터치 → 장착 목록
@@ -622,7 +631,7 @@ async function pickSymbol(page, key) {
   // 앞 단계 모달이 늦게 떠 있으면 먼저 닫는다 (느린 기기 대비)
   await page.evaluate(() => {
     const m = document.querySelector('#modal');
-    if (m && !m.classList.contains('hidden')) document.querySelector('#modal-ok').click();
+    if (m && !m.classList.contains('hidden')) (document.querySelector('#modal-cancel') || document.querySelector('#modal-ok')).click();
   });
   await sleep(250);
   await tap(page, '#equipped .slot-empty');

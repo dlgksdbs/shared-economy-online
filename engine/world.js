@@ -282,7 +282,20 @@ class World {
       if (want && p.disposition !== want) { p.disposition = want; synced += 1; }
     }
     if (synced > 0) this.dirty = true;
-    // 2) 인원 보충 — 이미 있는 AI 이름은 건너뛰고 모자란 만큼만 새로 세운다
+    // 2) 부자형은 신규 합류 감액 없이 처음부터 큰 자금을 들고 온다(사용자 요청: 5,000만~1억 2,000만 G).
+    //    기존 세계에 감액된 자금으로 들어와 있던 부자형은 한 번만 범위 하한까지 채워 준다(재부팅마다 반복 금지).
+    let topped = 0;
+    for (const p of this.players.values()) {
+      if (p.kind !== 'ai' || p.disposition !== 'rich' || p.richBooted) continue;
+      const low = (C.AI_START_GOLD.rich || [50000000])[0];
+      if (p.gold < low) { p.gold = low; topped += 1; }
+      p.richBooted = true;
+    }
+    if (topped > 0) {
+      this.log(`${topped}명의 큰손이 자금을 더 끌어와 상단에 올랐습니다`, 'system');
+      this.dirty = true;
+    }
+    // 3) 인원 보충 — 이미 있는 AI 이름은 건너뛰고 모자란 만큼만 새로 세운다
     const taken = new Set([...this.players.values()].filter((p) => p.kind === 'ai').map((p) => p.name));
     const ais = [...this.players.values()].filter((p) => p.kind === 'ai');
     let added = 0;
@@ -291,10 +304,11 @@ class World {
       if (taken.has(name)) continue;
       const range = C.AI_START_GOLD[disposition] || C.AI_START_GOLD.normal;
       // 기존 세계에 새로 합류하는 AI는 시작 골드를 줄여 받는다 — 한꺼번에 여러 명이 들어와도
-      // 시장에 풀리는 골드가 급증하지 않게 한다(창세기의 AI는 정상 범위).
+      // 시장에 풀리는 골드가 급증하지 않게 한다(창세기의 AI·부자형은 정상 범위).
+      const freshGold = disposition === 'rich' ? 1 : C.AI_NEWCOMER_GOLD;
       const p = {
-        id: 'ai_' + U.uid('a').slice(-8), name, kind: 'ai', disposition,
-        gold: Math.round((range[0] + this.rng() * (range[1] - range[0])) * C.AI_NEWCOMER_GOLD),
+        id: 'ai_' + U.uid('a').slice(-8), name, kind: 'ai', disposition, richBooted: disposition === 'rich',
+        gold: Math.round((range[0] + this.rng() * (range[1] - range[0])) * freshGold),
         inv: emptyInv(), items: [], equipped: [], guildId: null,
         orders: [], listings: [], createdAt: now(), lastActive: now(),
         incomeCache: 0, totalEarned: 0, totalSpent: 0, sells: 0, buys: 0,

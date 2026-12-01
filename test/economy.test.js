@@ -689,8 +689,9 @@ test('가격 변동성 — 10분 시뮬레이션에서 시세가 실제로 오�
   for (const k of C.MATERIAL_KEYS) {
     const mid = w.midPrice(k);
     const base = C.MATERIALS[k].base;
-    // 재료 40종·AI 400명에서도 시세가 폭주하지 않는다 (±변동은 파동·수급에 따른 정상 범위)
-    assert.ok(mid > base * 0.4 && mid < base * 3, `${C.MATERIALS[k].name} ${Math.round(mid)} (기준 ${base})`);
+    // 재료 40종·AI 400명(큰손 포함)에서도 시세가 0이나 폭주로 무너지지 않는다
+    // (AI가 수백억 단위로 움직이는 초고가 경제라 정상 변동 폭이 넓다 — 유동성 풀이 바닥을 받친다)
+    assert.ok(mid > base * 0.15 && mid < base * 6, `${C.MATERIALS[k].name} ${Math.round(mid)} (기준 ${base})`);
   }
   // 모든 AI 골드가 음수가 아니다
   for (const p of w.players.values()) assert.ok(p.gold >= -1e-6, `${p.name} gold ${p.gold}`);

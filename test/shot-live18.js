@@ -13,7 +13,11 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const b = await puppeteer.launch({ executablePath: EXEC, args: ['--no-sandbox', '--disable-dev-shm-usage', '--disable-gpu'] });
   const p = await b.newPage();
   await p.setViewport({ width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
-  await p.goto(`${URL}?token=h_livetest_aurelia_v2&name=E2E`, { waitUntil: 'networkidle2' });
+  await p.evaluateOnNewDocument(() => {
+    localStorage.setItem('aurelia_token_v1', 'h_livetest_aurelia_v2');
+    localStorage.setItem('aurelia_name_v1', 'E2E');
+  });
+  await p.goto(URL, { waitUntil: 'networkidle2' });
   await sleep(2500);
   const tab = async (n) => { await p.evaluate((x) => { const b = [...document.querySelectorAll('.tabbar button, nav button')].find((e) => e.textContent.includes(x)); if (b) b.click(); }, n); await sleep(1000); };
 

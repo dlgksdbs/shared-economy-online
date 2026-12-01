@@ -397,16 +397,16 @@ const AI_ROSTER = [
 
 // AI 초기 자금 (성향별)
 const AI_START_GOLD = {
-  normal: [2600000, 6200000],
-  greedy: [4200000, 9000000],
-  desperate: [400000, 950000],
-  collector: [6000000, 14000000],
-  artisan: [2800000, 7000000],
-  // 부자형(큰손) — 20명 시절(5,000만~1억 2,000만)보다 두 배 이상 큰 자금으로 시작한다.
-  // 라이브 세계에 이미 3억G대 자금을 쌓은 급전형 AI들이 있어, 큰손다운 위세를 보이도록 1억~2억 5,000만G.
-  // 세계 24시간 거래대금(약 570억G)의 10% 남짓만 새로 풀리는 수준이라 인플레는 감당 범위.
-  rich: [100000000, 250000000],
+  normal: [150000000, 400000000],
+  greedy: [250000000, 600000000],
+  desperate: [50000000, 150000000],
+  collector: [1000000000, 2500000000],
+  artisan: [800000000, 2000000000],
+  // 부자형(큰손) — 초월 유물(27억~161억G)을 실제로 사고 만들 수 있는 자금
+  rich: [5000000000, 12000000000],
 };
+// 기존 world.json AI 보유 골드 보충 (배포 직후 한 번) — 성향별 최소 보유액
+const AI_FUND_TIER = 1;
 
 // ── 거래소 호가창·시세 변동성 ──────────────────────────────
 // 호가 한 단계의 목표 금액(G)과 최소/최대 수량. 얇은 호가창 + 촘촘한 호가 단계가
@@ -425,11 +425,11 @@ const MM_LADDER_LEVELS = 9;          // 호가창 양쪽에 유지하는 호가 
 const MM_LEVEL_MULT = 2.1;          // 한 단계 잔량 배율(기본 bookLevelQty 의 2.1배)
 const MM_EDGE = 0.006;              // 최우선 호가에서 바깥으로 띄우는 간격
 const MM_REFRESH_EVERY = 2;          // 초 단위 호가 재보충 주기(얇아지면 1초마다)
-const MM_SEED_GOLD = 2500000000;     // 새 세계 유동성 풀 운영 자금 (T6 초고가 시대)
-const MM_GOLD_FLOOR = 300000000;     // 풀 자금이 이 아래로 떨어지면
-const MM_GOLD_TARGET = 1200000000;   // 이만큼 보충해 깊은 매수 호가를 계속 유지한다
-const MM_FUND_TIER = 2;              // player.fundTier — 기존 세계 한 번 자금 보충 표시
-const MM_BACKSTOP_MAX_G = 300000000; // 시장가 잔량을 풀이 즉시 받아주는 주문당 상한
+const MM_SEED_GOLD = 40000000000;    // 새 세계 유동성 풀 운영 자금 (초고가 시대)
+const MM_GOLD_FLOOR = 5000000000;    // 풀 자금이 이 아래로 떨어지면
+const MM_GOLD_TARGET = 20000000000;  // 이만큼 보충해 깊은 매수 호가를 계속 유지한다
+const MM_FUND_TIER = 3;              // player.fundTier — 기존 세계 한 번 자금 보충 표시
+const MM_BACKSTOP_MAX_G = 5000000000; // 시장가 잔량을 풀이 즉시 받아주는 주문당 상한
 const MM_BACKSTOP_SLIP = 0.004;      // 잔량 체결 가격 슬리피지(±0.4%)
 const PRUNE_EVERY = 180;             // 종료 주문 정리 주기(초) — 오래된 호가 회수의 안전망
 const MM_KEEP_BAND = 0.024;          // 시세에서 이만큼(±) 벗어난 풀 호가는 회수(호가 적체 방지)
@@ -464,7 +464,7 @@ const ENHANCE_GOLD_POW = 1.6;     // 단계가 오를수록 비싸지는 지수
 // 상위 길드(명성 12,000~500,000)까지 승급하는 순환이 돈다.
 // 수집형·부자형·전문 제작형은 '고급을 모으고 만드는' 역할이라 한 단계 더 높다.
 const AI_INCOME_MUL = {
-  normal: 3.0, greedy: 3.3, desperate: 2.4, collector: 5.0, artisan: 4.2, rich: 7.0,
+  normal: 12, greedy: 13, desperate: 9, collector: 25, artisan: 20, rich: 40,
 };
 // 성향별 보유 장신구 한도 — 부자형·수집형은 많이 모은다
 const AI_ITEM_CAP_BY_DISPO = { normal: 48, greedy: 48, desperate: 40, collector: 72, artisan: 56, rich: 96 };
@@ -498,7 +498,7 @@ module.exports = {
   AI_ITEM_CAP, AI_ORDER_CAP, AI_LISTING_CAP, AI_CRAFT_COST_CAP,
   ENHANCE_GOLD_BASE, ENHANCE_GOLD_POW,
   ENH_INCOME, ENH_INCOME_PASSIVE, ENH_REP, ENH_REP_PASSIVE, ENH_BONUS, ENH_BONUS_CAP, ENH_FEE, ENH_STEP, ENH_VALUE_STEP,
-  AI_INCOME_MUL, AI_ITEM_CAP_BY_DISPO,
+  AI_INCOME_MUL, AI_ITEM_CAP_BY_DISPO, AI_FUND_TIER,
   AI_TARGET_COUNT, AI_TICK_PER_SEC, AI_TICK_BUDGET_MS, AI_MIN_TICK_PER_SEC, AI_NEWCOMER_GOLD, MM_ORDER_PER_SYMBOL, POWER_WEIGHT,
   HARVEST_RATE_BASE, HARVEST_RATE_QUALITY, HARVEST_CAP,
   MM_LADDER_LEVELS, MM_LEVEL_MULT, MM_EDGE, MM_REFRESH_EVERY, MM_SEED_GOLD, MM_GOLD_FLOOR, MM_GOLD_TARGET, MM_FUND_TIER, MM_BACKSTOP_MAX_G, MM_BACKSTOP_SLIP, RICH_TOPUP_TIER, PRUNE_EVERY, MM_KEEP_BAND,

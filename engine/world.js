@@ -305,6 +305,7 @@ class World {
     this.thinBooks();
     this.stabilizeBook();
     this.ensureAiRoster();
+    this.ensureAiFunds();
     return this;
   }
 
@@ -354,7 +355,7 @@ class World {
       const freshGold = disposition === 'rich' ? 1 : C.AI_NEWCOMER_GOLD;
       const p = {
         id: 'ai_' + U.uid('a').slice(-8), name, kind: 'ai', disposition, richBooted: disposition === 'rich',
-        richTier: disposition === 'rich' ? C.RICH_TOPUP_TIER : 0,
+        richTier: disposition === 'rich' ? C.RICH_TOPUP_TIER : 0, aiFundTier: C.AI_FUND_TIER,
         gold: Math.round((range[0] + this.rng() * (range[1] - range[0])) * freshGold),
         inv: emptyInv(), items: [], equipped: [], guildId: null,
         orders: [], listings: [], createdAt: now(), lastActive: now(),
@@ -460,6 +461,27 @@ class World {
       this.log(`${def.name}이(가) 새 기준 ${def.base.toLocaleString('ko-KR')}G로 개편되었습니다`, 'system');
       this.dirty = true;
     }
+  }
+
+  // ── AI 자금 보충 (기존 world.json 마이그레이션) ────────
+  // T6·초월 유물 가격이 수억~수십억 G로 오르면서, 예전에 쌓아 둔 AI 골드로는 거래가 막힌다.
+  // 세계를 한 번만(aiFundTier) 성향별 최소 보유액까지 채워, 배포 직후부터 T6·초월 유물
+  // 시장이 실제로 돌게 한다. 이미 그 이상 가진 AI는 건드리지 않는다.
+  ensureAiFunds() {
+    let topped = 0; let total = 0;
+    for (const p of this.players.values()) {
+      if (p.kind !== 'ai') continue;
+      if ((p.aiFundTier || 0) >= C.AI_FUND_TIER) continue;
+      const range = C.AI_START_GOLD[p.disposition] || C.AI_START_GOLD.normal;
+      const floor = range[0];
+      if (p.gold < floor) { total += floor - p.gold; p.gold = floor; topped += 1; }
+      p.aiFundTier = C.AI_FUND_TIER;
+    }
+    if (topped > 0) {
+      this.log(`${topped}명의 AI가 새 경제 규모에 맞춰 자금을 보충받았습니다`, 'system');
+      this.dirty = true;
+    }
+    return { topped, total: Math.round(total) };
   }
 
   // 구버전 세계(재료 6종 시절)를 불러올 때, 새로 추가된 재료를 창세기와 같은 비율로 배분한다

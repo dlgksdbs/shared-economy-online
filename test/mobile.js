@@ -820,7 +820,7 @@ async function pickSymbol(page, key) {
   await sleep(350);
   await shot(page, path.join(OUT, '20-ultimate-relic.png'));
 
-  // 22) AI 300명 표시
+  // 22) AI 370명 표시 (부자형 20명 포함)
   const ais = await page.evaluate(async () => {
     const r = await fetch('/healthz').then((x) => x.json());
     return r;

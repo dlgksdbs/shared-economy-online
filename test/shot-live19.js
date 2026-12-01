@@ -1,0 +1,34 @@
+'use strict';
+const fs=require('fs'),path=require('path');
+let puppeteer; try{puppeteer=require('puppeteer');}catch(e){puppeteer=require('/workspace/.cache/uitest/node_modules/puppeteer');}
+const EXEC='/workspace/.cache/puppeteer/chrome-headless-shell/linux-148.0.7778.97/chrome-headless-shell-linux64/chrome-headless-shell';
+process.env.LD_LIBRARY_PATH='/workspace/.cache/chromelibs/root/usr/lib/x86_64-linux-gnu';
+const URL='https://rpg-3d-online-production.up.railway.app/';
+const OUT='/workspace/screenshots-aurelia-live-t7'; fs.mkdirSync(OUT,{recursive:true});
+const sleep=(ms)=>new Promise(r=>setTimeout(r,ms));
+(async()=>{
+ const b=await puppeteer.launch({executablePath:EXEC,args:['--no-sandbox','--disable-dev-shm-usage','--disable-gpu']});
+ const p=await b.newPage();await p.setViewport({width:390,height:844,deviceScaleFactor:2,isMobile:true,hasTouch:true});
+ await p.evaluateOnNewDocument(()=>{localStorage.setItem('aurelia_token_v1','h_livetest_aurelia_v2');localStorage.setItem('aurelia_name_v1','E2E');});
+ await p.goto(URL,{waitUntil:'networkidle2'});await sleep(2500);
+ const tab=async(n)=>{await p.evaluate(x=>{const b=[...document.querySelectorAll('.tabbar button')].find(e=>e.textContent.includes(x));if(b)b.click();},n);await sleep(1000);};
+ await tab('제작');
+ await p.evaluate(()=>{const c=[...document.querySelectorAll('#craft-filters .chip')].find(x=>x.textContent.includes('절대 유물'));if(c)c.click();});
+ await sleep(1400);
+ await p.screenshot({path:path.join(OUT,'01-live-absolute-group.png')});
+ await p.evaluate(()=>{const el=document.querySelector('#recipes');if(el)el.scrollIntoView({block:'start'});window.scrollBy(0,320);});
+ await sleep(600); await p.screenshot({path:path.join(OUT,'02-live-t7-relics.png')});
+ await p.evaluate(()=>{const c=[...document.querySelectorAll('#craft-filters .chip')].find(x=>x.textContent.trim()==='전체');if(c)c.click();});
+ await sleep(1000);
+ await p.evaluate(()=>{const el=document.querySelector('#recipes');if(el)el.scrollIntoView({block:'start'});window.scrollBy(0,2000);});
+ await sleep(600); await p.screenshot({path:path.join(OUT,'03-live-rank.png')});
+ await tab('거래소');
+ await sleep(800);
+ await p.evaluate(()=>{const el=document.querySelector('#symbol-bar');if(el)el.click();});
+ await sleep(800);
+ await p.evaluate(()=>{const b=[...document.querySelectorAll('#tier-filters .chip')].find(x=>x.textContent==='T7');if(b)b.click();});
+ await sleep(800); await p.screenshot({path:path.join(OUT,'04-live-t7-sheet.png')});
+ await p.evaluate(()=>{const b=[...document.querySelectorAll('#sym-sheet .sym-item')].find(x=>x.textContent.includes('절대의 빛'));if(b)b.click();});
+ await sleep(1100); await p.screenshot({path:path.join(OUT,'05-live-t7-exchange.png')});
+ await b.close(); console.log('done');
+})();

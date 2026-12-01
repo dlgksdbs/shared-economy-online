@@ -579,6 +579,30 @@ class World {
     this.dirty = true;
   }
 
+  // 희귀 재료(T6·T7) 재고 보충 — AI가 싹쓸이해 매도 호가가 사라지면 시장이 멈춘다.
+  // 세계에 남은 재고(this.supply)에서 소량만 풀로 옮겨, 항상 팔 물량이 있게 한다.
+  restockPool() {
+    const mm = this.mm || this.players.get('mm_pool');
+    if (!mm) return 0;
+    let moved = 0;
+    for (const k of C.MATERIAL_KEYS) {
+      const def = C.MATERIALS[k];
+      if (!def || def.tier < 6) continue;
+      const want = Math.max(6, Math.round(def.total * (def.tier >= 7 ? 0.02 : 0.05)));
+      const have = mm.inv[k] || 0;
+      if (have >= want) continue;
+      const reserve = Math.round(def.total * 0.05);
+      const avail = Math.max(0, (this.supply[k] || 0) - reserve);
+      const add = Math.min(want - have, avail);
+      if (add <= 0) continue;
+      mm.inv[k] = have + add;
+      this.supply[k] = Math.max(0, (this.supply[k] || 0) - add);
+      moved += add;
+    }
+    if (moved > 0) this.dirty = true;
+    return moved;
+  }
+
   // 유동성 풀 운영 자금 — 매수 호가가 바닥나 큰 매도가 막히면 바닥을 다시 깔아 준다.
   // (게임 안의 '세계 은행' 역할: 풀 자금이 4천만G 아래로 떨어질 때만 1억 6천만G까지 보충)
   fundPool() {
@@ -1733,7 +1757,7 @@ class World {
     // 10) 호가창 유동성 유지 (2초 주기 — 얕아지면 바로 되채워 "바로 팔리게")
     if (this.tick % C.MM_REFRESH_EVERY === 0) this.stabilizeBook();
     // 11) 유동성 풀 운영 자금 보충 (30초) — 큰 매도도 받아줄 수 있게 바닥을 만든다
-    if (this.tick % 30 === 0) this.fundPool();
+    if (this.tick % 15 === 0) { this.fundPool(); this.restockPool(); }
     this.dirty = true;
   }
 

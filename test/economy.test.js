@@ -947,7 +947,7 @@ test('절대 — T7 재료 4종 · T7 유물 4종 (T6 대비 1.5배 가격·성�
   for (const k of t7) {
     const m = C.MATERIALS[k];
     assert.ok(m.base >= 4200000, `${m.name} 기준가 ${m.base}G`);
-    assert.ok(m.total <= 2400, `${m.name} 총량 ${m.total}개`);
+    assert.ok(m.total <= 8000, `${m.name} 총량 ${m.total}개`);
   }
   const t6max = Math.max(...C.MATERIAL_KEYS.filter((k) => C.MATERIALS[k].tier === 6).map((k) => C.MATERIALS[k].base));
   assert.ok(Math.max(...t7.map((k) => C.MATERIALS[k].base)) > t6max, 'T7 최고가 > T6 최고가');

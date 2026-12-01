@@ -32,7 +32,9 @@ function ensureMaterials(w, agent, type, budgetRatio = 0.4) {
     const missing = need - have;
     const mid = w.midPrice(key);
     const allowance = Math.max(0, agent.gold * budgetRatio);
-    const canBuy = Math.min(missing, Math.floor(allowance / Math.max(1, mid)));
+    // 희귀 재료(T6·T7)는 한 번에 몇 개만 — 큰손 한 명이 호가창을 통째로 쓸어 담지 않게 한다
+    const lotCap = (C.MATERIALS[key] && C.MATERIALS[key].tier >= 6) ? 3 : Infinity;
+    const canBuy = Math.min(missing, lotCap, Math.floor(allowance / Math.max(1, mid)));
     if (canBuy > 0) {
       w.placeOrder(agent.id, { symbol: key, side: 'buy', type: 'market', qty: canBuy });
       maybeLog(w, agent, `${agent.name} 님이 ${C.MATERIALS[key].name} ${canBuy}개를 시장가로 매수`, 0.06);

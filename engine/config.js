@@ -72,10 +72,10 @@ const MATERIALS = {
 
   // ── Tier 7 · 절대(세계의 끝) ──
   // AURELIA 1.9 — T6의 1.5배 가격, 총수량은 더 적다. 세계에서 손에 꼽는 재료.
-  star_forge_core:  { name: '별의 용광로 핵', icon: '⚛️', base: 4200000,  total: 2400, tier: 7 },
-  eternal_mythril:  { name: '영원의 신금',   icon: '🔱', base: 7800000,  total: 1800, tier: 7 },
-  genesis_crown:    { name: '창세의 왕관',   icon: '♛',  base: 14250000, total: 1200, tier: 7 },
-  absolute_light:   { name: '절대의 빛',     icon: '🌞', base: 27000000, total: 800,  tier: 7 },
+  star_forge_core:  { name: '별의 용광로 핵', icon: '⚛️', base: 4200000,  total: 8000, tier: 7 },
+  eternal_mythril:  { name: '영원의 신금',   icon: '🔱', base: 7800000,  total: 6000, tier: 7 },
+  genesis_crown:    { name: '창세의 왕관',   icon: '♛',  base: 14250000, total: 4000, tier: 7 },
+  absolute_light:   { name: '절대의 빛',     icon: '🌞', base: 27000000, total: 2500,  tier: 7 },
 };
 
 const MATERIAL_KEYS = Object.keys(MATERIALS);

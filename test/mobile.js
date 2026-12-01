@@ -770,12 +770,13 @@ async function pickSymbol(page, key) {
   await sleep(350);
   await page.screenshot({ path: path.join(OUT, '20-ultimate-relic.png') });
 
-  // 22) AI 100명 표시
+  // 22) AI 300명 표시
   const ais = await page.evaluate(async () => {
     const r = await fetch('/healthz').then((x) => x.json());
     return r;
   });
-  ok(ais.ais >= 100, `AI ${ais.ais}명 활동`, { ais: ais.ais, players: ais.players });
+  ok(ais.ais >= 300, `AI ${ais.ais}명 활동`, { ais: ais.ais, players: ais.players });
+  ok(ais.tickMs == null || ais.tickMs < 50, `1초 틱 ${ais.tickMs}ms (50ms 이내)`, ais);
   await tab(page, 'guild');
   await sleep(600);
   await page.screenshot({ path: path.join(OUT, '21-guild-ai.png') });

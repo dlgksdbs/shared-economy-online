@@ -121,30 +121,62 @@ function listAction(w, agent) {
 }
 
 // ── 오픈마켓 구매 ───────────────────────────────────────────
+// 300명 세계에서는 매물을 자주 훑는다 — 적정가 근처면 바로 사고, 한 번에 두 점까지 담는다.
+// 사람이 올린 매물은 점수에 약간 가산해 먼저 눈에 들어오게 한다(값이 적정가 근처일 때만).
 function buyListingAction(w, agent) {
-  if (!ready(w, agent, 'buyListing', 5)) return false;
+  if (!ready(w, agent, 'buyListing', 3)) return false;
   const threshold = {
-    normal: 1.0, greedy: 0.9, desperate: 1.02, collector: 1.2, artisan: 0.98,
-  }[agent.disposition] || 1;
-  let best = null; let bestScore = -Infinity;
-  for (const l of w.listings.values()) {
-    if (l.sellerId === agent.id) continue;
-    const item = w.items.get(l.itemUid);
-    if (!item) continue;
-    const value = U.itemValue(item, w);
-    if (l.price > value * threshold) continue;
-    if (agent.gold < l.price) continue;
-    let score = (value - l.price) / Math.max(1, value);
-    if (agent.disposition === 'collector') score += item.quality / 500 + item.enh / 100;
-    if (agent.disposition === 'artisan' && item.quality > 80) score += 0.1;
-    if (score > bestScore) { best = l; bestScore = score; }
+    normal: 1.06, greedy: 0.95, desperate: 1.06, collector: 1.25, artisan: 1.03,
+  }[agent.disposition] || 1.05;
+  // 전체 매물을 매번 다시 계산하지 않고, 틱마다 한 번 만든 '가성비 순' 창을 본다(사람 매물 포함).
+  const watch = w.listingWatch();
+  let bought = 0;
+  const skip = new Set();
+  for (let pass = 0; pass < 2; pass++) {
+    let best = null; let bestScore = -Infinity;
+    for (const row of watch) {
+      const l = row.l;
+      if (l.sellerId === agent.id || skip.has(l.id) || !w.listings.has(l.id)) continue;
+      const item = row.item;
+      const value = row.value;
+      if (l.price > value * threshold) continue;
+      if (agent.gold < l.price) continue;
+      let score = (value - l.price) / Math.max(1, value);
+      if (agent.disposition === 'collector') score += item.quality / 500 + item.enh / 100;
+      if (agent.disposition === 'artisan' && item.quality > 80) score += 0.1;
+      const seller = w.players.get(l.sellerId);
+      if (seller && seller.kind === 'human') score += 0.04;
+      if (score > bestScore) { best = row; bestScore = score; }
+    }
+    if (!best) break;
+    const bestItem = w.items.get(best.l.itemUid);
+    if (!bestItem) { skip.add(best.l.id); continue; }
+    const bestPrice = best.l.price;
+    skip.add(best.l.id);
+    const res = w.buyListing(agent.id, best.l.id);
+    if (!res.ok) break;
+    bought += 1;
+    maybeLog(w, agent, `${agent.name} 님이 ${itemDesc(w, bestItem)}을(를) ${U.fmtGold(bestPrice)}G에 구매했습니다`, 0.2);
+    if (agent.disposition === 'collector' && bestItem.quality >= 85) equipBest(w, agent);
   }
+  return bought > 0;
+}
+
+// ── 길드 승급 이적 ───────────────────────────────────────────
+// 장착한 장신구로 명성이 오르면 자기 명성에 맞는 가장 높은 길드로 옮긴다.
+// 상위 길드는 슬롯이 넓어 더 많이 장착하고, 그게 다시 명성을 올리는 성장 고리가 된다.
+function guildAction(w, agent) {
+  if (!ready(w, agent, 'guild', 12)) return false;
+  const cur = w.guildOf(agent);
+  const rep = w.reputationOf(agent);
+  const best = [...C.GUILDS].reverse().find((g) => rep >= g.minRep);
   if (!best) return false;
-  const res = w.buyListing(agent.id, best.id);
+  if (cur && best.tier <= cur.tier) return false;
+  const res = w.joinGuild(agent.id, best.id);
   if (!res.ok) return false;
-  const item = w.items.get(best.itemUid);
-  maybeLog(w, agent, `${agent.name} 님이 ${itemDesc(w, item)}을(를) ${U.fmtGold(best.price)}G에 구매했습니다`, 0.2);
-  if (agent.disposition === 'collector' && item.quality >= 85) equipBest(w, agent);
+  // 피드에는 상위 길드(Lv.4+) 승급만 남긴다 — 초기 길드 가입까지 쏟아지면 거래 피드가 밀린다.
+  if (best.tier >= 4) w.log(`${agent.name} 님이 명성 ${rep.toLocaleString('ko-KR')}으로 ${best.name}(Lv.${best.tier})에 승급했습니다`, 'guild', agent.name);
+  if (cur) equipBest(w, agent);
   return true;
 }
 
@@ -178,7 +210,7 @@ function enhanceAction(w, agent) {
     if (qty > 0) w.placeOrder(agent.id, { symbol: 'enhance_stone', side: 'buy', type: 'market', qty });
     return false;
   }
-  const target = { artisan: 12, collector: 9, normal: 5, greedy: 4, desperate: 2 }[agent.disposition] || 4;
+  const target = { artisan: 18, collector: 14, normal: 9, greedy: 8, desperate: 5 }[agent.disposition] || 6;
   const owned = agent.items.map((u) => w.items.get(u))
     .filter((it) => it && !it.listed && it.enh < target);
   if (!owned.length) return false;
@@ -402,10 +434,15 @@ function aiTick(w, agent) {
   const rng = w.rng;
   agent.lastActive = Date.now();
 
-  if (rng() < 0.06) equipBest(w, agent);
+  if (rng() < 0.10) equipBest(w, agent);
+
+  // 길드 승급 — 명성이 오르면 상위 길드(Lv.4~12)로 이적한다
+  if (rng() < 0.12) {
+    try { guildAction(w, agent); } catch (e) { /* 개별 AI 실패는 격리 */ }
+  }
 
   // 모든 AI가 담당 재료의 호가를 꾸준히 관리한다 (얇은 호가창이 비지 않도록)
-  if (rng() < 0.55) {
+  if (rng() < 0.8) {
     try { quoteAction(w, agent); } catch (e) { /* 개별 AI 실패는 격리 */ }
   }
 
@@ -439,4 +476,4 @@ function ensureMaterialsWrapped(w, agent) {
   return ensureMaterials(w, agent, type);
 }
 
-module.exports = { aiTick, equipBest, ensureMaterials, craftAction, listAction, buyListingAction, enhanceAction, sellAction, quoteAction };
+module.exports = { aiTick, equipBest, ensureMaterials, craftAction, listAction, buyListingAction, enhanceAction, sellAction, quoteAction, guildAction };

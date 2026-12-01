@@ -60,6 +60,8 @@ class World {
     this.demandIndex = {};
     this.pulses = {};            // 재료별 수요 파동(급등/투매 사이클)
     this.aiCursor = 0;
+    this.aiCostMs = 0;           // AI 한 명 처리 실측 비용(ms, 지수이동평균)
+    this.aiStats = null;         // 직전 틱의 AI 처리량·소요 시간(healthz 노출용)
     this.dirty = false;
     this.seq = 1;
 
@@ -264,7 +266,7 @@ class World {
     return this;
   }
 
-  // ── AI 인원 보충 (40명 세계 → 100명 세계 이전) ─────────────
+  // ── AI 인원 보충 (100명 세계 → 300명 세계 이전) ─────────────
   // 기존 AI와 사람 계정은 그대로 두고, 모자라는 만큼 로스터에서 추가한다.
   topUpAI(target = C.AI_TARGET_COUNT) {
     if (!Number.isFinite(target) || target <= 0) return 0;
@@ -277,9 +279,11 @@ class World {
       if (ais.length + added >= target) break;
       if (taken.has(name)) continue;
       const range = C.AI_START_GOLD[disposition] || C.AI_START_GOLD.normal;
+      // 기존 세계에 새로 합류하는 AI는 시작 골드를 줄여 받는다 — 한꺼번에 200명이 들어와도
+      // 시장에 풀리는 골드가 급증하지 않게 한다(창세기의 AI는 정상 범위).
       const p = {
         id: 'ai_' + U.uid('a').slice(-8), name, kind: 'ai', disposition,
-        gold: Math.round(range[0] + this.rng() * (range[1] - range[0])),
+        gold: Math.round((range[0] + this.rng() * (range[1] - range[0])) * C.AI_NEWCOMER_GOLD),
         inv: emptyInv(), items: [], equipped: [], guildId: null,
         orders: [], listings: [], createdAt: now(), lastActive: now(),
         incomeCache: 0, totalEarned: 0, totalSpent: 0, sells: 0, buys: 0,
@@ -910,6 +914,32 @@ class World {
     return { ok: true, cleared };
   }
 
+  // ── 오픈마켓 감시 목록(틱 캐시) ───────────────────────────
+  // AI 300명이 매번 전체 매물의 가치를 다시 계산하면 틱이 무거워진다.
+  // 1초에 한 번만 가치를 계산해 '가성비 순'으로 정렬해 두고, AI는 이 창(window)만 훑는다.
+  // 사람이 올린 매물은 전부 창에 넣는다 — 적정가 근처면 AI가 바로 사가도록.
+  listingWatch(limit = 120) {
+    if (this._lwTick === this.tick && this._lwLimit === limit && this._lw) return this._lw;
+    const rows = [];
+    for (const l of this.listings.values()) {
+      const item = this.items.get(l.itemUid);
+      if (!item) continue;
+      rows.push({ l, item, value: U.itemValue(item, this) });
+    }
+    rows.sort((a, b) => (a.l.price / Math.max(1, a.value)) - (b.l.price / Math.max(1, b.value)));
+    const top = rows.slice(0, limit);
+    const picked = new Set(top.map((r) => r.l.id));
+    for (const r of rows) {
+      if (picked.has(r.l.id)) continue;
+      const s = this.players.get(r.l.sellerId);
+      if (s && s.kind === 'human') { top.push(r); picked.add(r.l.id); }
+    }
+    this._lwTick = this.tick;
+    this._lwLimit = limit;
+    this._lw = top;
+    return top;
+  }
+
   listingView(l, compact = false) {
     const item = this.items.get(l.itemUid);
     const seller = this.players.get(l.sellerId);
@@ -944,7 +974,11 @@ class World {
     if (p.guildId === guildId) return { ok: false, error: '이미 가입되어 있습니다' };
     const rep = this.reputationOf(p);
     if (rep < g.minRep) return { ok: false, error: `명성 ${g.minRep.toLocaleString('ko-KR')} 이상 필요 (현재 ${rep.toLocaleString('ko-KR')})` };
-    if (p.guildId) this.leaveGuild(playerId, true);
+    // 이적은 '탈퇴'와 다르다 — 상위 길드는 슬롯이 더 넓으므로 착용 장비를 그대로 들고 옮긴다.
+    if (p.guildId) {
+      const old = this.guilds[p.guildId];
+      if (old) old.members = old.members.filter((id) => id !== p.id);
+    }
     p.guildId = guildId;
     this.guilds[guildId].members.push(p.id);
     // 슬롯 확장 시 초과 착용분 유지 불가 → 초과분 자동 해제
@@ -1070,17 +1104,29 @@ class World {
       p.totalEarned += inc;
     }
 
-    // 2) AI 활동 — AI 수에 비례해 라운드로빈으로 돌린다(100명도 무리 없이)
+    // 2) AI 활동 — AI 수에 비례해 라운드로빈으로 돌린다(300명도 무리 없이)
+    //    목표 인원은 'AI 한 명이 약 3초마다 한 번' 행동하는 양이고,
+    //    실측 비용이 시간 예산(AI_TICK_BUDGET_MS)을 넘으면 다음 틱부터 자동 감속한다.
     if (agentsModule) {
       const ais = [...this.players.values()].filter((p) => p.kind === 'ai');
       const total = ais.length;
       if (total) {
-        const perSec = Math.min(C.AI_TICK_PER_SEC, Math.max(4, Math.ceil(total / 6)));
+        const target = Math.min(C.AI_TICK_PER_SEC, Math.max(4, Math.ceil(total / 3)));
+        let perSec = target;
+        if (this.aiCostMs > 0) {
+          const cap = Math.floor(C.AI_TICK_BUDGET_MS / this.aiCostMs);
+          if (cap < target) perSec = Math.max(Math.min(C.AI_MIN_TICK_PER_SEC, target), cap);
+        }
+        const t0 = process.hrtime.bigint();
         for (let i = 0; i < perSec; i++) {
           const agent = ais[this.aiCursor % total];
           this.aiCursor += 1;
           try { agentsModule.aiTick(this, agent); } catch (e) { /* AI 격리 */ }
         }
+        const ms = Number(process.hrtime.bigint() - t0) / 1e6;
+        const perAction = ms / perSec;
+        this.aiCostMs = this.aiCostMs > 0 ? this.aiCostMs * 0.82 + perAction * 0.18 : perAction;
+        this.aiStats = { perSec, target, lastMs: U.round(ms, 2), costMs: U.round(this.aiCostMs, 3) };
       }
     }
 
@@ -1198,12 +1244,33 @@ class World {
     if (this.aiLog.length > 120) this.aiLog.shift();
   }
 
+  // 최근 체결가 — 종류별로 묶어 두고 틱마다 한 번만 만든다(AI 300명이 매번 300건을 훑지 않게).
+  recentSalesByType() {
+    if (this._rstTick === this.tick && this._rst) return this._rst;
+    const m = new Map();
+    for (const s of this.recentSales) {
+      let a = m.get(s.type);
+      if (!a) { a = []; m.set(s.type, a); }
+      a.push(s);
+    }
+    this._rstTick = this.tick;
+    this._rst = m;
+    return m;
+  }
+
   recentSalePrice(type, quality, enh) {
-    const arr = this.recentSales
-      .filter((s) => s.type === type && Math.abs(s.quality - quality) <= 18 && Math.abs(s.enh - enh) <= 2)
-      .slice(-9).map((s) => s.price);
-    if (arr.length < 2) return null;
-    return U.median(arr);
+    const rows = this.recentSalesByType().get(type);
+    if (!rows || rows.length < 2) return null;
+    const prices = [];
+    for (let i = 0; i < rows.length; i++) {
+      const s = rows[i];
+      if (Math.abs(s.quality - quality) <= 18 && Math.abs(s.enh - enh) <= 2) {
+        prices.push(s.price);
+        if (prices.length > 9) prices.shift();
+      }
+    }
+    if (prices.length < 2) return null;
+    return U.median(prices);
   }
 
   // ── 뷰 ───────────────────────────────────────────────────
@@ -1374,8 +1441,8 @@ class World {
   }
 
   // ── 저장/복원 ────────────────────────────────────────────
-  save(file, fs, path) {
-    const data = {
+  serialize() {
+    return {
       version: 1, seed: this.seed, tick: this.tick, startedAt: this.startedAt, seq: this.seq,
       players: [...this.players.values()],
       items: [...this.items.values()],
@@ -1389,6 +1456,10 @@ class World {
       guilds: this.guilds, aiLog: this.aiLog.slice(-60), stats: this.stats,
       demandIndex: this.demandIndex, aiCursor: this.aiCursor, pulses: this.pulses,
     };
+  }
+
+  save(file, fs, path) {
+    const data = this.serialize();
     try {
       fs.mkdirSync(path.dirname(file), { recursive: true });
       const tmp = file + '.tmp';
@@ -1399,6 +1470,27 @@ class World {
     } catch (e) {
       return false;
     }
+  }
+
+  // 10초 주기 저장 — 파일 쓰기를 비동기로 넘겨 이벤트 루프를 멈추지 않는다(응답 지연 방지).
+  // 직렬화(JSON.stringify)만 동기이고, 디스크 쓰기·교체는 콜백에서 끝난다.
+  saveAsync(file, fs, path) {
+    if (this._saving) return false;
+    const data = this.serialize();
+    let json;
+    try { json = JSON.stringify(data); } catch (e) { return false; }
+    this._saving = true;
+    this.dirty = false;
+    const tmp = file + '.tmp';
+    try { fs.mkdirSync(path.dirname(file), { recursive: true }); } catch (e) { /* ignore */ }
+    fs.writeFile(tmp, json, (err) => {
+      if (err) { this._saving = false; this.dirty = true; return; }
+      fs.rename(tmp, file, (err2) => {
+        this._saving = false;
+        if (err2) this.dirty = true;
+      });
+    });
+    return true;
   }
 
   static load(file, fs) {

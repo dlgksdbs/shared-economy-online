@@ -739,38 +739,104 @@ test('제작 — 궁극 유물은 32종 재료가 티어별로 여러 개씩 들
   assert.ok(ult.base > C.ITEM_TYPES.world_seed.base * 1.8, '최상위 기본가');
 });
 
-test('AI — 40명 세계를 불러오면 100명으로 보충되고 성향이 고르다', () => {
+test('AI — 300명 로스터 · 성향 5종 60명씩 · 이름 중복 없음', () => {
+  const names = new Set(C.AI_ROSTER.map(([n]) => n));
+  assert.equal(C.AI_ROSTER.length, 300, `로스터 ${C.AI_ROSTER.length}명`);
+  assert.equal(names.size, 300, '이름 중복 없음');
+  const by = {};
+  for (const [, d] of C.AI_ROSTER) by[d] = (by[d] || 0) + 1;
+  for (const k of Object.keys(C.DISPOSITIONS)) assert.equal(by[k], 60, `${C.DISPOSITIONS[k].name} ${by[k]}명`);
+  assert.equal(C.AI_TARGET_COUNT, 300);
+
+  const w = new World({ seed: 77 });
+  const ais = [...w.players.values()].filter((p) => p.kind === 'ai');
+  assert.equal(ais.length, 300, '창세기 AI 300명');
+});
+
+test('AI — 100명 세계를 불러오면 300명으로 보충되고 성향이 고르다', () => {
   const w = new World({ seed: 77 });
   const before = [...w.players.values()].filter((p) => p.kind === 'ai');
   for (const [name] of C.AI_ROSTER) assert.ok(before.some((p) => p.name === name), `창세기 AI ${name}`);
 
-  // 구버전(40명) 세계를 흉내: AI 60명 제거 후 복원
-  const ids = before.slice(0, 60).map((p) => p.id);
+  // 구버전(100명) 세계를 흉내: AI 200명 제거 후 복원
+  const ids = before.slice(0, 200).map((p) => p.id);
   for (const id of ids) w.players.delete(id);
-  assert.equal([...w.players.values()].filter((p) => p.kind === 'ai').length, 40);
+  assert.equal([...w.players.values()].filter((p) => p.kind === 'ai').length, 100);
 
   const added = w.topUpAI();
-  assert.ok(added > 0, `보충 ${added}명`);
+  assert.equal(added, 200, `보충 ${added}명`);
   const ais = [...w.players.values()].filter((p) => p.kind === 'ai');
-  assert.equal(ais.length, C.AI_TARGET_COUNT, 'AI 100명');
+  assert.equal(ais.length, C.AI_TARGET_COUNT, 'AI 300명');
   const byDisp = {};
   for (const p of ais) byDisp[p.disposition] = (byDisp[p.disposition] || 0) + 1;
-  for (const k of C.PASSIVE_KEYS.length ? Object.keys(C.DISPOSITIONS) : []) {
-    assert.ok(byDisp[k] >= 15, `${C.DISPOSITIONS[k].name} ${byDisp[k]}명`);
+  for (const k of Object.keys(C.DISPOSITIONS)) {
+    assert.ok(byDisp[k] >= 55, `${C.DISPOSITIONS[k].name} ${byDisp[k]}명`);
   }
+  // 새로 합류한 AI는 시작 골드를 줄여 받는다 (시장 충격 완화)
+  const fresh = ais.filter((p) => !before.slice(0, 100).some((b) => b.id === p.id) && !ids.includes(p.id));
+  assert.ok(fresh.every((p) => p.gold > 0), '새 AI도 골드를 갖고 시작');
   // 사람 계정은 건드리지 않는다
   const h = w.createHuman('tok_human', '나');
   w.topUpAI();
   assert.ok(w.players.get(h.id), '사람 유지');
 });
 
-test('AI 100명 경제 — 10분 시뮬레이션이 1초 틱에서 감당 가능한 시간에 끝난다', () => {
+test('AI — 명성이 오르면 상위 길드(Lv.4+)로 자동 이적하고 장비를 그대로 들고 간다', () => {
+  const w = new World({ seed: 12 });
+  const ai = [...w.players.values()].find((p) => p.kind === 'ai' && !p.guildId);
+  assert.ok(ai, '길드 없는 AI');
+  ai.items = []; ai.equipped = []; ai.listings = []; ai.orders = [];
+
+  // 장신구 3점 → 명성 ~1500 (흑요석 서약단)
+  for (let i = 0; i < 3; i++) {
+    const it = addItem(w, ai, { type: 'relic', quality: 100, enh: 25, passive: 'reputation' });
+    it.ownerId = ai.id;
+    assert.equal(w.equip(ai.id, it.uid).ok, true);
+  }
+  const rep1 = w.reputationOf(ai);
+  assert.ok(rep1 >= 1500, `명성 ${rep1}`);
+  w.tick += 20;
+  assert.equal(AI.guildAction(w, ai), true, '상위 길드로 승급');
+  assert.ok(w.guildDef(ai.guildId).tier >= 4, `Lv.${w.guildDef(ai.guildId).tier} 길드 (명성 ${rep1})`);
+  assert.equal(w.guilds[ai.guildId].members.filter((id) => id === ai.id).length, 1);
+  assert.equal(ai.equipped.length, 3, '이적해도 착용 장비 유지');
+
+  // 슬롯이 넓어진 길드에서 더 장착 → 명성 상승 → 더 위로
+  for (let i = 0; i < 3; i++) {
+    const it = addItem(w, ai, { type: 'aurelia_relic', quality: 100, enh: 25, passive: 'reputation' });
+    assert.equal(w.equip(ai.id, it.uid).ok, true);
+  }
+  const rep2 = w.reputationOf(ai);
+  assert.ok(rep2 >= 6000, `명성 ${rep2}`);
+  w.tick += 20;
+  assert.equal(AI.guildAction(w, ai), true);
+  assert.ok(w.guildDef(ai.guildId).tier >= 6, `Lv.${w.guildDef(ai.guildId).tier} 길드`);
+  assert.equal(w.guilds['obsidian-vow'].members.filter((id) => id === ai.id).length, 0, '이전 길드에서 빠짐');
+  assert.equal(ai.equipped.length, 6, '이적해도 착용 장비 유지');
+
+  // 이미 최고 길드면 더 옮기지 않는다
+  w.tick += 20;
+  assert.equal(AI.guildAction(w, ai), false);
+});
+
+test('AI 300명 경제 — 1초 틱 시간 예산(50ms) 안에서 돌아간다', () => {
   const w = new World({ seed: 91 });
-  assert.equal([...w.players.values()].filter((p) => p.kind === 'ai').length, 100);
-  const t0 = Date.now();
-  for (let i = 0; i < 300; i++) w.advance(AI);
-  const ms = Date.now() - t0;
-  assert.ok(ms < 12000, `300틱 ${ms}ms`);
+  assert.equal([...w.players.values()].filter((p) => p.kind === 'ai').length, 300);
+  const times = [];
+  for (let i = 0; i < 300; i++) {
+    const t = process.hrtime.bigint();
+    w.advance(AI);
+    times.push(Number(process.hrtime.bigint() - t) / 1e6);
+  }
+  const avg = times.reduce((a, b) => a + b, 0) / times.length;
+  const p95 = [...times].sort((a, b) => a - b)[Math.floor(times.length * 0.95)];
+  const max = Math.max(...times);
+  assert.ok(avg < 20, `평균 틱 ${avg.toFixed(2)}ms`);
+  assert.ok(p95 < 50, `p95 틱 ${p95.toFixed(2)}ms`);
+  assert.ok(max < 200, `최대 틱 ${max.toFixed(2)}ms (JIT·배당 틱 포함)`);
+  // AI가 실제로 활발히 움직인다 — 100명 시절(초당 16회)보다 훨씬 많다
+  assert.ok(w.stats.aiActions > 300 * 60, `AI 행동 ${w.stats.aiActions}회`);
+  assert.ok(w.aiStats && w.aiStats.perSec >= 60, `초당 AI ${w.aiStats && w.aiStats.perSec}회`);
   assert.ok(w.stats.exchangeTrades > 50, `체결 ${w.stats.exchangeTrades}건`);
   const snap = w.snapshot(null);
   assert.ok(JSON.stringify(snap).length < 3_500_000, `스냅샷 ${JSON.stringify(snap).length} bytes`);

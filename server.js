@@ -129,13 +129,19 @@ app.get('/healthz', (req, res) => {
   const humans = [...world.players.values()].filter((p) => p.kind === 'human').length;
   const ais = [...world.players.values()].filter((p) => p.kind === 'ai').length;
   res.json({
-    ok: true, name: 'aurelia-exchange', version: '1.3.0', assetVersion: ASSET_VERSION,
+    ok: true, name: 'aurelia-exchange', version: '1.4.0', assetVersion: ASSET_VERSION,
     uptime: Math.floor(process.uptime()), tick: world.tick,
     players: world.players.size, humans, ais,
     listings: world.listings.size, items: world.items.size,
     openOrders: [...world.orders.values()].filter((o) => o.status === 'open').length,
     trades: world.stats.exchangeTrades, itemTrades: world.stats.itemTrades,
     feePool: Math.round(world.feePool),
+    // 성능 계측 — 1초 틱 소요, AI 라운드로빈 처리량, AI 한 명당 평균 비용(ms)
+    tickMs: world.lastTickMs == null ? null : Math.round(world.lastTickMs * 10) / 10,
+    ai: world.aiStats || null,
+    aiCostMs: world.aiCostMs ? Math.round(world.aiCostMs * 1000) / 1000 : null,
+    // 길드 단계별 멤버 수 — 상위 길드에 AI가 올라오는지 바로 확인한다
+    guildMembers: C.GUILDS.map((g) => ({ tier: g.tier, id: g.id, members: (world.guilds[g.id] || { members: [] }).members.length })),
     dataDir: DATA_DIR, saved: fs.existsSync(WORLD_FILE), loadedFrom: restoredFrom,
   });
 });
@@ -282,7 +288,9 @@ setInterval(() => {
 
 // 24시간 경제 루프 (1초)
 setInterval(() => {
+  const t0 = process.hrtime.bigint();
   try { world.advance(AI); } catch (e) { console.error('[tick]', e); }
+  world.lastTickMs = Number(process.hrtime.bigint() - t0) / 1e6;
 }, C.TICK_MS);
 
 // 접속자 상태 브로드캐스트 (1.5초)
@@ -302,10 +310,10 @@ setInterval(() => {
   broadcasting = false;
 }, 1500);
 
-// 상태 영속 저장
+// 상태 영속 저장 — 파일 쓰기는 비동기라 10초마다 저장해도 응답이 멈추지 않는다
 setInterval(() => {
-  if (world.dirty) {
-    const ok = world.save(WORLD_FILE, fs, path);
+  if (world.dirty && !world._saving) {
+    const ok = world.saveAsync(WORLD_FILE, fs, path);
     if (!ok) console.error('[save] failed');
   }
 }, SAVE_EVERY_MS);

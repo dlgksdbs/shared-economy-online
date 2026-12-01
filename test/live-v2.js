@@ -1,5 +1,5 @@
 'use strict';
-/* 라이브 1.1 검증 — 성능/비교 배지 · 판매 완료 배너 · 궁극 유물 · AI 100명 · 하단 흰 줄(여러 뷰포트) */
+/* 라이브 1.4 검증 — AI 300명·상위 길드 승급 · 틱/응답 성능 · 성능/비교 배지 · 판매 완료 배너 · 궁극 유물 · 하단 흰 줄(여러 뷰포트) */
 const fs = require('fs');
 const path = require('path');
 
@@ -29,11 +29,28 @@ const ok = (cond, name, extra) => {
 
   const health = await fetch(URL.replace(/\/$/, '') + '/healthz').then((r) => r.json());
   ok(health.ok === true, 'GET /healthz 정상', health);
-  ok(health.ais === 100, `AI ${health.ais}명`, health.ais);
+  ok(health.ais === 300, `AI ${health.ais}명`, health.ais);
   ok(health.humans >= 3, `사람 계정 ${health.humans}명 (보존 확인)`, health.humans);
   ok(health.loadedFrom === 'world' || health.loadedFrom === 'seed', '영구 저장본에서 부팅', health.loadedFrom);
   ok(health.saved === true && health.dataDir === '/app/data', '볼륨(/app/data)에 저장 중', { dataDir: health.dataDir, saved: health.saved });
   ok(health.tick > 47000, `세계 틱 ${health.tick} (초기화되지 않음)`, health.tick);
+
+  // 1초 틱 예산과 응답 지연 — 300명 세계의 성능 계측
+  ok(health.tickMs != null && health.tickMs < 50, `1초 틱 ${health.tickMs}ms (50ms 이내)`, health);
+  ok(health.ai && health.ai.perSec >= 60, `초당 AI 행동 ${health.ai && health.ai.perSec}회`, health.ai);
+  const tState = Date.now();
+  const stateProbe = await fetch(URL.replace(/\/$/, '') + '/api/state?token=h_livetest_aurelia_v2').then((r) => r.json());
+  const stateMs = stateProbe ? Date.now() - tState : null;
+  ok(stateMs != null && stateMs < 250, `/api/state ${stateMs}ms (250ms 이내)`, stateMs);
+  const tMarket = Date.now();
+  await fetch(URL.replace(/\/$/, '') + '/api/market?token=h_livetest_aurelia_v2&page=0');
+  const marketMs = Date.now() - tMarket;
+  ok(marketMs < 250, `/api/market ${marketMs}ms (250ms 이내)`, marketMs);
+  const gm = health.guildMembers || [];
+  const high = gm.filter((g) => g.tier >= 4).reduce((s, g) => s + g.members, 0);
+  const total = gm.reduce((s, g) => s + g.members, 0);
+  ok(high > 0, `상위 길드(Lv.4+) AI 멤버 ${high}명`, gm);
+  ok(total > 100, `길드 가입 AI/사람 ${total}명`, gm);
 
   const browser = await puppeteer.launch({ headless: true, protocolTimeout: 300000, executablePath: EXEC, args: ARGS });
   const page = await browser.newPage();

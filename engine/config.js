@@ -223,6 +223,57 @@ const AI_ROSTER = [
   ['오필리아', 'collector'], ['이든', 'collector'], ['사하', 'collector'], ['베른', 'collector'],
   ['리디아', 'collector'], ['모르간', 'collector'], ['유리', 'collector'], ['세라', 'collector'],
   ['카이', 'collector'], ['아마라', 'collector'],
+  // ── 300명 확장분(성향별 60명) ──
+  ['아르텐', 'normal'], ['벨리안', 'normal'], ['세오', 'normal'], ['하린', 'normal'],
+  ['도안', 'normal'], ['리브', 'normal'], ['카스텔', 'normal'], ['유하', 'normal'],
+  ['노아르', 'normal'], ['시안', 'normal'], ['테리안', 'normal'], ['미르', 'normal'],
+  ['로안', 'normal'], ['세븐', 'normal'], ['아인', 'normal'], ['카이로', 'normal'],
+  ['델핀', 'normal'], ['하웅', 'normal'], ['벨루', 'normal'], ['온유', 'normal'],
+  ['가온', 'normal'], ['서한', 'normal'], ['지오', 'normal'], ['태린', 'normal'],
+  ['민혁', 'normal'], ['우진', 'normal'], ['승호', 'normal'], ['준서', 'normal'],
+  ['예준', 'normal'], ['도윤', 'normal'], ['시우', 'normal'], ['하준', 'normal'],
+  ['은호', 'normal'], ['정우', 'normal'], ['현우', 'normal'], ['건우', 'normal'],
+  ['우빈', 'normal'], ['선우', 'normal'], ['지호', 'normal'], ['연우', 'normal'],
+  ['골디안', 'greedy'], ['바렌', 'greedy'], ['데스먼트', 'greedy'], ['카를로', 'greedy'],
+  ['루벤', 'greedy'], ['셰인', 'greedy'], ['오르카', 'greedy'], ['탈론', 'greedy'],
+  ['브릭스', 'greedy'], ['그리핀', 'greedy'], ['재커리', 'greedy'], ['모건', 'greedy'],
+  ['리처드', 'greedy'], ['빅터', 'greedy'], ['세바스', 'greedy'], ['안토니오', 'greedy'],
+  ['로렌조', 'greedy'], ['마르셀', 'greedy'], ['에드먼드', 'greedy'], ['크리스토프', 'greedy'],
+  ['발타자르', 'greedy'], ['카시우스', 'greedy'], ['도미닉', 'greedy'], ['라울', 'greedy'],
+  ['산티아고', 'greedy'], ['하비에르', 'greedy'], ['로드리고', 'greedy'], ['알론소', 'greedy'],
+  ['페르난도', 'greedy'], ['세바스찬', 'greedy'], ['줄리안', 'greedy'], ['막시무스', 'greedy'],
+  ['아우구스투스', 'greedy'], ['발렌틴', 'greedy'], ['그웬돌린', 'greedy'], ['이졸데', 'greedy'],
+  ['모르간트', 'greedy'], ['라일라', 'greedy'], ['비비안', 'greedy'], ['세레나', 'greedy'],
+  ['다비드', 'artisan'], ['에밀', 'artisan'], ['아르망', 'artisan'], ['루소', 'artisan'],
+  ['리옹', 'artisan'], ['베르나르', 'artisan'], ['클로드', 'artisan'], ['마티스', 'artisan'],
+  ['고야', 'artisan'], ['렘브란트', 'artisan'], ['뮈샤', 'artisan'], ['두에', 'artisan'],
+  ['아틀리에', 'artisan'], ['쿠로', 'artisan'], ['단테', 'artisan'], ['라파엘', 'artisan'],
+  ['미켈', 'artisan'], ['티치아노', 'artisan'], ['보티첼리', 'artisan'], ['젠틸레', 'artisan'],
+  ['카라바조', 'artisan'], ['베르메르', 'artisan'], ['루벤스', 'artisan'], ['브뤼헐', 'artisan'],
+  ['하르멘', 'artisan'], ['안토넬로', 'artisan'], ['페루지노', 'artisan'], ['조토', 'artisan'],
+  ['마사초', 'artisan'], ['도나텔로', 'artisan'], ['브루넬레스키', 'artisan'], ['첼리니', 'artisan'],
+  ['무라노', 'artisan'], ['리모주', 'artisan'], ['델프트', 'artisan'], ['세브르', 'artisan'],
+  ['마이센', 'artisan'], ['벤베누토', 'artisan'], ['발다사레', 'artisan'], ['오르페오', 'artisan'],
+  ['로크', 'desperate'], ['스컬', 'desperate'], ['재버', 'desperate'], ['잭스', 'desperate'],
+  ['코빈', 'desperate'], ['딜런', 'desperate'], ['모르스', 'desperate'], ['바스코', 'desperate'],
+  ['헥터', 'desperate'], ['베일', 'desperate'], ['크로우', 'desperate'], ['날', 'desperate'],
+  ['빈센트', 'desperate'], ['조니', 'desperate'], ['리코', 'desperate'], ['산초', 'desperate'],
+  ['타비', 'desperate'], ['우르스', 'desperate'], ['코조', 'desperate'], ['반도', 'desperate'],
+  ['쿠마', 'desperate'], ['지로', 'desperate'], ['토비', 'desperate'], ['브루노', 'desperate'],
+  ['카르멘', 'desperate'], ['에스텔', 'desperate'], ['로사', 'desperate'], ['루치아', 'desperate'],
+  ['페파', 'desperate'], ['마리솔', 'desperate'], ['아구스틴', 'desperate'], ['엔리케', 'desperate'],
+  ['파블로', 'desperate'], ['세르반테스', 'desperate'], ['데메트리오', 'desperate'], ['아르투로', 'desperate'],
+  ['베니토', 'desperate'], ['카밀로', 'desperate'], ['파스쿠알', 'desperate'], ['산타나', 'desperate'],
+  ['아우렐리오', 'collector'], ['세실리아', 'collector'], ['마그누스', 'collector'], ['아델라이드', 'collector'],
+  ['오틸리아', 'collector'], ['발레리아', 'collector'], ['코르넬리아', 'collector'], ['루크레티아', 'collector'],
+  ['아그네스', 'collector'], ['베아트리스', 'collector'], ['클레멘스', 'collector'], ['도로테아', 'collector'],
+  ['엘레오노라', 'collector'], ['플로렌시아', 'collector'], ['그레타', 'collector'], ['헨리에타', 'collector'],
+  ['이자도라', 'collector'], ['주스티나', 'collector'], ['콘스탄체', 'collector'], ['레오노르', 'collector'],
+  ['마틸다', 'collector'], ['노르마', 'collector'], ['올가', 'collector'], ['파트리시아', 'collector'],
+  ['퀸틸리아', 'collector'], ['로잘린드', 'collector'], ['수잔나', 'collector'], ['테레사', 'collector'],
+  ['우르술라', 'collector'], ['비올라', 'collector'], ['위니프레드', 'collector'], ['크산테', 'collector'],
+  ['이본느', 'collector'], ['젤다', 'collector'], ['아델하이트', 'collector'], ['브리기테', 'collector'],
+  ['카타리나', 'collector'], ['도로시', 'collector'], ['엘제', 'collector'], ['프리다', 'collector'],
 ];
 
 // AI 초기 자금 (성향별)
@@ -264,8 +315,13 @@ const ENH_BONUS_CAP = 25;         // 보너스가 붙는 강화 단계 상한 (�
 const ENH_FEE = 0.002;            // 수수료 감소 — 강화 +1당 +0.2%p (1.1 이전과 동일)
 const ENH_STEP = 0.06;            // 수수료 감소 — 강화 +1당 기본 성능의 6% (1.1에서도 예전보다 높았다)
 const ENH_VALUE_STEP = 0.14;      // 시세(가치)에 반영되는 강화 배율 (1.1 이전 0.135)
-const AI_TARGET_COUNT = 100;      // 세계를 굴리는 AI 수 (성향 5종 × 20명)
-const AI_TICK_PER_SEC = 16;       // 1초에 활동하는 AI 수 상한 (라운드로빈)
+const AI_TARGET_COUNT = 300;      // 세계를 굴리는 AI 수 (성향 5종 × 60명)
+const AI_TICK_PER_SEC = 100;      // 1초에 활동하는 AI 수 상한 (라운드로빈) — 300명이면 한 AI가 약 3초마다 한 번 행동
+// 틱(1초) 안에서 AI 활동에 쓸 시간 예산(ms). 실측 비용이 이 값을 넘으면 다음 틱부터
+// 라운드로빈 인원을 자동으로 줄여 1초 틱이 50ms를 넘지 않게 한다(engine/world.js advance).
+const AI_TICK_BUDGET_MS = 26;
+const AI_MIN_TICK_PER_SEC = 24;   // 자동 감속 시에도 보장하는 초당 AI 행동 수
+const AI_NEWCOMER_GOLD = 0.5;     // 기존 세계에 새로 합류하는 AI의 시작 골드 배율(시장 충격 완화)
 
 // 종합 성능 점수(Power Score) 가중치
 const POWER_WEIGHT = { income: 40, reputation: 1.2, fee: 110 };
@@ -277,7 +333,7 @@ module.exports = {
   GRADES, GUILDS, DISPOSITIONS, AI_ROSTER, AI_START_GOLD,
   AI_ITEM_CAP, AI_ORDER_CAP, AI_LISTING_CAP, AI_CRAFT_COST_CAP,
   ENH_INCOME, ENH_INCOME_PASSIVE, ENH_REP, ENH_REP_PASSIVE, ENH_BONUS, ENH_BONUS_CAP, ENH_FEE, ENH_STEP, ENH_VALUE_STEP,
-  AI_TARGET_COUNT, AI_TICK_PER_SEC, POWER_WEIGHT,
+  AI_TARGET_COUNT, AI_TICK_PER_SEC, AI_TICK_BUDGET_MS, AI_MIN_TICK_PER_SEC, AI_NEWCOMER_GOLD, POWER_WEIGHT,
   BOOK_LEVEL_NOTIONAL, BOOK_MIN_QTY, BOOK_MAX_QTY, BOOK_ASK_LEVELS, BOOK_BID_LEVELS,
   HISTORY_EVERY, HISTORY_POINTS,
 };

@@ -134,7 +134,7 @@ app.get('/healthz', (req, res) => {
   for (const k of Object.keys(C.DISPOSITIONS)) dispositions[k] = 0;
   for (const p of aisPlayers) dispositions[p.disposition] = (dispositions[p.disposition] || 0) + 1;
   res.json({
-    ok: true, name: 'aurelia-exchange', version: '1.9.0', assetVersion: ASSET_VERSION,
+    ok: true, name: 'aurelia-exchange', version: '1.10.0', assetVersion: ASSET_VERSION,
     uptime: Math.floor(process.uptime()), tick: world.tick,
     players: world.players.size, humans, ais,
     listings: world.listings.size, items: world.items.size,
@@ -143,6 +143,9 @@ app.get('/healthz', (req, res) => {
     feePool: Math.round(world.feePool),
     // 성능 계측 — 1초 틱 소요, AI 라운드로빈 처리량, AI 한 명당 평균 비용(ms)
     tickMs: world.lastTickMs == null ? null : Math.round(world.lastTickMs * 10) / 10,
+    // 시세 정상화·AI 자금 마이그레이션 적용 단계 (1.10)
+    priceTier: world.priceTier || 0, aiFundTier: C.AI_FUND_TIER,
+    t6: (() => { const out = {}; for (const k of C.MATERIAL_KEYS) { const d = C.MATERIALS[k]; if (d.tier >= 6) out[k] = Math.round(world.supply[k] || 0); } return out; })(),
     ai: world.aiStats || null,
     aiCostMs: world.aiCostMs ? Math.round(world.aiCostMs * 1000) / 1000 : null,
     // 길드 단계별 멤버 수 — 상위 길드에 AI가 올라오는지 바로 확인한다

@@ -2636,6 +2636,11 @@ class World {
       feePool: this.feePool, feesCollected: this.feesCollected,
       guilds: this.guilds, aiLog: this.aiLog.slice(-60), stats: this.stats,
       demandIndex: this.demandIndex, aiCursor: this.aiCursor, pulses: this.pulses, matTiers: this.matTiers,
+      // 1.12 — 마이그레이션 단계·앵커를 같이 저장한다. 저장하지 않으면 재시작마다
+      // 기준가 확장(2배·1.5~2.5배)이 다시 돌아 물가가 두 배씩 뛰고, 앵커도 매번 기준가로 초기화된다.
+      anchor: this.anchor || {}, priceTier: this.priceTier || 0,
+      matPriceTier: this.matPriceTier || 0, matExpandTier: this.matExpandTier || 0,
+      tierBudget: this.tierBudget || {}, regenAt: this.regenAt || {}, aiSlow: this.aiSlow || 0,
     };
   }
 
@@ -2693,6 +2698,9 @@ class World {
         guilds: raw.guilds, aiLog: raw.aiLog || [], stats: raw.stats,
         demandIndex: raw.demandIndex || {}, aiCursor: raw.aiCursor || 0,
         pulses: raw.pulses || {}, matTiers: raw.matTiers || {},
+        anchor: raw.anchor || {}, priceTier: raw.priceTier || 0,
+        matPriceTier: raw.matPriceTier || 0, matExpandTier: raw.matExpandTier || 0,
+        tierBudget: raw.tierBudget || {}, regenAt: raw.regenAt || {}, aiSlow: raw.aiSlow || 0,
         rng: U.mulberry32((raw.seed || 1) + (raw.tick || 0)), dirty: false,
       });
       for (const k of C.MATERIAL_KEYS) if (!w.books[k]) w.books[k] = { bids: [], asks: [] };

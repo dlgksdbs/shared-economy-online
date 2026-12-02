@@ -162,13 +162,33 @@ function materialName(key) {
 
 function fmtGold(n) {
   const v = Math.round(n || 0);
+  if (Math.abs(v) >= 1e16) return (v / 1e16).toFixed(2) + '경';
+  if (Math.abs(v) >= 1e12) return (v / 1e12).toFixed(2) + '조';
   if (Math.abs(v) >= 1e8) return (v / 1e8).toFixed(2) + '억';
   if (Math.abs(v) >= 1e4) return (v / 1e4).toFixed(1) + '만';
   return String(v);
 }
 
+// 받침 있는 숫자 읽기 — 영·일·삼·육·칠·팔
+const BATCHIM_DIGITS = new Set(['0', '1', '3', '6', '7', '8']);
+
+// 조사 앞말이 받침으로 끝나는지 — 로그가 '을(를)' 같은 기계식 표기 없이 읽히도록.
+function hasBatchim(word) {
+  const s = String(word == null ? '' : word).trim();
+  if (!s) return false;
+  const ch = s.slice(-1);
+  const code = ch.charCodeAt(0);
+  if (code >= 0xAC00 && code <= 0xD7A3) return (code - 0xAC00) % 28 !== 0;
+  if (ch >= '0' && ch <= '9') return BATCHIM_DIGITS.has(ch);
+  return false;
+}
+
+function withEul(word) { return `${word}${hasBatchim(word) ? '을' : '를'}`; }
+function withIga(word) { return `${word}${hasBatchim(word) ? '이' : '가'}`; }
+
 module.exports = {
   mulberry32, uid, clamp, round, randInt, pick, median, mean,
   gradeOf, qualityLabel, itemIncome, itemReputation, itemFeeReduction, itemPower, harvestRate,
   passiveLabel, baseItemValue, itemValue, materialName, fmtGold, enhanceCost,
+  hasBatchim, withEul, withIga,
 };

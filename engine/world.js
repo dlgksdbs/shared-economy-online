@@ -563,7 +563,7 @@ class World {
       added += 1;
     }
     if (added > 0) {
-      this.log(`${added}명의 새로운 상인이 아우렐리아에 들어왔습니다 (AI ${ais.length + added}명)`, 'system');
+      this.log(`${added}명의 새로운 상인이 아우렐리아에 들어왔습니다`, 'system');
       this.dirty = true;
     }
     return added;
@@ -655,7 +655,7 @@ class World {
       this.histVol[key] = 0;
       this.pulses[key] = nextPulse(this, this.tick);
       this.matTiers[key] = tier;
-      this.log(`${def.name}이(가) 새 기준 ${def.base.toLocaleString('ko-KR')}G로 개편되었습니다`, 'system');
+      this.log(`${U.withIga(def.name)} 새 기준 ${def.base.toLocaleString('ko-KR')}G로 개편되었습니다`, 'system');
       this.dirty = true;
     }
   }
@@ -675,7 +675,7 @@ class World {
       p.aiFundTier = C.AI_FUND_TIER;
     }
     if (topped > 0) {
-      this.log(`${topped}명의 AI가 새 경제 규모에 맞춰 자금을 보충받았습니다`, 'system');
+      this.log(`${topped}명의 상인이 새 경제 규모에 맞춰 자금을 보충받았습니다`, 'system');
       this.dirty = true;
     }
     return { topped, total: Math.round(total) };
@@ -1373,7 +1373,7 @@ class World {
     const def = C.ITEM_TYPES[type];
     if (!p || !def) return { ok: false, error: '제작할 수 없는 아이템입니다' };
     for (const [k, q] of Object.entries(def.recipe)) {
-      if ((p.inv[k] || 0) < q) return { ok: false, error: `${C.MATERIALS[k].name}이(가) 부족합니다` };
+      if ((p.inv[k] || 0) < q) return { ok: false, error: `${U.withIga(C.MATERIALS[k].name)} 부족합니다` };
     }
     for (const [k, q] of Object.entries(def.recipe)) {
       p.inv[k] -= q;
@@ -2695,7 +2695,7 @@ class World {
         books: raw.books, supply: raw.supply, history: raw.history, histVol: raw.histVol || {},
         lastPrice: raw.lastPrice, openPrice: raw.openPrice || raw.lastPrice,
         volume24: raw.volume24, feePool: raw.feePool || 0, feesCollected: raw.feesCollected || 0,
-        guilds: raw.guilds, aiLog: raw.aiLog || [], stats: raw.stats,
+        guilds: raw.guilds, aiLog: (raw.aiLog || []).filter((l) => l && !/\bAI\b|을\(를\)|이\(가\)/.test(String(l.text || ''))), stats: raw.stats,
         demandIndex: raw.demandIndex || {}, aiCursor: raw.aiCursor || 0,
         pulses: raw.pulses || {}, matTiers: raw.matTiers || {},
         anchor: raw.anchor || {}, priceTier: raw.priceTier || 0,
@@ -2903,7 +2903,7 @@ class World {
 
     // AI 활동 로그 시드
     const names = ais.map((p) => p.name);
-    this.log(`세계가 열렸습니다 · AI 트레이더 ${ais.length}명이 시장에 참여합니다`, 'system');
+    this.log(`세계가 열렸습니다 · 모험가 ${ais.length}명이 시장에 참여합니다`, 'system');
     this.log(`${names[0]} 님이 철광석 매수 호가를 올렸습니다`, 'ai', names[0]);
     this.log(`${names[2]} 님이 반지 제작 재료를 사들였습니다`, 'ai', names[2]);
     this.log(`${names[4]} 님이 급전을 위해 별빛 가루를 시세보다 낮게 내놓았습니다`, 'ai', names[4]);

@@ -66,6 +66,8 @@ function num(n) {
 function compact(n) {
   if (n == null || !Number.isFinite(n)) return '—';
   const a = Math.abs(n);
+  if (a >= 1e16) return (n / 1e16).toFixed(2) + '경';
+  if (a >= 1e12) return (n / 1e12).toFixed(2) + '조';
   if (a >= 1e8) return (n / 1e8).toFixed(2) + '억';
   if (a >= 1e4) {
     const man = n / 1e4;
@@ -2200,7 +2202,7 @@ function renderGuild(s) {
     return `<div class="rank-row ${r.id === s.me.id ? 'me' : ''}">
       <span class="rk">${r.rank}</span>
       <span class="rn">
-        <span class="kind-${r.kind}">${r.kind === 'ai' ? 'AI' : '나'}</span>
+        ${r.id === s.me.id ? '<span class="kind-human">나</span>' : ''}
         ${esc(r.name)}
         ${disp ? `<span class="disp" style="--dc:${disp.color}">${disp.short}</span>` : ''}
       </span>

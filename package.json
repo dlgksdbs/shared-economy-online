@@ -1,6 +1,6 @@
 {
   "name": "shared-economy-online",
-  "version": "1.12.0",
+  "version": "1.12.1",
   "private": true,
   "description": "AURELIA — 수많은 AI와 플레이어가 하나의 세계에서 거래하는 실시간 공유 경제 시뮬레이션 (Node.js + WebSocket + CLOB 거래소 + 오픈마켓)",
   "main": "server.js",

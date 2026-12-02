@@ -50,7 +50,7 @@ function ensureMaterials(w, agent, type, budgetRatio = 0.4) {
     if (tier >= 6 && canBuy > 0) canBuy = w.takeTierBudget(key, canBuy);
     if (canBuy > 0) {
       w.placeOrder(agent.id, { symbol: key, side: 'buy', type: 'market', qty: canBuy });
-      maybeLog(w, agent, `${agent.name} 님이 ${C.MATERIALS[key].name} ${canBuy}개를 시장가로 매수`, 0.04);
+      maybeLog(w, agent, `${agent.name} 님이 ${C.MATERIALS[key].name} ${canBuy}개를 시장가로 매수했습니다`, 0.04);
     }
     if ((agent.inv[key] || 0) < need) {
       ok = false;
@@ -167,7 +167,7 @@ function craftAction(w, agent) {
       const res = w.craft(agent.id, type);
       if (!res.ok) return made > 0;
       made += 1;
-      maybeLog(w, agent, `${agent.name} 님이 ${itemDesc(w, w.items.get(res.item.uid))}을(를) 제작했습니다`, 0.06);
+      maybeLog(w, agent, `${agent.name} 님이 ${U.withEul(itemDesc(w, w.items.get(res.item.uid)))} 제작했습니다`, 0.06);
       continue;
     }
     // 2) 목표 유물 제작
@@ -175,7 +175,7 @@ function craftAction(w, agent) {
     if (!res.ok) break;
     made += 1;
     const def = C.ITEM_TYPES[target];
-    maybeLog(w, agent, `${agent.name} 님이 ${itemDesc(w, w.items.get(res.item.uid))}을(를) 제작했습니다`, def.rarity >= 6 ? 0.6 : 0.08);
+    maybeLog(w, agent, `${agent.name} 님이 ${U.withEul(itemDesc(w, w.items.get(res.item.uid)))} 제작했습니다`, def.rarity >= 6 ? 0.6 : 0.08);
     if (!hasRecipe(agent, target)) break;
   }
   return made > 0;
@@ -256,11 +256,11 @@ function listAction(w, agent) {
   const res = w.listItem(agent.id, item.uid, price);
   if (!res.ok) return false;
   if (agent.disposition === 'greedy') {
-    maybeLog(w, agent, `${agent.name} 님이 ${itemDesc(w, item)}을(를) 시세보다 높은 ${U.fmtGold(price)}G에 내놓았습니다`, 0.08);
+    maybeLog(w, agent, `${agent.name} 님이 ${U.withEul(itemDesc(w, item))} 시세보다 높은 ${U.fmtGold(price)}G에 내놓았습니다`, 0.08);
   } else if (agent.disposition === 'desperate') {
-    maybeLog(w, agent, `${agent.name} 님이 급전으로 ${itemDesc(w, item)}을(를) ${U.fmtGold(price)}G에 처분했습니다`, 0.08);
+    maybeLog(w, agent, `${agent.name} 님이 급한 자금 때문에 ${U.withEul(itemDesc(w, item))} ${U.fmtGold(price)}G에 내놨습니다`, 0.08);
   } else if (agent.disposition === 'rich' && value > 1000000000) {
-    maybeLog(w, agent, `${agent.name} 님이 ${itemDesc(w, item)}을(를) ${U.fmtGold(price)}G에 내놓았습니다`, 0.3);
+    maybeLog(w, agent, `${agent.name} 님이 ${U.withEul(itemDesc(w, item))} ${U.fmtGold(price)}G에 내놓았습니다`, 0.3);
   }
   return true;
 }
@@ -310,7 +310,7 @@ function buyListingAction(w, agent) {
     const res = w.buyListing(agent.id, best.l.id);
     if (!res.ok) break;
     bought += 1;
-    maybeLog(w, agent, `${agent.name} 님이 ${itemDesc(w, bestItem)}을(를) ${U.fmtGold(bestPrice)}G에 구매했습니다`, 0.06);
+    maybeLog(w, agent, `${agent.name} 님이 ${U.withEul(itemDesc(w, bestItem))} ${U.fmtGold(bestPrice)}G에 구매했습니다`, 0.06);
     if (agent.disposition === 'collector' && bestItem.quality >= 80) equipBest(w, agent);
     if (agent.disposition === 'rich' && (bestItem.quality >= 80 || bestItem.enh >= 5)) equipBest(w, agent);
     if (agent.disposition === 'artisan' && bestItem.quality >= 90) equipBest(w, agent);
@@ -439,7 +439,7 @@ function sellAction(w, agent) {
     const priced = Math.max(1, w.midPrice(key));
     const qty = Math.min(agent.inv[key], Math.max(1, Math.round((40000 + w.rng() * 160000) / priced)));
     const r = w.placeOrder(agent.id, { symbol: key, side: 'sell', type: 'market', qty });
-    if (r.ok && r.fills.length) maybeLog(w, agent, `${agent.name} 님이 급전으로 ${C.MATERIALS[key].name} ${r.filled}개를 처분`, 0.05);
+    if (r.ok && r.fills.length) maybeLog(w, agent, `${agent.name} 님이 급한 자금 때문에 ${C.MATERIALS[key].name} ${r.filled}개를 팔았습니다`, 0.05);
     return !!(r.ok && r.fills.length);
   }
   if (!needGold && w.rng() < 0.5) return false;
@@ -450,7 +450,7 @@ function sellAction(w, agent) {
   const item = owned.sort((a, b) => U.itemValue(a, w) - U.itemValue(b, w))[0];
   const price = Math.max(10, Math.round(U.itemValue(item, w) * (0.79 + w.rng() * 0.1)));
   const res = w.listItem(agent.id, item.uid, price);
-  if (res.ok) maybeLog(w, agent, `${agent.name} 님이 급전으로 ${itemDesc(w, item)}을(를) ${U.fmtGold(price)}G에 내놨습니다`, 0.25);
+  if (res.ok) maybeLog(w, agent, `${agent.name} 님이 자금이 급해 ${U.withEul(itemDesc(w, item))} ${U.fmtGold(price)}G에 낮춰 내놨습니다`, 0.25);
   return res.ok;
 }
 

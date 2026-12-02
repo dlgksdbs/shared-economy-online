@@ -1861,6 +1861,13 @@ class World {
   refreshBlockOffers() {
     for (const g of C.GUILDS) {
       const state = this.guilds[g.id];
+      // 이전 블록딜에서 팔리지 않은 아이템은 세계에서 회수한다(수만 개 유령 아이템 누적 방지)
+      for (const o of state.blockOffers || []) {
+        if (o && o.kind === 'item' && o.itemUid) {
+          const it = this.items.get(o.itemUid);
+          if (it && it.ownerId == null) this.items.delete(o.itemUid);
+        }
+      }
       const offers = [];
       const mats = C.MATERIAL_KEYS.filter((k) => (state.treasury[k] || 0) > 400);
       for (let i = 0; i < Math.min(2, mats.length); i++) {
@@ -2045,7 +2052,27 @@ class World {
     }
   }
 
+  // 세계에 남은 '주인 없는' 아이템을 정리한다 — AI가 수천 개씩 만들어 저장 파일이 무거워지는 것을 막는다.
+  sweepItems() {
+    const keep = new Set();
+    for (const p of this.players.values()) {
+      if (p.items) for (const u of p.items) keep.add(u);
+      if (p.equipped) for (const u of p.equipped) keep.add(u);
+    }
+    for (const l of this.listings.values()) if (l && l.itemUid) keep.add(l.itemUid);
+    for (const g of Object.values(this.guilds)) {
+      for (const o of (g && g.blockOffers) || []) if (o && o.itemUid) keep.add(o.itemUid);
+    }
+    let removed = 0;
+    for (const uid of [...this.items.keys()]) {
+      if (!keep.has(uid)) { this.items.delete(uid); removed += 1; }
+    }
+    if (removed > 0) { this.dirty = true; this.log(`유령 아이템 ${removed}개를 세계에서 정리했습니다`, 'system'); }
+    return removed;
+  }
+
   prune() {
+    this.sweepItems();
     const open = new Set();
     for (const b of Object.values(this.books)) {
       for (const o of b.bids) open.add(o.id);

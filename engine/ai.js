@@ -121,7 +121,11 @@ function craftAction(w, agent) {
     : agent.disposition === 'collector' ? 7 : agent.disposition === 'greedy' ? 9
       : agent.disposition === 'desperate' ? 13 : 11;
   if (!ready(w, agent, 'craft', craftEvery)) return false;
-  if (agent.items.length >= C.AI_ITEM_CAP) return false;
+  if (agent.items.length >= C.AI_ITEM_CAP) {
+    // 보유 한도가 꽉 찼으면 가치가 낮은 장신구를 세계에서 정리하고 계속 만든다
+    trimInventory(w, agent);
+    return false;
+  }
   const affordable = [];
   for (const type of C.ITEM_TYPE_KEYS) {
     let can = true;
@@ -146,6 +150,25 @@ function craftAction(w, agent) {
   if (!res.ok) return false;
   maybeLog(w, agent, `${agent.name} 님이 ${itemDesc(w, w.items.get(res.item.uid))}을(를) 제작했습니다`, 0.1);
   return true;
+}
+
+// 보유 한도가 찼을 때: 가치가 낮은 장신구(착용·등록 제외)를 정리해 자리를 만든다.
+// AI가 만든 잡템이 세계에 영원히 쌓여 상위 유물 제작을 막는 것을 방지한다.
+function trimInventory(w, agent) {
+  const cap = C.AI_ITEM_CAP_BY_DISPO[agent.disposition] || C.AI_ITEM_CAP;
+  const rows = agent.items.map((u) => w.items.get(u)).filter((it) => it && !it.equipped && !it.listed);
+  if (!rows.length) return 0;
+  rows.sort((a, b) => U.itemValue(a, w) - U.itemValue(b, w));
+  const excess = agent.items.length - Math.floor(cap * 0.65);
+  let dropped = 0;
+  for (let i = 0; i < rows.length && dropped < excess; i++) {
+    const it = rows[i];
+    w.items.delete(it.uid);
+    agent.items = agent.items.filter((u) => u !== it.uid);
+    dropped += 1;
+  }
+  if (dropped > 0) w.dirty = true;
+  return dropped;
 }
 
 // ── 오픈마켓 판매 등록 ──────────────────────────────────────

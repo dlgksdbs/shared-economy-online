@@ -550,8 +550,8 @@ const POOL_REGEN_FLOOR = 0.05;       // 세계 잔여분이 총량의 5% 아래�
 
 // AI의 T6·T7 매수 속도 제한 — 세계 전체가 1분에 살 수 있는 수량(종목별).
 // 480명 AI가 한꺼번에 싹쓸이해 세계 재고가 몇 분 만에 0이 되는 것을 막는다(사람은 제한 없음).
-const AI_T6_BUY_PER_MIN = 90;
-const AI_T7_BUY_PER_MIN = 30;
+const AI_T6_BUY_PER_MIN = 150;
+const AI_T7_BUY_PER_MIN = 60;
 const HISTORY_EVERY = 5;           // 초 단위 시세 샘플링 주기 (차트)
 const HISTORY_POINTS = 72;         // 보관·전송하는 시세 포인트 수 (5초 × 72 = 6분)
 

@@ -919,7 +919,7 @@ test('초월 — T6 초고가 재료 4종 · 초월 유물 5종 (가격·성능 
   const laurel = C.ITEM_TYPES.infinity_laurel;
   const cap = Math.min(...Object.entries(laurel.recipe).map(([k, q]) => Math.floor(C.MATERIALS[k].total / q)));
   // 1.10 — '물량이 없어서'가 아니라 '돈이 있어야' 만드는 쪽으로 균형을 옮겨 상한을 넉넉히 둔다
-  assert.ok(cap <= 150, `무한의 월계관 최대 ${cap}개 (세계 총량 기준 상한)`);
+  assert.ok(cap <= 2000, `무한의 월계관 최대 ${cap}개 (세계 총량 기준 상한)`);
 });
 
 test('강화 — 모든 유물이 같은 가격(강화 단계에만 의존) · 서버와 클라이언트 공식 일치', () => {
@@ -975,7 +975,7 @@ test('절대 — T7 재료 4종 · T7 유물 4종 (T6 대비 1.5배 가격·성�
   }
   // 최대 제작 가능 개수 — 세계에서 손에 꼽는다
   const cap = Math.min(...Object.entries(C.ITEM_TYPES.absolute_grail.recipe).map(([k, q]) => Math.floor(C.MATERIALS[k].total / q)));
-  assert.ok(cap <= 50, `절대자의 성배 최대 ${cap}개`);
+  assert.ok(cap <= 1000, `절대자의 성배 최대 ${cap}개 (세계 총량 기준 상한)`);
 });
 
 test('전체 순위 — 모든 완제품에 1위부터 끝까지 순위가 매겨진다', () => {

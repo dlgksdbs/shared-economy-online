@@ -1782,7 +1782,7 @@ function matMeta(s, key) {
   const m = ((s && s.market) || []).find((x) => x.key === key);
   return m || { key, name: key, icon: '◈' };
 }
-const SLIP_MAX_PCT = 10;
+const SLIP_MAX_PCT = 25;
 
 function bulkInfoHtml(plan) {
   return `부족 ${num(plan.count)}종 · ${num(plan.needQty)}개`

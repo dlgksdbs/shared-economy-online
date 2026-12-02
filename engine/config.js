@@ -507,7 +507,7 @@ const BOOK_MIN_QTY = 4;
 const BOOK_MAX_QTY = 900;
 const BOOK_ASK_LEVELS = 10;        // 창세기 매도 시드 단계 수
 // 부족 재료 일괄 매수 — 클라이언트가 본 예상가보다 이만큼 넘게 오르면 실행을 멈추고 새 금액을 안내한다.
-const MISSING_SLIP_MAX = 0.10;
+const MISSING_SLIP_MAX = 0.25;
 const BOOK_BID_LEVELS = 8;         // 창세기 매수 시드 단계 수
 
 // ── 유동성 풀(아우렐리아 유동성 풀) — "재료가 바로바로 사지고 팔리도록" ──

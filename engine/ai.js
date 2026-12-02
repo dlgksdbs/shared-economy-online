@@ -126,30 +126,45 @@ function craftAction(w, agent) {
     trimInventory(w, agent);
     return false;
   }
-  const affordable = [];
+  const d = agent.disposition;
+  const bias = d === 'rich' ? 1.0 : d === 'artisan' ? 0.9 : d === 'collector' ? 0.7 : 0.55;
+  const ratio = d === 'rich' ? 0.4 : d === 'artisan' ? 0.35 : 0.4;
+  // 1) 성향별 '목표 유물'을 먼저 정한다 (부자형·제작형은 절대 유물까지)
+  const target = pickTargetType(w, agent, bias, targetPool(agent));
+  if (!hasRecipe(agent, target)) {
+    // 목표가 아직 안 되면 재료를 모은다. 가끔(25%)은 지금 만들 수 있는 것으로 현금을 만든다.
+    if (w.rng() < 0.75) { ensureMaterials(w, agent, target, ratio); return false; }
+    const cheap = affordableOf(agent);
+    if (!cheap.length) { ensureMaterials(w, agent, target, ratio); return false; }
+    const type = pickTargetType(w, agent, bias * 0.8, cheap);
+    const res = w.craft(agent.id, type);
+    if (!res.ok) return false;
+    maybeLog(w, agent, `${agent.name} 님이 ${itemDesc(w, w.items.get(res.item.uid))}을(를) 제작했습니다`, 0.06);
+    return true;
+  }
+  // 2) 목표 유물 제작
+  const res = w.craft(agent.id, target);
+  if (!res.ok) return false;
+  const def = C.ITEM_TYPES[target];
+  maybeLog(w, agent, `${agent.name} 님이 ${itemDesc(w, w.items.get(res.item.uid))}을(를) 제작했습니다`, def.rarity >= 6 ? 0.6 : 0.08);
+  return true;
+}
+
+function hasRecipe(agent, type) {
+  for (const [k, q] of recipeEntries(type)) if ((agent.inv[k] || 0) < q) return false;
+  return true;
+}
+
+function affordableOf(agent) {
+  const out = [];
   for (const type of C.ITEM_TYPE_KEYS) {
     let can = true;
     for (const [k, q] of recipeEntries(type)) {
       if ((agent.inv[k] || 0) < q) { can = false; break; }
     }
-    if (can) affordable.push(type);
+    if (can) out.push(type);
   }
-  if (!affordable.length) {
-    // 부족한 자재를 사들인다 (전문 제작형·부자형은 상위 완제품을 노린다)
-    const bias = agent.disposition === 'rich' ? 1.0 : agent.disposition === 'artisan' ? 0.9
-      : agent.disposition === 'collector' ? 0.7 : 0.55;
-    const target = pickTargetType(w, agent, bias, targetPool(agent));
-    const ratio = agent.disposition === 'rich' ? 0.35 : agent.disposition === 'artisan' ? 0.3 : 0.4;
-    ensureMaterials(w, agent, target, ratio);
-    return false;
-  }
-  const bias = agent.disposition === 'rich' ? 1.0 : agent.disposition === 'artisan' ? 0.85
-    : agent.disposition === 'collector' ? 0.7 : 0.45;
-  const type = pickTargetType(w, agent, bias, affordable);
-  const res = w.craft(agent.id, type);
-  if (!res.ok) return false;
-  maybeLog(w, agent, `${agent.name} 님이 ${itemDesc(w, w.items.get(res.item.uid))}을(를) 제작했습니다`, 0.1);
-  return true;
+  return out;
 }
 
 // 보유 한도가 찼을 때: 가치가 낮은 장신구(착용·등록 제외)를 정리해 자리를 만든다.
@@ -187,16 +202,14 @@ function listAction(w, agent) {
     candidates = owned.filter((it) => it.quality < 82 || it.enh < 3);
     if (!candidates.length) return false; // 최상급은 보유
   }
-  // 후보를 최대 24개만 표본으로 뽑아 가치를 계산한다 (수백 개 아이템 정렬로 틱이 무거워지지 않게)
+  // 최근에 만든 것 위주로 최대 60개만 본다 (수백 개 정렬로 틱이 무거워지지 않게).
+  // 부자형·제작형은 그중 가장 값진 유물을 우선 출품해 상위 유물 거래가 활발해진다.
   let pool = candidates;
-  if (pool.length > 24) {
-    pool = [];
-    for (let i = 0; i < 24; i++) pool.push(candidates[Math.floor(w.rng() * candidates.length)]);
-  }
-  // 부자형·제작형은 높은 가치의 유물도 바로 내놓아 상위 유물 거래가 활발해진다
+  if (pool.length > 60) pool = candidates.slice(-60);
   pool = pool.slice().sort((a, b) => U.itemValue(b, w) - U.itemValue(a, w));
-  const pickIdx = agent.disposition === 'rich' || agent.disposition === 'artisan'
-    ? Math.floor(w.rng() * Math.min(pool.length, 6))
+  const luxury = agent.disposition === 'rich' || agent.disposition === 'artisan';
+  const pickIdx = luxury
+    ? (w.rng() < 0.6 ? 0 : Math.floor(w.rng() * Math.min(pool.length, 5)))
     : Math.floor(w.rng() * pool.length);
   const item = pool[pickIdx];
   const value = U.itemValue(item, w);

@@ -88,6 +88,16 @@ function recipeCost(type) {
   return sum;
 }
 function targetPool(agent) {
+  // 골드가 ±8% 안에서 움직이는 동안은 같은 목표 풀을 재사용한다 (42종 원가 비교를 매번 반복하지 않게).
+  // 배치 제작으로 한 번에 여러 번 부르므로 캐시가 없으면 1초 틱이 무거워진다.
+  const g = agent.gold || 0;
+  if (agent._poolCache && agent._poolGold && g >= agent._poolGold * 0.92 && g <= agent._poolGold * 1.08) return agent._poolCache;
+  const pool = buildTargetPool(agent);
+  agent._poolGold = Math.max(1, g);
+  agent._poolCache = pool;
+  return pool;
+}
+function buildTargetPool(agent) {
   // 성향별 장기 목표 배율 — 부자형·수집형·전문 제작형은 수십억~수천억 G 절대 유물도
   // 당장 전액을 못 내더라도 재료를 오래 모아 완성한다(한 번에 쓰는 돈은 예산 비율로 제한).
   const mult = { rich: 14, artisan: 9, collector: 7, greedy: 3.2, normal: 2.6, desperate: 1.8 }[agent.disposition] || C.AI_CRAFT_COST_CAP;

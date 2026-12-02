@@ -1314,6 +1314,14 @@ main { padding: 10px 12px 8px; }
   vertical-align: middle; white-space: nowrap;
 }
 .si-scarce { font-style: normal; color: var(--gold); font-weight: 800; }
+/* T8 영겁 재료 — 보랏빛 후광으로 한 단계 더 위임을 표시 */
+.scarce-badge.t8 {
+  color: #e8ddff;
+  background: linear-gradient(180deg, rgba(150, 120, 255, 0.28), rgba(150, 120, 255, 0.07));
+  border-color: rgba(170, 140, 255, 0.6);
+  box-shadow: 0 0 12px rgba(150, 120, 255, 0.32);
+}
+.si-scarce.t8 { color: #c9b4ff; }
 .supply-row.scarce .top b { color: #ffe9b8; }
 .supply-row.scarce .supply-bar i { background: linear-gradient(90deg, #ffcf5c, #ff9f43); }
 

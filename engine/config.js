@@ -20,66 +20,74 @@ const BLOCK_REFRESH_EVERY = 120;  // 초 단위 길드 블록딜 재고 갱신
 // 제작·강화·품질 상향에 쓰이면 영구 소모된다.
 const MATERIALS = {
   // ── Tier 1 · 입문 원광 ──
-  coal:           { name: '석탄',        icon: '🟫', base: 70,    total: 34000000, tier: 1 },
-  copper_ore:     { name: '구리 광석',   icon: '🥉', base: 95,    total: 32000000, tier: 1 },
-  iron_ore:       { name: '철광석',      icon: '⛏️', base: 120,   total: 27000000, tier: 1 },
-  tin_ore:        { name: '주석 광석',   icon: '⚙️', base: 165,   total: 24000000, tier: 1 },
-  silver_ore:     { name: '은광석',      icon: '🥈', base: 230,   total: 30000000, tier: 1 },
-  quartz:         { name: '수정 원석',   icon: '💎', base: 300,   total: 16000000, tier: 1 },
+  coal:           { name: '석탄',        icon: '🟫', base: 105,    total: 34000000, tier: 1 },
+  copper_ore:     { name: '구리 광석',   icon: '🥉', base: 143,    total: 32000000, tier: 1 },
+  iron_ore:       { name: '철광석',      icon: '⛏️', base: 180,   total: 27000000, tier: 1 },
+  tin_ore:        { name: '주석 광석',   icon: '⚙️', base: 248,   total: 24000000, tier: 1 },
+  silver_ore:     { name: '은광석',      icon: '🥈', base: 345,   total: 30000000, tier: 1 },
+  quartz:         { name: '수정 원석',   icon: '💎', base: 450,   total: 16000000, tier: 1 },
   // ── Tier 2 · 마력·보석 ──
-  mana_stone:     { name: '마력석',      icon: '🔮', base: 480,   total: 12600000, tier: 2 },
-  amber:          { name: '호박석',      icon: '🟧', base: 560,   total: 11000000, tier: 2 },
-  sapphire:       { name: '사파이어',    icon: '🔹', base: 620,   total: 9500000,  tier: 2 },
-  ruby:           { name: '루비',        icon: '♦️', base: 780,   total: 8200000,  tier: 2 },
-  enhance_stone:  { name: '강화석',      icon: '💠', base: 850,   total: 9000000,  tier: 2 },
-  topaz:          { name: '토파즈',      icon: '🟨', base: 1020,  total: 7600000,  tier: 2 },
-  mythril_ore:    { name: '미스릴 원석', icon: '🔷', base: 1150,  total: 7000000,  tier: 2 },
-  obsidian_shard: { name: '흑요석 파편', icon: '⬛', base: 1450,  total: 5500000,  tier: 2 },
+  mana_stone:     { name: '마력석',      icon: '🔮', base: 720,   total: 12600000, tier: 2 },
+  amber:          { name: '호박석',      icon: '🟧', base: 840,   total: 11000000, tier: 2 },
+  sapphire:       { name: '사파이어',    icon: '🔹', base: 930,   total: 9500000,  tier: 2 },
+  ruby:           { name: '루비',        icon: '♦️', base: 1170,   total: 8200000,  tier: 2 },
+  enhance_stone:  { name: '강화석',      icon: '💠', base: 1280,   total: 9000000,  tier: 2 },
+  topaz:          { name: '토파즈',      icon: '🟨', base: 1530,  total: 7600000,  tier: 2 },
+  mythril_ore:    { name: '미스릴 원석', icon: '🔷', base: 1730,  total: 7000000,  tier: 2 },
+  obsidian_shard: { name: '흑요석 파편', icon: '⬛', base: 2180,  total: 5500000,  tier: 2 },
   // ── Tier 3 · 정제·마법 재료 ──
-  starlight_dust: { name: '별빛 가루',   icon: '✨', base: 1650,  total: 5400000,  tier: 3 },
-  frost_crystal:  { name: '서리 결정',   icon: '❄️', base: 1950,  total: 4800000,  tier: 3 },
-  cursed_coin:    { name: '저주받은 주화', icon: '🪙', base: 2300,  total: 4200000,  tier: 3 },
-  moonstone:      { name: '달빛 결정',   icon: '🌙', base: 2600,  total: 3000000,  tier: 3 },
-  rune_stone:     { name: '고대 룬석',   icon: '🪨', base: 3400,  total: 2400000,  tier: 3 },
-  vortex_shard:   { name: '소용돌이 파편', icon: '🌀', base: 3900,  total: 2100000,  tier: 3 },
-  ember_core:     { name: '잔불의 핵',   icon: '🔥', base: 4600,  total: 1800000,  tier: 3 },
-  blessing_scroll:{ name: '축복의 두루마리', icon: '📜', base: 5400, total: 1500000, tier: 3 },
-  quality_ticket: { name: '품질 상향권', icon: '🎫', base: 900000, total: 1500000, tier: 3 }, // AURELIA 1.10 — 1장 = +1% · 90만 G (1.9의 180만 G에서 인하) · 세계 150만 장
+  starlight_dust: { name: '별빛 가루',   icon: '✨', base: 2640,  total: 5400000,  tier: 3 },
+  frost_crystal:  { name: '서리 결정',   icon: '❄️', base: 3120,  total: 4800000,  tier: 3 },
+  cursed_coin:    { name: '저주받은 주화', icon: '🪙', base: 3680,  total: 4200000,  tier: 3 },
+  moonstone:      { name: '달빛 결정',   icon: '🌙', base: 4160,  total: 3000000,  tier: 3 },
+  rune_stone:     { name: '고대 룬석',   icon: '🪨', base: 5440,  total: 2400000,  tier: 3 },
+  vortex_shard:   { name: '소용돌이 파편', icon: '🌀', base: 6240,  total: 2100000,  tier: 3 },
+  ember_core:     { name: '잔불의 핵',   icon: '🔥', base: 7360,  total: 1800000,  tier: 3 },
+  blessing_scroll:{ name: '축복의 두루마리', icon: '📜', base: 8640, total: 1500000, tier: 3 },
+  quality_ticket: { name: '품질 상향권', icon: '🎫', base: 1440000, total: 1500000, tier: 3 }, // AURELIA 1.10 — 1장 = +1% · 90만 G (1.9의 180만 G에서 인하) · 세계 150만 장
   // ── Tier 4 · 고대·거인 재료 ──
   // AURELIA 1.10 — T4~T7 '품귀' 재료는 세계 총수량을 넉넉히 늘리고 기준가도 함께 올렸다.
   // "물건이 없어서 못 사는" 대신 "돈만 있으면 언제든 살 수 있는" 쪽으로 균형을 옮긴다.
-  dragon_scale:   { name: '용비늘 파편', icon: '🐉', base: 9300,  total: 3600000,  tier: 4 },
-  spirit_essence: { name: '정령의 정수', icon: '🧪', base: 9750,  total: 3200000,  tier: 4 },
-  void_essence:   { name: '공허의 정수', icon: '🕳️', base: 12600, total: 2400000,  tier: 4 },
-  titan_bone:     { name: '티탄의 뼈',   icon: '🦴', base: 16500, total: 1800000,  tier: 4 },
-  star_metal:     { name: '성운 금속',   icon: '🌌', base: 22500, total: 1400000,  tier: 4 },
+  dragon_scale:   { name: '용비늘 파편', icon: '🐉', base: 16300,  total: 3600000,  tier: 4 },
+  spirit_essence: { name: '정령의 정수', icon: '🧪', base: 17100,  total: 3200000,  tier: 4 },
+  void_essence:   { name: '공허의 정수', icon: '🕳️', base: 22100, total: 2400000,  tier: 4 },
+  titan_bone:     { name: '티탄의 뼈',   icon: '🦴', base: 28900, total: 1800000,  tier: 4 },
+  star_metal:     { name: '성운 금속',   icon: '🌌', base: 39400, total: 1400000,  tier: 4 },
   // ── Tier 5 · 신화 ──
-  phoenix_feather:{ name: '불사조 깃털', icon: '🪶', base: 25000, total: 1920000,  tier: 5 },
-  abyss_core:     { name: '심연의 핵',   icon: '🌑', base: 42000, total: 1140000,  tier: 5 },
-  eternal_flame:  { name: '영원의 불꽃', icon: '🔆', base: 64000, total: 780000,   tier: 5 },
-  world_tree_seed:{ name: '세계수의 씨앗', icon: '🌰', base: 110000, total: 450000, tier: 5 },
+  phoenix_feather:{ name: '불사조 깃털', icon: '🪶', base: 47500, total: 1920000,  tier: 5 },
+  abyss_core:     { name: '심연의 핵',   icon: '🌑', base: 79800, total: 1140000,  tier: 5 },
+  eternal_flame:  { name: '영원의 불꽃', icon: '🔆', base: 122000, total: 780000,   tier: 5 },
+  world_tree_seed:{ name: '세계수의 씨앗', icon: '🌰', base: 209000, total: 450000, tier: 5 },
   // ── Tier 6 · 창세(초희귀) ──
   // 세계 총수량이 몇천 개뿐인 극히 희귀한 재료. T1(3,400만 개)과 비교하면 수량이 거의 없다.
   // AURELIA 1.10 — 세계 총수량을 크게 늘렸다. 1.9의 수량(1,100~15,000개)은
   // 절대 유물 한 세트를 만드는 데도 모자라 하루 만에 세계 재고가 0이 되었다(사기 안 됨의 원인).
-  genesis_shard:  { name: '창세의 파편',   icon: '🪐', base: 930000,  total: 150000, tier: 6 },
-  star_heart:     { name: '별의 심장',     icon: '🌟', base: 1425000, total: 90000,  tier: 6 },
-  infinity_crystal:{ name: '무한의 결정',  icon: '❇️', base: 2400000, total: 60000,  tier: 6 },
-  genesis_ember:  { name: '태초의 불씨',   icon: '🌠', base: 3600000, total: 40000,  tier: 6 },
+  genesis_shard:  { name: '창세의 파편',   icon: '🪐', base: 2050000,  total: 150000, tier: 6 },
+  star_heart:     { name: '별의 심장',     icon: '🌟', base: 3140000, total: 90000,  tier: 6 },
+  infinity_crystal:{ name: '무한의 결정',  icon: '❇️', base: 5280000, total: 60000,  tier: 6 },
+  genesis_ember:  { name: '태초의 불씨',   icon: '🌠', base: 7920000, total: 40000,  tier: 6 },
   // ── Tier 6 · 초월(최상위 극희귀) ──
   // AURELIA 1.8에서 추가된 '진짜 개비싼' T6. 위 창세 재료보다 수배 비싸고,
   // 세계 총수량은 1,100~3,000개뿐이고 1개 기준가가 280만~1,800만 G라, 몇 번 쓰면 세계에서 사라진다.
-  mythic_fragment:    { name: '신화의 파편',   icon: '🔯', base: 4200000,  total: 36000, tier: 6 },
-  eternal_crownstone: { name: '영원의 왕관석', icon: '👑', base: 7800000,  total: 26400, tier: 6 },
-  aurelia_crystal:    { name: '아우렐리아 결정', icon: '🪩', base: 14250000, total: 19200, tier: 6 },
-  primordial_light:   { name: '태고의 빛무리', icon: '💫', base: 27000000, total: 13200, tier: 6 },
+  mythic_fragment:    { name: '신화의 파편',   icon: '🔯', base: 9240000,  total: 36000, tier: 6 },
+  eternal_crownstone: { name: '영원의 왕관석', icon: '👑', base: 17200000,  total: 26400, tier: 6 },
+  aurelia_crystal:    { name: '아우렐리아 결정', icon: '🪩', base: 31400000, total: 19200, tier: 6 },
+  primordial_light:   { name: '태고의 빛무리', icon: '💫', base: 59400000, total: 13200, tier: 6 },
 
   // ── Tier 7 · 절대(세계의 끝) ──
   // AURELIA 1.9 — T6의 1.5배 가격, 총수량은 더 적다. 세계에서 손에 꼽는 재료.
-  star_forge_core:  { name: '별의 용광로 핵', icon: '⚛️', base: 6300000,  total: 64000, tier: 7 },
-  eternal_mythril:  { name: '영원의 신금',   icon: '🔱', base: 11700000, total: 48000, tier: 7 },
-  genesis_crown:    { name: '창세의 왕관',   icon: '♛',  base: 21375000, total: 32000, tier: 7 },
-  absolute_light:   { name: '절대의 빛',     icon: '🌞', base: 40500000, total: 20000, tier: 7 },
+  star_forge_core:  { name: '별의 용광로 핵', icon: '⚛️', base: 15800000,  total: 64000, tier: 7 },
+  eternal_mythril:  { name: '영원의 신금',   icon: '🔱', base: 29300000, total: 48000, tier: 7 },
+  genesis_crown:    { name: '창세의 왕관',   icon: '♛',  base: 53400000, total: 32000, tier: 7 },
+  absolute_light:   { name: '절대의 빛',     icon: '🌞', base: 101000000, total: 20000, tier: 7 },
+
+  // ── Tier 8 · 영겁(세계 너머) — AURELIA 1.11 ──
+  // 사용자 지정: T8은 T7(1.11 개편 기준가)의 **정확히 2배** 가격. 세계 총수량은 T7의 1/5 수준이라
+  // 한 세트를 만드는 데도 세계 재고가 눈에 보이게 지워진다.
+  eternity_core:    { name: '영겁의 핵',     icon: '♾️', base: 31600000,  total: 12000, tier: 8 },
+  cosmos_shard:     { name: '우주의 파편',   icon: '🌠', base: 58600000,  total: 9000,  tier: 8 },
+  divine_essence:   { name: '신성의 정수',   icon: '🧬', base: 106800000, total: 6000,  tier: 8 },
+  origin_flame:     { name: '태원의 성화',   icon: '🔆', base: 202000000, total: 3600,  tier: 8 },
 };
 
 const MATERIAL_KEYS = Object.keys(MATERIALS);
@@ -259,6 +267,66 @@ const ITEM_TYPES = {
       genesis_shard: 112, star_heart: 95, infinity_crystal: 66, genesis_ember: 45,
       mythic_fragment: 188, eternal_crownstone: 142, aurelia_crystal: 80, primordial_light: 38,
       star_forge_core: 15, eternal_mythril: 11, genesis_crown: 7, absolute_light: 4,
+    },
+  },
+
+  // ══ 영겁 유물 — AURELIA 1.11의 T8 종결 장신구 4종 ══════════════════
+  // 기본가·희귀도 모두 **직전 T7 절대 유물의 정확히 2배** (사용자 지정: "8은 2배로").
+  // T8 재료 4종 + T7 4종 + T6 8종 + T1~T5. 세계에서 만들 수 있는 개체 수는 T7보다도 훨씬 적다.
+  eternity_throne: {
+    name: '영겁의 옥좌', icon: '♾️', base: 3100000000, rarity: 52,
+    recipe: {
+      coal: 5250, copper_ore: 5000, iron_ore: 5500, tin_ore: 4625, silver_ore: 5000, quartz: 4375,
+      mana_stone: 2875, amber: 2375, sapphire: 2063, ruby: 1813, enhance_stone: 2688, topaz: 1625, mythril_ore: 1938, obsidian_shard: 1350,
+      starlight_dust: 1063, frost_crystal: 975, cursed_coin: 813, moonstone: 725, rune_stone: 625, vortex_shard: 538, ember_core: 500, blessing_scroll: 388, quality_ticket: 263,
+      dragon_scale: 525, spirit_essence: 500, void_essence: 406, titan_bone: 363, star_metal: 313,
+      phoenix_feather: 313, abyss_core: 263, eternal_flame: 250, world_tree_seed: 194,
+      genesis_shard: 25, star_heart: 21, infinity_crystal: 15, genesis_ember: 10,
+      mythic_fragment: 42, eternal_crownstone: 32, aurelia_crystal: 18, primordial_light: 8,
+      star_forge_core: 10, eternal_mythril: 8, genesis_crown: 5, absolute_light: 3,
+      eternity_core: 6, cosmos_shard: 4, divine_essence: 2, origin_flame: 1,
+    },
+  },
+  cosmic_grail: {
+    name: '우주의 성배', icon: '🌌', base: 3900000000, rarity: 64,
+    recipe: {
+      coal: 6760, copper_ore: 6500, iron_ore: 7150, tin_ore: 5980, silver_ore: 6500, quartz: 5720,
+      mana_stone: 3770, amber: 3120, sapphire: 2665, ruby: 2340, enhance_stone: 3510, topaz: 2080, mythril_ore: 2535, obsidian_shard: 1755,
+      starlight_dust: 1378, frost_crystal: 1261, cursed_coin: 1053, moonstone: 936, rune_stone: 806, vortex_shard: 702, ember_core: 650, blessing_scroll: 507, quality_ticket: 338,
+      dragon_scale: 689, spirit_essence: 650, void_essence: 527, titan_bone: 468, star_metal: 403,
+      phoenix_feather: 403, abyss_core: 338, eternal_flame: 325, world_tree_seed: 254,
+      genesis_shard: 33, star_heart: 28, infinity_crystal: 19, genesis_ember: 13,
+      mythic_fragment: 54, eternal_crownstone: 41, aurelia_crystal: 23, primordial_light: 11,
+      star_forge_core: 13, eternal_mythril: 10, genesis_crown: 7, absolute_light: 4,
+      eternity_core: 8, cosmos_shard: 6, divine_essence: 3, origin_flame: 2,
+    },
+  },
+  origin_diadem: {
+    name: '태원의 관', icon: '🜲', base: 5000000000, rarity: 80,
+    recipe: {
+      coal: 8640, copper_ore: 8370, iron_ore: 9180, tin_ore: 7695, silver_ore: 8370, quartz: 7290,
+      mana_stone: 4860, amber: 3983, sapphire: 3443, ruby: 2970, enhance_stone: 4455, topaz: 2633, mythril_ore: 3240, obsidian_shard: 2228,
+      starlight_dust: 1755, frost_crystal: 1620, cursed_coin: 1350, moonstone: 1202, rune_stone: 1040, vortex_shard: 891, ember_core: 837, blessing_scroll: 648, quality_ticket: 432,
+      dragon_scale: 878, spirit_essence: 837, void_essence: 675, titan_bone: 594, star_metal: 513,
+      phoenix_feather: 513, abyss_core: 432, eternal_flame: 419, world_tree_seed: 324,
+      genesis_shard: 41, star_heart: 35, infinity_crystal: 24, genesis_ember: 17,
+      mythic_fragment: 69, eternal_crownstone: 52, aurelia_crystal: 30, primordial_light: 14,
+      star_forge_core: 16, eternal_mythril: 12, genesis_crown: 8, absolute_light: 4,
+      eternity_core: 11, cosmos_shard: 8, divine_essence: 5, origin_flame: 3,
+    },
+  },
+  absolute_origin: {
+    name: '절대의 근원', icon: '✨', base: 6400000000, rarity: 100,
+    recipe: {
+      coal: 10920, copper_ore: 10500, iron_ore: 11480, tin_ore: 9660, silver_ore: 10500, quartz: 9100,
+      mana_stone: 6160, amber: 5040, sapphire: 4340, ruby: 3780, enhance_stone: 5600, topaz: 3360, mythril_ore: 4060, obsidian_shard: 2800,
+      starlight_dust: 2240, frost_crystal: 2030, cursed_coin: 1708, moonstone: 1512, rune_stone: 1316, vortex_shard: 1120, ember_core: 1050, blessing_scroll: 826, quality_ticket: 546,
+      dragon_scale: 1106, spirit_essence: 1050, void_essence: 854, titan_bone: 756, star_metal: 644,
+      phoenix_feather: 644, abyss_core: 546, eternal_flame: 532, world_tree_seed: 406,
+      genesis_shard: 52, star_heart: 44, infinity_crystal: 31, genesis_ember: 21,
+      mythic_fragment: 88, eternal_crownstone: 66, aurelia_crystal: 37, primordial_light: 18,
+      star_forge_core: 21, eternal_mythril: 15, genesis_crown: 10, absolute_light: 6,
+      eternity_core: 15, cosmos_shard: 11, divine_essence: 7, origin_flame: 4,
     },
   },
 };
@@ -483,20 +551,20 @@ const AI_ROSTER = [
 // AI 초기 자금 (성향별) — AURELIA 1.10에서 T4~T7 재료·유물 가격이 오른 만큼
 // 모든 성향의 자금을 크게 올렸다. 부자형은 절대 유물을 거침없이 사 모을 수준.
 const AI_START_GOLD = {
-  normal: [6000000000, 16000000000],
-  greedy: [10000000000, 24000000000],
-  desperate: [3000000000, 6000000000],
-  collector: [40000000000, 100000000000],
-  artisan: [32000000000, 80000000000],
-  // 부자형(큰손) — T7 절대 유물(수백억~수천억G)을 거침없이 사 모을 자금
-  rich: [400000000000, 1000000000000],
+  normal: [18000000000, 48000000000],
+  greedy: [30000000000, 72000000000],
+  desperate: [9000000000, 18000000000],
+  collector: [120000000000, 300000000000],
+  artisan: [96000000000, 240000000000],
+  // 부자형(큰손) — T8 영겁 유물(수백억~수천억G)을 거침없이 사 모을 자금
+  rich: [1200000000000, 3000000000000],
 };
 // 기존 world.json AI 보유 골드 보충 (배포 직후 한 번) — 성향별 최소 보유액.
-// 1.9는 AI_FUND_TIER 2였고 부자형 하한은 200억G였다. 1.10은 3으로 올려 한 번 더 크게 채운다.
-const AI_FUND_TIER = 3;
+// 1.11은 AI_FUND_TIER 4 — 기존 세계의 AI 자금을 한 번 더 3배 수준으로 채운다.
+const AI_FUND_TIER = 4;
 const AI_FUND_MIN = {
-  normal: 5000000000, greedy: 8000000000, desperate: 1500000000,
-  collector: 45000000000, artisan: 35000000000, rich: 450000000000,
+  normal: 15000000000, greedy: 24000000000, desperate: 4500000000,
+  collector: 135000000000, artisan: 105000000000, rich: 1350000000000,
 };
 
 // ── 거래소 호가창·시세 변동성 ──────────────────────────────
@@ -539,19 +607,27 @@ const ANCHOR_BASE_HALF = 600;        // 기준가 회귀 반감기(초) — 10�
 const ORDER_KEEP_BAND = 0.30;        // 앵커에서 ±30% 벗어난 미체결 주문은 회수(정리)
 const PRICE_ENGINE_TIER = 1;         // 기존 세계 시세 정상화 마이그레이션 적용 단계
 const MATERIAL_TOTAL_TIER = 1;       // T4~T7 총수량·기준가 개편 적용 단계
+// AURELIA 1.11 — 재료 기준가를 티어별로 한 번 더 올린다(석탄 70→105, T7 4종 2.5배 등).
+// 기존 세계는 시세·앵커·호가를 **같은 배율로 함께 올려** 기준가와의 간격이 그대로 이어지게 한다.
+// (한 번만 적용: world.matPriceTier 가 이 값이 되면 다시 안 한다)
+const MATERIAL_PRICE_TIER = 2;
+const MATERIAL_PRICE_BUMP = { 1: 1.5, 2: 1.5, 3: 1.6, 4: 1.75, 5: 1.9, 6: 2.2, 7: 2.5, 8: 1 };
 
 // 유동성 풀 재고 목표 — 티어별로 세계 총량의 이만큼을 항상 풀에 채워 둔다.
 // "돈만 있으면 언제든 살 수 있게" — 매도 호가가 비는 순간이 없도록.
-const POOL_STOCK_RATIO = { 1: 0.004, 2: 0.005, 3: 0.006, 4: 0.010, 5: 0.015, 6: 0.030, 7: 0.040 };
+const POOL_STOCK_RATIO = { 1: 0.004, 2: 0.005, 3: 0.006, 4: 0.010, 5: 0.015, 6: 0.060, 7: 0.080, 8: 0.100 };
 const POOL_RESERVE_RATIO = 0.03;     // 세계 잔여 재고에서 풀로 옮기지 않고 남겨 두는 비율
-const POOL_REGEN_RATIO = 0.012;      // T6·T7 재고가 바닥나면 1분마다 세계 총량의 1.2%를 재생
+// AURELIA 1.11 — AI 제작량을 4배로 늘리면서 T6~T8 희귀 재료가 마르지 않게 재생을 티어별로 키웠다.
+const POOL_REGEN_RATIO = { 6: 0.16, 7: 0.10, 8: 0.06 };
 const POOL_REGEN_EVERY = 60;         // 초 — 세계 재생 주기
 const POOL_REGEN_FLOOR = 0.05;       // 세계 잔여분이 총량의 5% 아래로 떨어질 때만 재생
 
-// AI의 T6·T7 매수 속도 제한 — 세계 전체가 1분에 살 수 있는 수량(종목별).
+// AI의 T6·T7·T8 매수 속도 제한 — 세계 전체가 1분에 살 수 있는 수량(종목별).
 // 480명 AI가 한꺼번에 싹쓸이해 세계 재고가 몇 분 만에 0이 되는 것을 막는다(사람은 제한 없음).
-const AI_T6_BUY_PER_MIN = 150;
-const AI_T7_BUY_PER_MIN = 60;
+// 1.11 — AI 유물 제작량 4배에 맞춰 상위 재료를 모으는 속도도 함께 올렸다.
+const AI_T6_BUY_PER_MIN = 1200;
+const AI_T7_BUY_PER_MIN = 500;
+const AI_T8_BUY_PER_MIN = 200;
 const HISTORY_EVERY = 5;           // 초 단위 시세 샘플링 주기 (차트)
 const HISTORY_POINTS = 72;         // 보관·전송하는 시세 포인트 수 (5초 × 72 = 6분)
 
@@ -581,14 +657,14 @@ const ENHANCE_GOLD_POW = 1.6;     // 단계가 오를수록 비싸지는 지수
 // 1.9(18~60배)에서 다시 크게 올렸다 — 모든 AI가 돈 부족 없이 활발히 움직이고,
 // 부자형은 절대 유물·+25강·품질 100% 경쟁을 할 수 있어야 한다.
 const AI_INCOME_MUL = {
-  normal: 70, greedy: 80, desperate: 50, collector: 150, artisan: 140, rich: 260,
+  normal: 210, greedy: 240, desperate: 150, collector: 450, artisan: 420, rich: 780,
 };
 // 성향별 보유 장신구 한도 — 부자형·수집형은 많이 모은다
 const AI_ITEM_CAP_BY_DISPO = { normal: 70, greedy: 70, desperate: 56, collector: 110, artisan: 90, rich: 140 };
 const AI_TARGET_COUNT = 480;      // 세계를 굴리는 AI 수 (N·G·D 각 70 · 수집형 70 · 전문 제작형 130 · 부자형 70)
 const AI_TICK_PER_SEC = 100;      // 1초에 활동하는 AI 수 상한 (라운드로빈) — 한 번에 하는 일을 늘려 체감 속도를 올렸다
 // 부자형이 기존 세계(5,000만 설정 시절)에 감액 없이 들어와 있던 경우, 새 하한까지 한 번만 채워 준다.
-const RICH_TOPUP_TIER = 3;        // player.richTier 가 이 값이면 이미 증액 완료
+const RICH_TOPUP_TIER = 4;        // player.richTier 가 이 값이면 이미 증액 완료 (1.11에서 4로)
 // 틱(1초) 안에서 AI 활동에 쓸 시간 예산(ms). 실측 비용이 이 값을 넘으면 다음 틱부터
 // 라운드로빈 인원을 자동으로 줄여 1초 틱이 50ms를 넘지 않게 한다(engine/world.js advance).
 const AI_TICK_BUDGET_MS = 60;
@@ -620,7 +696,8 @@ module.exports = {
   HARVEST_RATE_BASE, HARVEST_RATE_QUALITY, HARVEST_CAP,
   MM_LADDER_LEVELS, MM_LEVEL_MULT, MM_EDGE, MM_REFRESH_EVERY, MM_SEED_GOLD, MM_GOLD_FLOOR, MM_GOLD_TARGET, MM_FUND_TIER, MM_BACKSTOP_MAX_G, MM_BACKSTOP_SLIP, RICH_TOPUP_TIER, PRUNE_EVERY, MM_KEEP_BAND,
   PRICE_BAND, ANCHOR_MIN, ANCHOR_MAX, ANCHOR_UP_FOLLOW, ANCHOR_DOWN_FOLLOW, ANCHOR_BASE_HALF, ORDER_KEEP_BAND, PRICE_ENGINE_TIER, MATERIAL_TOTAL_TIER,
-  POOL_STOCK_RATIO, POOL_RESERVE_RATIO, POOL_REGEN_RATIO, POOL_REGEN_EVERY, POOL_REGEN_FLOOR, AI_T6_BUY_PER_MIN, AI_T7_BUY_PER_MIN,
+  MATERIAL_PRICE_TIER, MATERIAL_PRICE_BUMP,
+  POOL_STOCK_RATIO, POOL_RESERVE_RATIO, POOL_REGEN_RATIO, POOL_REGEN_EVERY, POOL_REGEN_FLOOR, AI_T6_BUY_PER_MIN, AI_T7_BUY_PER_MIN, AI_T8_BUY_PER_MIN,
   BOOK_LEVEL_NOTIONAL, BOOK_MIN_QTY, BOOK_MAX_QTY, BOOK_ASK_LEVELS, BOOK_BID_LEVELS, MISSING_SLIP_MAX,
   HISTORY_EVERY, HISTORY_POINTS,
 };

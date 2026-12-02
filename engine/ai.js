@@ -35,7 +35,7 @@ function ensureMaterials(w, agent, type, budgetRatio = 0.4) {
   const missingRows = Object.entries(def.recipe)
     .filter(([key, need]) => (agent.inv[key] || 0) < need)
     .sort((a, b) => ((C.MATERIALS[b[0]] || {}).tier || 0) - ((C.MATERIALS[a[0]] || {}).tier || 0))
-    .slice(0, 12);
+    .slice(0, 20);
   for (const [key, need] of missingRows) {
     const have = agent.inv[key] || 0;
     if (have >= need) continue;
@@ -113,13 +113,26 @@ function pickTargetType(w, agent, bias = 0.5, pool = null) {
   return keys[Math.min(keys.length - 1, Math.floor(f * keys.length))];
 }
 
+// 목표 고정 — 매번 다른 유물을 노리면 재료가 흩어져 아무것도 못 만든다.
+// 한 번 정한 목표를 계속 파고들어(85%) 실제로 완성하게 한다.
+function pickGoal(w, agent, bias, pool) {
+  const p = pool || targetPool(agent);
+  if (agent.craftGoal && p.includes(agent.craftGoal) && w.rng() < 0.85) return agent.craftGoal;
+  agent.craftGoal = pickTargetType(w, agent, bias, p);
+  return agent.craftGoal;
+}
+
 // ── 제작 ────────────────────────────────────────────────────
 function craftAction(w, agent) {
   // 제작 빈도 — 만드는 게 본업인 전문 제작형이 가장 자주, 부자형도 크게 올렸다.
   // "AI의 돈이랑 물건 구하는 속도를 빠르게, 특히 물건 만들고 파는 애"
-  const craftEvery = agent.disposition === 'artisan' ? 3 : agent.disposition === 'rich' ? 4
-    : agent.disposition === 'collector' ? 7 : agent.disposition === 'greedy' ? 9
-      : agent.disposition === 'desperate' ? 13 : 11;
+  // AURELIA 1.11 — 사용자 지정: 모든 AI의 유물 제작량을 4배로. 쿨다운을 1/4로 줄이고
+  // 한 번에 여러 개를 만드는 배치 제작을 더했다(craftBatch).
+  const craftEvery = agent.disposition === 'artisan' ? 1 : agent.disposition === 'rich' ? 1
+    : agent.disposition === 'collector' ? 2 : agent.disposition === 'greedy' ? 2
+      : agent.disposition === 'desperate' ? 3 : 3;
+  const craftBatch = agent.disposition === 'artisan' || agent.disposition === 'rich' ? 5
+    : agent.disposition === 'collector' ? 3 : 3;
   if (!ready(w, agent, 'craft', craftEvery)) return false;
   if (agent.items.length >= C.AI_ITEM_CAP) {
     // 보유 한도가 꽉 찼으면 가치가 낮은 장신구를 세계에서 정리하고 계속 만든다
@@ -129,25 +142,33 @@ function craftAction(w, agent) {
   const d = agent.disposition;
   const bias = d === 'rich' ? 1.0 : d === 'artisan' ? 0.9 : d === 'collector' ? 0.7 : 0.55;
   const ratio = d === 'rich' ? 0.4 : d === 'artisan' ? 0.35 : 0.4;
-  // 1) 성향별 '목표 유물'을 먼저 정한다 (부자형·제작형은 절대 유물까지)
-  const target = pickTargetType(w, agent, bias, targetPool(agent));
-  if (!hasRecipe(agent, target)) {
-    // 목표가 아직 안 되면 재료를 모은다. 가끔(25%)은 지금 만들 수 있는 것으로 현금을 만든다.
-    if (w.rng() < 0.75) { ensureMaterials(w, agent, target, ratio); return false; }
-    const cheap = affordableOf(agent);
-    if (!cheap.length) { ensureMaterials(w, agent, target, ratio); return false; }
-    const type = pickTargetType(w, agent, bias * 0.8, cheap);
-    const res = w.craft(agent.id, type);
-    if (!res.ok) return false;
-    maybeLog(w, agent, `${agent.name} 님이 ${itemDesc(w, w.items.get(res.item.uid))}을(를) 제작했습니다`, 0.06);
-    return true;
+  let made = 0;
+  for (let n = 0; n < craftBatch; n++) {
+    if (agent.items.length >= C.AI_ITEM_CAP) { trimInventory(w, agent); break; }
+    // 1) 성향별 '목표 유물'을 먼저 정한다 (부자형·제작형은 절대·영겁 유물까지)
+    const target = pickGoal(w, agent, bias, targetPool(agent));
+    if (!hasRecipe(agent, target)) {
+      if (n > 0) break; // 두 번째부터는 재료가 딸리면 그만 만든다
+      // 목표가 아직 안 되면 재료를 모은다. 가끔(25%)은 지금 만들 수 있는 것으로 현금을 만든다.
+      if (w.rng() < 0.35) { ensureMaterials(w, agent, target, ratio); return false; }
+      const cheap = affordableOf(agent);
+      if (!cheap.length) { ensureMaterials(w, agent, target, ratio); return false; }
+      const type = pickTargetType(w, agent, bias * 0.8, cheap);
+      const res = w.craft(agent.id, type);
+      if (!res.ok) return made > 0;
+      made += 1;
+      maybeLog(w, agent, `${agent.name} 님이 ${itemDesc(w, w.items.get(res.item.uid))}을(를) 제작했습니다`, 0.06);
+      continue;
+    }
+    // 2) 목표 유물 제작
+    const res = w.craft(agent.id, target);
+    if (!res.ok) break;
+    made += 1;
+    const def = C.ITEM_TYPES[target];
+    maybeLog(w, agent, `${agent.name} 님이 ${itemDesc(w, w.items.get(res.item.uid))}을(를) 제작했습니다`, def.rarity >= 6 ? 0.6 : 0.08);
+    if (!hasRecipe(agent, target)) break;
   }
-  // 2) 목표 유물 제작
-  const res = w.craft(agent.id, target);
-  if (!res.ok) return false;
-  const def = C.ITEM_TYPES[target];
-  maybeLog(w, agent, `${agent.name} 님이 ${itemDesc(w, w.items.get(res.item.uid))}을(를) 제작했습니다`, def.rarity >= 6 ? 0.6 : 0.08);
-  return true;
+  return made > 0;
 }
 
 function hasRecipe(agent, type) {
@@ -645,24 +666,24 @@ function aiTick(w, agent) {
   let action;
   if (d === 'artisan') {
     // 전문 제작형 — 만들고 내놓는 게 본업. 상위 유물 제작 비중을 최우선으로.
-    action = roll < 0.40 ? craftAction : roll < 0.62 ? ensureMaterialsWrapped : roll < 0.80 ? listAction
-      : roll < 0.90 ? enhanceAction : roll < 0.96 ? qualityAction : buyListingAction;
+    action = roll < 0.64 ? craftAction : roll < 0.76 ? ensureMaterialsWrapped : roll < 0.88 ? listAction
+      : roll < 0.94 ? enhanceAction : roll < 0.97 ? qualityAction : buyListingAction;
   } else if (d === 'rich') {
     // 부자형(큰손) — 최상위 유물 확보 + +25강 + 품질 100% 경쟁
-    action = roll < 0.26 ? buyListingAction : roll < 0.50 ? craftAction : roll < 0.70 ? ensureMaterialsWrapped
-      : roll < 0.82 ? enhanceAction : roll < 0.92 ? qualityAction : listAction;
+    action = roll < 0.16 ? buyListingAction : roll < 0.62 ? craftAction : roll < 0.74 ? ensureMaterialsWrapped
+      : roll < 0.86 ? enhanceAction : roll < 0.94 ? qualityAction : listAction;
   } else if (d === 'greedy') {
-    action = roll < 0.28 ? listAction : roll < 0.50 ? craftAction : roll < 0.68 ? buyListingAction
-      : roll < 0.80 ? quoteAction : roll < 0.90 ? enhanceAction : ensureMaterialsWrapped;
+    action = roll < 0.20 ? listAction : roll < 0.64 ? craftAction : roll < 0.76 ? buyListingAction
+      : roll < 0.85 ? quoteAction : roll < 0.92 ? enhanceAction : ensureMaterialsWrapped;
   } else if (d === 'desperate') {
-    action = roll < 0.32 ? sellAction : roll < 0.50 ? quoteAction : roll < 0.68 ? craftAction
-      : roll < 0.82 ? listAction : roll < 0.92 ? ensureMaterialsWrapped : enhanceAction;
+    action = roll < 0.24 ? sellAction : roll < 0.36 ? quoteAction : roll < 0.68 ? craftAction
+      : roll < 0.82 ? listAction : roll < 0.94 ? ensureMaterialsWrapped : enhanceAction;
   } else if (d === 'collector') {
-    action = roll < 0.30 ? buyListingAction : roll < 0.44 ? enhanceAction : roll < 0.58 ? craftAction
-      : roll < 0.72 ? qualityAction : roll < 0.86 ? ensureMaterialsWrapped : listAction;
+    action = roll < 0.22 ? buyListingAction : roll < 0.33 ? enhanceAction : roll < 0.66 ? craftAction
+      : roll < 0.77 ? qualityAction : roll < 0.89 ? ensureMaterialsWrapped : listAction;
   } else {
-    action = roll < 0.22 ? buyListingAction : roll < 0.44 ? craftAction : roll < 0.58 ? ensureMaterialsWrapped
-      : roll < 0.72 ? quoteAction : roll < 0.86 ? listAction : enhanceAction;
+    action = roll < 0.16 ? buyListingAction : roll < 0.60 ? craftAction : roll < 0.68 ? ensureMaterialsWrapped
+      : roll < 0.78 ? quoteAction : roll < 0.89 ? listAction : enhanceAction;
   }
   if (typeof action === 'function') {
     try { action(w, agent); } catch (e) { /* 개별 AI 실패는 세계를 멈추지 않는다 */ }
@@ -673,7 +694,7 @@ function aiTick(w, agent) {
 function ensureMaterialsWrapped(w, agent) {
   const d = agent.disposition;
   const bias = d === 'rich' ? 0.95 : d === 'artisan' ? 0.85 : d === 'collector' ? 0.7 : 0.5;
-  const type = pickTargetType(w, agent, bias, targetPool(agent));
+  const type = pickGoal(w, agent, bias, targetPool(agent));
   const ratio = d === 'rich' ? 0.35 : d === 'artisan' ? 0.3 : 0.4;
   return ensureMaterials(w, agent, type, ratio);
 }

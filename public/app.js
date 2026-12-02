@@ -120,21 +120,36 @@ function powerOf(it) {
   if (it.power != null) return it.power;
   return Math.round((it.income || 0) * 40 + (it.reputation || 0) * 1.2 + ((it.feeReduction || 0) * 100) * 110);
 }
-// 내 장착 상태와 비교한 배지 — 빈 슬롯이면 ★, 다 찾으면 초당 골드 기준 ▲/▼/=
+// 내 장착 상태와 비교한 배지 — 서버가 '실제로 갈아끼웠을 때의 전체 초당 수익(수익 증폭 포함)'
+// 변화로 계산해 내려준 it.compare 를 그대로 보여 준다. 배지·⚡ 최적 자동 장착·오픈마켓
+// '내 장비보다 좋은 매물' 필터가 모두 같은 계산(engine/world.js equipImpact)을 쓴다.
+function deltaTxt(v) {
+  const a = Math.abs(v || 0);
+  return a >= 10000 ? compact(v) : incomeTxt(v);
+}
 function compareBadge(it, s) {
   if (!s || !s.me) return '';
   if (it.equipped) return '';
-  const eq = (s.me.equipped || []).filter((x) => x.uid !== it.uid);
-  const slots = s.me.slots || 3;
-  const gain = (it.income || 0);
-  if (eq.length < slots) {
-    return `<span class="cmp-badge cmp-empty">★ 빈 슬롯 장착 가능</span>`;
+  const c = it.compare;
+  if (!c) return '';
+  if (c.mode === 'equipped' || c.mode === 'listed') return '';
+  const d = c.delta || 0;
+  if (c.mode === 'empty') {
+    return `<span class="cmp-badge cmp-empty">★ 빈 슬롯 장착 가능${Math.abs(d) >= 0.01 ? ` · +${deltaTxt(d)}/s` : ''}</span>`;
   }
-  const worst = eq.reduce((lo, x) => ((x.income || 0) < (lo.income || 0) ? x : lo), eq[0]);
-  const d = Math.round((gain - (worst.income || 0)) * 100) / 100;
-  if (Math.abs(d) < 0.01) return '<span class="cmp-badge cmp-eq">= 동일</span>';
-  if (d > 0) return `<span class="cmp-badge cmp-up">▲ +${incomeTxt(d)}/s 더 좋음</span>`;
-  return `<span class="cmp-badge cmp-down">▼ ${incomeTxt(Math.abs(d))}/s 낮음</span>`;
+  if (Math.abs(d) < 0.01) return '<span class="cmp-badge cmp-eq">= 동일 (전체 수익 변화 없음)</span>';
+  if (d > 0) return `<span class="cmp-badge cmp-up">▲ +${deltaTxt(d)}/s 더 좋음</span>`;
+  return `<span class="cmp-badge cmp-down">▼ ${deltaTxt(Math.abs(d))}/s 낮음</span>`;
+}
+// '수익 증폭' 한 개가 지금 내 전체 수익에 실제로 더해 주는 초당 골드 (서버 incomeOf 기준)
+function harvestGold(it) {
+  const s = state.data;
+  const me = s && s.me;
+  const pct = harvestPct(it);
+  if (!me || !pct) return 0;
+  const parts = me.incomeParts || {};
+  const before = parts.beforeHarvest != null ? parts.beforeHarvest : (me.incomePerSec || 0);
+  return (pct / 100) * before;
 }
 // 카드 공통 성능 줄
 function harvestPct(it) {
@@ -144,11 +159,12 @@ function harvestPct(it) {
 function statLine(it, cls = 'statline') {
   const fee = (it.feeReduction || 0) > 0;
   const hv = harvestPct(it);
+  const hg = hv ? harvestGold(it) : 0;
   return `<div class="${cls}">
     <span class="st inc">+${incomeTxt(it.income)}/s</span>
     <span class="st rep">명성 +${num(it.reputation || 0)}</span>
     <span class="st fee ${fee ? 'on' : ''}">수수료 ${feeTxt(it)}</span>
-    ${hv ? `<span class="st hv on">전체 수익 +${hv}%</span>` : ''}
+    ${hv ? `<span class="st hv on">전체 수익 +${hv}%${hg >= 0.01 ? ` · 약 +${deltaTxt(hg)}/s` : ''}</span>` : ''}
     <span class="st pw">⚡ ${compact(powerOf(it))}</span>
   </div>`;
 }
@@ -533,7 +549,7 @@ function switchTab(tab) {
 }
 
 // ── 거래소 ───────────────────────────────────────────────────
-const TIERS = [0, 1, 2, 3, 4, 5, 6, 7];
+const TIERS = [0, 1, 2, 3, 4, 5, 6, 7, 8];
 
 function tierChipHtml(cur, attr) {
   return TIERS.map((t) => `<button class="chip ${cur === t ? 'on' : ''}" data-${attr}="${t}">${t ? 'T' + t : '전체'}</button>`).join('');
@@ -542,6 +558,7 @@ function tierChipHtml(cur, attr) {
 // ── 희소성 표시 (T6 초희귀 재료) ─────────────────┐
 function scarcityBadge(m) {
   if (!m || m.tier < 6) return '';
+  if (m.tier >= 8) return `<span class="scarce-badge t8">영겁 · 세계 ${compact(m.total)}개</span>`;
   return `<span class="scarce-badge">극희귀 · 세계 ${compact(m.total)}개</span>`;
 }
 function remainPct(m) {
@@ -550,7 +567,8 @@ function remainPct(m) {
 }
 function tierLabel(m) {
   if (!m) return '';
-  if (m.tier >= 7) return '절대 재료';
+  if (m.tier >= 8) return '영겁 재료';
+  if (m.tier === 7) return '절대 재료';
   if (m.tier === 6) return '창세 재료';
   if (m.tier === 5) return '신화 재료';
   return '기초 재료';
@@ -608,7 +626,7 @@ function renderSymbolSheet(s) {
   const html = list.length ? list.map((x) => `
     <button class="sym-item ${x.key === state.symbol ? 'on' : ''}" data-symbol="${x.key}">
       <span class="si-ico">${ico('mat', x.key, x.icon)}</span>
-      <span class="si-main"><span class="si-name">${esc(x.name)}</span><span class="si-sub">T${x.tier}${x.tier >= 6 ? ' · <i class="si-scarce">극희귀</i>' : ''}</span></span>
+      <span class="si-main"><span class="si-name">${esc(x.name)}</span><span class="si-sub">T${x.tier}${x.tier >= 8 ? ' · <i class="si-scarce t8">영겁</i>' : x.tier >= 6 ? ' · <i class="si-scarce">극희귀</i>' : ''}</span></span>
       <span class="si-right"><b>${priceFmt(x.last)}</b><span class="chg ${chgClass(x.changePct)}">${pct(x.changePct)}</span></span>
     </button>`).join('') : '<div class="sym-empty">해당 티어·검색어에 맞는 재료가 없습니다</div>';
   const chips = $('#symbol-chips');
@@ -1538,10 +1556,13 @@ const TYPE_GROUPS = [
   { key: 'ultimate', label: '궁극 유물', types: ['aurelia_relic', 'star_crown', 'worldheart'] },
   { key: 'transcend', label: '초월 유물', types: ['sky_ark', 'primordial_heart', 'dimensional_throne', 'eternal_grail', 'infinity_laurel'] },
   { key: 'absolute', label: '절대 유물', types: ['star_forge', 'mythril_diadem', 'genesis_apex', 'absolute_grail'] },
+  { key: 'eternal', label: '영겁 유물', types: ['eternity_throne', 'cosmic_grail', 'origin_diadem', 'absolute_origin'] },
 ];
 // 초월 유물 — 제작 카드에 금빛 테두리·'초월 유물' 라벨을 준다
 const ULTIMATE_TYPES = ['sky_ark', 'primordial_heart', 'dimensional_throne', 'eternal_grail', 'infinity_laurel',
-  'star_forge', 'mythril_diadem', 'genesis_apex', 'absolute_grail'];
+  'star_forge', 'mythril_diadem', 'genesis_apex', 'absolute_grail',
+  'eternity_throne', 'cosmic_grail', 'origin_diadem', 'absolute_origin'];
+const ETERNAL_TYPES = ['eternity_throne', 'cosmic_grail', 'origin_diadem', 'absolute_origin'];
 function groupOf(key) { return TYPE_GROUPS.find((g) => g.key === key) || TYPE_GROUPS[0]; }
 function marketTypesFor(key) { return groupOf(key).types; }
 function groupChips(cur, attr) {
@@ -1855,7 +1876,7 @@ function renderCraft(s) {
     return `<div class="recipe${can ? ' can' : ''}${ult ? ' ultimate' : ''}">
       <div class="recipe-top">
         <span class="ico">${ico('item', key, r.icon)}</span>
-        <span class="rname">${r.name}${r.tier ? `<span class="rtier">T${r.tier}</span>` : ''}${ult ? `<span class="rtier" style="color:var(--gold)">${key === 'aurelia_relic' ? `재료 ${r.recipe.length}종` : (ULTIMATE_TYPES.indexOf(key) >= 5 ? '절대 유물' : '초월 유물')}</span>` : ''}${topBadge}</span>
+        <span class="rname">${r.name}${r.tier ? `<span class="rtier">T${r.tier}</span>` : ''}${ult ? `<span class="rtier" style="color:var(--gold)">${key === 'aurelia_relic' ? `재료 ${r.recipe.length}종` : (ETERNAL_TYPES.includes(key) ? '영겁 유물' : ULTIMATE_TYPES.indexOf(key) >= 5 ? '절대 유물' : '초월 유물')}</span>` : ''}${topBadge}</span>
         <span class="rval">${compact(r.base)}G</span>
         <button class="mini-btn ${can ? 'buy' : ''}" data-craft="${key}" ${can ? '' : 'disabled'}>제작</button>
       </div>

@@ -138,33 +138,87 @@ class World {
   // 보유만 한 장신구는 팔거나 장착하기 전까지 아무 수익도 내지 않는다.
   // '수익 증폭'은 설명대로 '모든 골드 수익'에 적용된다 — 기본 수당 + 장착 장신구 수입을
   // 길드 배율까지 곱한 뒤, 마지막에 (1 + 수익 증폭 합)을 곱한다.
-  incomeParts(p) {
+  // 장착 목록을 직접 넘겨 계산한다 — 배지·자동 장착이 '실제로 갈아끼우면 어떻게 되는지'를
+  // incomeOf 와 완전히 같은 식으로 미리 볼 수 있도록 하나로 모아 둔다.
+  incomePartsFor(p, items) {
     let itemInc = 0;
-    for (const uid of p.equipped) {
-      const it = this.items.get(uid);
-      if (it) itemInc += U.itemIncome(it);
+    let harvest = 0;
+    for (const it of items) {
+      if (!it) continue;
+      itemInc += U.itemIncome(it);
+      harvest += U.harvestRate(it);
     }
-    if (C.HOLD_RATIO > 0) {
-      for (const uid of p.items) {
-        if (p.equipped.includes(uid)) continue;
-        const it = this.items.get(uid);
-        if (it) itemInc += U.itemIncome(it) * C.HOLD_RATIO;
-      }
-    }
+    harvest = Math.min(C.HARVEST_CAP, harvest);
     const guildMul = (this.guildOf(p) || { passive: 1 }).passive;
-    const harvest = this.harvestBonus(p);
     // AI는 성향별 수익 배율을 받는다 (인간은 1). 초고가 유물·T6 재료를 사고팔고
     // 상위 길드로 승급하는 순환이 돌 만큼의 경제력을 준다.
     const aiMul = p.kind === 'ai' ? (C.AI_INCOME_MUL[p.disposition] || 1) : 1;
     const beforeHarvest = (C.BASE_SALARY + itemInc) * guildMul * aiMul;
     return {
       base: C.BASE_SALARY, itemIncome: U.round(itemInc, 2), guildMul,
-      aiMul, harvestBonus: harvest, beforeHarvest: U.round(beforeHarvest, 2),
+      aiMul, harvestBonus: U.round(harvest, 4), beforeHarvest: U.round(beforeHarvest, 2),
       total: U.round(beforeHarvest * (1 + harvest), 2),
+    };
+  }
+  incomeParts(p) {
+    const equipped = p.equipped.map((uid) => this.items.get(uid)).filter(Boolean);
+    const parts = this.incomePartsFor(p, equipped);
+    if (C.HOLD_RATIO <= 0) return parts;
+    let hold = 0;
+    for (const uid of p.items) {
+      if (p.equipped.includes(uid)) continue;
+      const it = this.items.get(uid);
+      if (it) hold += U.itemIncome(it) * C.HOLD_RATIO;
+    }
+    if (!hold) return parts;
+    const beforeHarvest = (C.BASE_SALARY + parts.itemIncome + hold) * parts.guildMul * parts.aiMul;
+    return {
+      ...parts, itemIncome: U.round(parts.itemIncome + hold, 2),
+      beforeHarvest: U.round(beforeHarvest, 2),
+      total: U.round(beforeHarvest * (1 + parts.harvestBonus), 2),
     };
   }
   incomeOf(p) {
     return this.incomeParts(p).total;
+  }
+
+  // 후보 장신구를 '지금 내 장착 상태'에 끼웠을 때 실제 전체 초당 수익(incomeOf)이 얼마나
+  // 바뀌는지 미리 계산한다. 빈 슬롯이 있으면 그대로 추가하고, 꽉 차 있으면 자리마다 하나씩
+  // 바꿔 보며 가장 이득인 자리를 고른다.
+  // compareBadge(▲/▼) · autoEquipBest · 오픈마켓 '내 장비보다 좋은 매물' 필터가 모두 이
+  // 함수 하나를 쓰므로, 화면에 뜨는 배지와 자동 장착의 판단이 서로 어긋나지 않는다.
+  equipImpact(item, p) {
+    if (!p || !item) return null;
+    if (item.equipped || p.equipped.includes(item.uid)) {
+      return { mode: 'equipped', delta: 0, slot: null, out: null, before: null, after: null };
+    }
+    const slots = this.slotsFor(p);
+    const cur = p.equipped.map((uid) => this.items.get(uid)).filter(Boolean);
+    const before = this.incomePartsFor(p, cur);
+    if (cur.length < slots) {
+      const after = this.incomePartsFor(p, [...cur, item]);
+      return {
+        mode: 'empty', slot: cur.length, out: null,
+        delta: U.round(after.total - before.total, 2),
+        before: before.total, after: after.total,
+      };
+    }
+    let best = null;
+    for (let i = 0; i < cur.length; i++) {
+      const set = cur.slice();
+      set[i] = item;
+      const after = this.incomePartsFor(p, set);
+      const delta = after.total - before.total;
+      if (!best || delta > best.rawDelta) {
+        best = {
+          mode: 'swap', slot: i, rawDelta: delta,
+          out: cur[i] ? cur[i].uid : null,
+          delta: U.round(delta, 2), before: before.total, after: after.total,
+        };
+      }
+    }
+    if (best) delete best.rawDelta;
+    return best;
   }
 
   // ── 플레이어 생성 ─────────────────────────────────────────
@@ -268,6 +322,8 @@ class World {
     this.ensureGuildStates();
     // 재료 기준가 개편(품질 상향권 인하·T4~T7 수량/가격 상향) — 기존 세계의 낡은 호가·시세를 새 기준으로 리베이스
     this.rebaseMaterials();
+    // AURELIA 1.11 — 기준가를 티어별로 한 번 더 올린 만큼 시세·앵커·호가도 같은 배율로 끌어올린다(한 번만)
+    this.rebasePriceBump();
     // 1.9에서 폭등해 고착된 시세(석탄 900배 등)를 기준가 밴드로 정상화 — 골드·장비는 그대로
     this.normalizePrices();
     this.mm = this.players.get('mm_pool') || null;
@@ -320,6 +376,43 @@ class World {
     this.ensureAiRoster();
     this.ensureAiFunds();
     return this;
+  }
+
+  // ── 재료 기준가 인상(1.11) 마이그레이션 ────────────────────
+  // 티어별 기준가를 올린 만큼 **기존 세계의 시세·앵커·차트·미체결 호가를 같은 배율로** 끌어올린다.
+  // 기준가와의 간격(시세 밴드 위치)이 그대로 유지되어 거래가 끊기지 않고 자연스럽게 이어진다.
+  // 골드·장비·재료 보유량은 건드리지 않는다(호가 에스크로만 주인에게 돌려준 뒤 새 가격으로 다시 깔린다).
+  rebasePriceBump() {
+    if ((this.matPriceTier || 0) >= C.MATERIAL_PRICE_TIER) return false;
+    let orders = 0;
+    for (const k of C.MATERIAL_KEYS) {
+      const def = C.MATERIALS[k];
+      if (!def) continue;
+      const mul = (C.MATERIAL_PRICE_BUMP && C.MATERIAL_PRICE_BUMP[def.tier]) || 1;
+      if (mul === 1) continue;
+      // 1) 옛 가격으로 걸려 있던 호가 회수 — 매수 에스크로는 골드로 돌려준다
+      const book = this.books[k] || (this.books[k] = { bids: [], asks: [] });
+      for (const side of ['bids', 'asks']) {
+        for (const o of [...(book[side] || [])]) {
+          const owner = this.players.get(o.ownerId);
+          if (owner) { if (this.cancelOrder(owner.id, o.id, true).ok) orders += 1; }
+          else { book[side] = (book[side] || []).filter((x) => x.id !== o.id); this.orders.delete(o.id); }
+        }
+      }
+      // 2) 시세·앵커·차트를 같은 배율로
+      const scale = (v) => (Number.isFinite(Number(v)) && Number(v) > 0 ? Math.round(Number(v) * mul) : def.base);
+      this.lastPrice[k] = scale(this.lastPrice[k]);
+      this.openPrice[k] = scale(this.openPrice[k]);
+      if (!this.anchor) this.anchor = {};
+      this.anchor[k] = scale(this.anchor[k] || def.base);
+      if (Array.isArray(this.history[k])) {
+        this.history[k] = this.history[k].map((h) => ({ ...h, p: scale(h.p) }));
+      }
+      this.dirty = true;
+    }
+    this.matPriceTier = C.MATERIAL_PRICE_TIER;
+    this.log(`재료 기준가가 새 경제 규모로 올라갔습니다 · 옛 호가 ${orders}건은 주인에게 돌려 재접수됩니다 (골드·장비·재료는 그대로)`, 'system');
+    return true;
   }
 
   // ── 시세 정상화 (기존 world.json 1회 마이그레이션) ────────
@@ -799,7 +892,11 @@ class World {
     if (!this.regenAt) this.regenAt = {};
     const t = now();
     if (t - (this.regenAt[symbol] || 0) < C.POOL_REGEN_EVERY * 1000) return 0;
-    const add = Math.max(1, Math.min(Math.max(1, need), Math.round(def.total * C.POOL_REGEN_RATIO)));
+    // 1.11 — 티어별 재생 비율(사용자: AI 유물 제작 4배 + T8 추가). 품리면 빠르게 채운다.
+    const ratio = typeof C.POOL_REGEN_RATIO === 'object'
+      ? (C.POOL_REGEN_RATIO[def.tier] || C.POOL_REGEN_RATIO[7] || 0.012)
+      : C.POOL_REGEN_RATIO;
+    const add = Math.max(1, Math.min(Math.max(1, need), Math.round(def.total * ratio)));
     this.supply[symbol] = (this.supply[symbol] || 0) + add;
     this.regenAt[symbol] = t;
     this.dirty = true;
@@ -842,6 +939,7 @@ class World {
   tierBudgetCap(symbol) {
     const def = C.MATERIALS[symbol];
     if (!def || def.tier < 6) return Infinity;
+    if (def.tier >= 8) return C.AI_T8_BUY_PER_MIN;
     return def.tier >= 7 ? C.AI_T7_BUY_PER_MIN : C.AI_T6_BUY_PER_MIN;
   }
 
@@ -1572,27 +1670,51 @@ class World {
     }
     if (!pool.length) return { ok: false, error: '장착할 장신구가 없습니다', slots };
     // '수익 증폭'은 전체 수익에 곱해지므로 아이템 하나의 점수만으로는 비교할 수 없다.
-    // 슬롯을 하나씩 채우며, 실제 incomeOf(장착 조합) 기준 종합 점수가 가장 높아지는 조합을 고른다.
-    const scoreSet = (items) => {
-      const saved = p.equipped;
-      p.equipped = items.map((it) => it.uid);
-      const inc = this.incomeOf(p);
-      const rep = this.reputationOf(p);
-      let fee = 0;
-      for (const it of items) fee += U.itemFeeReduction(it) * 100;
-      p.equipped = saved;
-      return inc * C.POWER_WEIGHT.income + rep * C.POWER_WEIGHT.reputation + fee * C.POWER_WEIGHT.fee;
+    // 슬롯을 하나씩 채우며, 실제 incomeOf(장착 조합) 기준 전체 수익이 가장 높아지는 장신구를
+    // 고른다. 수익이 같으면 종합 파워(명성·수수료)로 순서를 정해 명성·수수료 장신구도 살린다.
+    // (compareBadge 가 보여 주는 ▲/▼ 도 같은 incomeOf 식을 쓴다 — 판단이 어긋나지 않는다.)
+    const powerOfSet = (items) => {
+      let mix = 0;
+      for (const it of items) {
+        mix += U.itemReputation(it) * C.POWER_WEIGHT.reputation
+          + U.itemFeeReduction(it) * 100 * C.POWER_WEIGHT.fee;
+      }
+      return mix;
     };
     const chosen = [];
-    const rest = pool.slice().sort((a, b) => U.itemPower(b) - U.itemPower(a));
+    const rest = pool.slice();
     while (chosen.length < slots && rest.length) {
-      let bestIdx = 0; let bestScore = -Infinity;
+      let bestIdx = 0; let bestInc = -Infinity; let bestMix = -Infinity;
       for (let i = 0; i < rest.length; i++) {
-        const sc = scoreSet([...chosen, rest[i]]);
-        if (sc > bestScore) { bestScore = sc; bestIdx = i; }
+        const set = [...chosen, rest[i]];
+        const inc = this.incomePartsFor(p, set).total;
+        const mix = powerOfSet(set);
+        if (inc > bestInc + 1e-9 || (Math.abs(inc - bestInc) <= 1e-9 && mix > bestMix)) {
+          bestInc = inc; bestMix = mix; bestIdx = i;
+        }
       }
       chosen.push(rest[bestIdx]);
       rest.splice(bestIdx, 1);
+    }
+    // 그리디로 채운 뒤 한 자리씩 교체해 보며 더 좋아지면 계속 바꾼다(지역 최적화).
+    // 이래야 '자동 장착을 돌린 뒤에는 인벤에 ▲ 배지가 하나도 안 남는' 상태가 보장된다.
+    for (let pass = 0; pass < 4; pass++) {
+      let improved = false;
+      for (let i = 0; i < chosen.length; i++) {
+        const base = this.incomePartsFor(p, chosen).total;
+        for (let j = 0; j < rest.length; j++) {
+          const set = chosen.slice();
+          set[i] = rest[j];
+          if (this.incomePartsFor(p, set).total > base + 1e-9) {
+            const out = chosen[i];
+            chosen[i] = rest[j];
+            rest[j] = out;
+            improved = true;
+            break;
+          }
+        }
+      }
+      if (!improved) break;
     }
     const best = chosen;
     const bestIds = new Set(best.map((it) => it.uid));
@@ -1788,7 +1910,7 @@ class World {
     return top;
   }
 
-  listingView(l, compact = false) {
+  listingView(l, compact = false, viewer = null) {
     const item = this.items.get(l.itemUid);
     const seller = this.players.get(l.sellerId);
     const base = {
@@ -1798,7 +1920,7 @@ class World {
       sellerDisposition: seller && seller.disposition ? seller.disposition : null,
     };
     if (!item) return { ...base, item: null };
-    if (!compact) return { ...base, item: this.viewItem(item, null) };
+    if (!compact) return { ...base, item: this.viewItem(item, viewer) };
     // 스냅샷용 경량 표현 (카탈로그는 한 번만 전송)
     return {
       ...base,
@@ -1810,6 +1932,7 @@ class World {
         reputation: U.itemReputation(item),
         feeReduction: U.itemFeeReduction(item),
         power: U.itemPower(item),
+        compare: this.compareView(item, viewer),
       },
     };
   }
@@ -2215,6 +2338,18 @@ class World {
       listed: !!item.listed,
       ownerId: item.ownerId,
       mine: viewer ? item.ownerId === viewer.id : false,
+      // 지금 내 장착 상태와 비교한 실제 전체 초당 수익 변화(▲/▼ 배지·오픈마켓 비교가 쓴다).
+      compare: this.compareView(item, viewer),
+    };
+  }
+
+  // 배지용 경량 비교값 — 아이템 카드 하나당 숫자 몇 개만 보낸다.
+  compareView(item, viewer) {
+    const impact = this.equipImpact(item, viewer);
+    if (!impact) return null;
+    return {
+      mode: impact.mode, delta: impact.delta, slot: impact.slot, out: impact.out,
+      before: impact.before, after: impact.after,
     };
   }
 
@@ -2285,14 +2420,14 @@ class World {
     const myItems = me ? me.items.map((uid) => this.viewItem(this.items.get(uid), me)) : [];
     const equipped = me ? me.equipped.map((uid) => this.viewItem(this.items.get(uid), me)).filter(Boolean) : [];
     const myOrders = me ? me.orders.map((id) => this.orders.get(id)).filter((o) => o && o.status === 'open').map((o) => this.orderView(o)) : [];
-    const myListings = me ? me.listings.map((id) => this.listings.get(id)).filter(Boolean).map((l) => this.listingView(l)) : [];
+    const myListings = me ? me.listings.map((id) => this.listings.get(id)).filter(Boolean).map((l) => this.listingView(l, false, me)) : [];
 
     const allListings = [...this.listings.values()];
     const ownListings = me ? allListings.filter((l) => l.sellerId === me.id) : [];
     const cheap = [...allListings].sort((a, b) => a.price - b.price).slice(0, 24);
     const lm = new Map();
     [...cheap, ...ownListings].forEach((l) => lm.set(l.id, l));
-    const listings = [...lm.values()].sort((a, b) => a.price - b.price).map((l) => this.listingView(l, true));
+    const listings = [...lm.values()].sort((a, b) => a.price - b.price).map((l) => this.listingView(l, true, me));
 
     const rankings = [...this.players.values()]
       .filter((p) => p.kind !== 'mm')

@@ -134,7 +134,7 @@ app.get('/healthz', (req, res) => {
   for (const k of Object.keys(C.DISPOSITIONS)) dispositions[k] = 0;
   for (const p of aisPlayers) dispositions[p.disposition] = (dispositions[p.disposition] || 0) + 1;
   res.json({
-    ok: true, name: 'aurelia-exchange', version: '1.10.0', assetVersion: ASSET_VERSION,
+    ok: true, name: 'aurelia-exchange', version: '1.11.0', assetVersion: ASSET_VERSION,
     uptime: Math.floor(process.uptime()), tick: world.tick,
     players: world.players.size, humans, ais,
     listings: world.listings.size, items: world.items.size,
@@ -192,7 +192,16 @@ app.get('/api/market', (req, res) => {
     const it = world.items.get(l.itemUid);
     return it ? U.itemValue(it, world) : 0;
   };
-  // 내 장비보다 좋은 매물만 — 빈 슬롯이 있으면 모든 매물이 장착 후보다
+  // 내 장비보다 좋은 매물만 — 빈 슬롯이 있으면 모든 매물이 장착 후보다.
+  // '수익 증폭'처럼 자체 초당 골드는 낮아도 전체 수익을 올려 주는 장신구를 놓치지 않도록,
+  // 배지·자동 장착과 같은 equipImpact(실제 전체 초당 수익 변화)로 판단한다.
+  const betterThanMine = (it) => {
+    if (!p) return true;
+    const cmp = world.equipImpact(it, p);
+    if (!cmp) return true;
+    if (cmp.mode === 'empty') return true;
+    return cmp.delta > 0.001;
+  };
   const myFloor = (() => {
     if (!p) return null;
     const eq = p.equipped.map((uid) => world.items.get(uid)).filter(Boolean);
@@ -207,8 +216,7 @@ app.get('/api/market', (req, res) => {
     rows = rows.filter((l) => {
       const it = world.items.get(l.itemUid);
       if (!it) return false;
-      if (myFloor === null) return true;
-      return U.itemIncome(it) > myFloor + 0.001;
+      return betterThanMine(it);
     });
   }
   const q = (l) => (world.items.get(l.itemUid) || {});
@@ -223,7 +231,7 @@ app.get('/api/market', (req, res) => {
   else if (sort === 'new') rows.sort((a, b) => b.createdAt - a.createdAt);
   else rows.sort((a, b) => (a.price / Math.max(1, val(a))) - (b.price / Math.max(1, val(b))));
   const total = rows.length;
-  const listings = rows.slice(page * size, (page + 1) * size).map((l) => world.listingView(l, true));
+  const listings = rows.slice(page * size, (page + 1) * size).map((l) => world.listingView(l, true, p));
   res.set('Cache-Control', 'no-store');
   res.json({ ok: true, total, page, size, myGold: p ? Math.round(p.gold) : 0, myFloor, better: onlyBetter, listings });
 });

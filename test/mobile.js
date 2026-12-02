@@ -1064,7 +1064,7 @@ async function pickSymbol(page, key) {
     recCount: document.querySelectorAll('#recipes .recipe').length,
   }));
   ok(/최강 장신구/.test(craftUi.top), '제작 탭 상단 최강 장신구 요약', craftUi.top.slice(0, 60));
-  ok(/절대자의 성배|창세의 정점|별의 용광로|무한의 월계관/.test(craftUi.top), '최상위 유물이 TOP에 표시', craftUi.top.slice(0, 60));
+  ok(/절대의 근원|태원의 관|우주의 성배|영겁의 옥좌|절대자의 성배|창세의 정점/.test(craftUi.top), '최상위 유물이 TOP에 표시', craftUi.top.slice(0, 60));
   ok(craftUi.p9 >= 20 && craftUi.p9 === craftUi.recCount, `모든 카드에 +0강 기준 미리보기 (${craftUi.p9}/${craftUi.recCount})`);
   ok(/100% \+0강 기준/.test(craftUi.firstP9) && /명성 \+/.test(craftUi.firstP9) && /⚡/.test(craftUi.firstP9), '+0강 기준 수치', craftUi.firstP9);
   ok(craftUi.badges.some((b) => /1위/.test(b)) && craftUi.badges.some((b) => /\d+위/.test(b)), '전체 순위 배지 (1위~)', craftUi.badges);

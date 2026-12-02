@@ -1462,10 +1462,11 @@ function updateOrderForm(m, s) {
   if (state.type === 'market' && qty) {
     $('#order-note').textContent = '· 지금 바로 체결 · 모자란 잔량은 유동성 풀이 받아줌';
   }
-  // 시세 방어 밴드 — 기준가와 지금 주문 가능한 가격 범위를 보여 준다
+  // 시세 방어 밴드 — 기준가와 '시세에 반영되는' 가격 범위를 보여 준다.
+  // 지정가는 적은 그대로 접수되고, 이 범위를 벗어난 체결은 시세(last)·앵커만 움직이지 않는다.
   const bandEl = $('#order-band');
   if (bandEl && m.band) {
-    bandEl.textContent = `기준 ${priceFmt(m.base)}G · 주문 가능 ${priceFmt(m.band.floor)} ~ ${priceFmt(m.band.cap)}G`;
+    bandEl.textContent = `기준 ${priceFmt(m.base)}G · 시세 반영 ${priceFmt(m.band.floor)} ~ ${priceFmt(m.band.cap)}G (밖의 가격도 그대로 주문)`;
   }
   const hint = $('#quick-hint');
   if (hint) {

@@ -324,6 +324,8 @@ class World {
     this.rebaseMaterials();
     // AURELIA 1.11 — 기준가를 티어별로 한 번 더 올린 만큼 시세·앵커·호가도 같은 배율로 끌어올린다(한 번만)
     this.rebasePriceBump();
+    // AURELIA 1.12 — 모든 재료의 세계 총수량·기준가 2배 + 소진된 재료 재고 즉시 보충(한 번만)
+    this.expandMaterials();
     // 1.9에서 폭등해 고착된 시세(석탄 900배 등)를 기준가 밴드로 정상화 — 골드·장비는 그대로
     this.normalizePrices();
     this.mm = this.players.get('mm_pool') || null;
@@ -412,6 +414,51 @@ class World {
     }
     this.matPriceTier = C.MATERIAL_PRICE_TIER;
     this.log(`재료 기준가가 새 경제 규모로 올라갔습니다 · 옛 호가 ${orders}건은 주인에게 돌려 재접수됩니다 (골드·장비·재료는 그대로)`, 'system');
+    return true;
+  }
+
+  // ── 재료 총수량·기준가 2배 확장(1.12) 마이그레이션 ────────
+  // 모든 재료(T1~T8)의 세계 총수량과 기준가를 2배로 올리고, 시세·앵커·차트도 같은 배율로 끌어올린다.
+  // 이미 바닥나 supply 가 0 인 재료도 새 총수량의 MATERIAL_SUPPLY_FLOOR(60%) 만큼은 즉시 재고로 되살린다.
+  // 플레이어 보유 골드·재료·장비는 건드리지 않는다(미체결 호가만 주인에게 돌려 새 가격으로 재접수).
+  expandMaterials() {
+    if ((this.matExpandTier || 0) >= C.MATERIAL_EXPAND_TIER) return false;
+    const mul = C.MATERIAL_EXPAND_MUL || 2;
+    const floor = C.MATERIAL_SUPPLY_FLOOR || 0.6;
+    let orders = 0; let revived = 0;
+    for (const k of C.MATERIAL_KEYS) {
+      const def = C.MATERIALS[k];
+      if (!def) continue;
+      // 1) 반가격으로 걸린 옛 호가 회수 — 매수 에스크로는 골드로, 매도 수량은 인벤으로 돌려준다
+      const book = this.books[k] || (this.books[k] = { bids: [], asks: [] });
+      for (const side of ['bids', 'asks']) {
+        for (const o of [...(book[side] || [])]) {
+          const owner = this.players.get(o.ownerId);
+          if (owner) { if (this.cancelOrder(owner.id, o.id, true).ok) orders += 1; }
+          else { book[side] = (book[side] || []).filter((x) => x.id !== o.id); this.orders.delete(o.id); }
+        }
+      }
+      // 2) 시세·앵커·차트를 같은 배율로
+      const scale = (v) => (Number.isFinite(Number(v)) && Number(v) > 0 ? Math.round(Number(v) * mul) : def.base);
+      this.lastPrice[k] = scale(this.lastPrice[k]);
+      this.openPrice[k] = scale(this.openPrice[k]);
+      if (!this.anchor) this.anchor = {};
+      this.anchor[k] = scale(this.anchor[k] || def.base);
+      if (Array.isArray(this.history[k])) this.history[k] = this.history[k].map((h) => ({ ...h, p: scale(h.p) }));
+      // 3) 남은 재고 — 2배로 늘리되, 소진된 재료도 새 총수량의 60% 이상은 남게 한다
+      const total = def.total;
+      const before = Math.max(0, Math.round(this.supply[k] || 0));
+      const target = Math.max(Math.round(before * mul), Math.round(total * floor));
+      const supply = Math.min(total, Math.max(1, target));
+      if (supply > before) revived += supply - before;
+      this.supply[k] = supply;
+      if (this.stats.consumed) this.stats.consumed[k] = Math.max(0, total - supply);
+      this.matTotal = this.matTotal || {};
+      this.matTotal[k] = total;
+      this.dirty = true;
+    }
+    this.matExpandTier = C.MATERIAL_EXPAND_TIER;
+    this.log(`모든 재료 ${C.MATERIAL_KEYS.length}종의 세계 총수량과 기준가가 2배로 늘었습니다 · 재고 ${revived.toLocaleString('ko-KR')}개 보충 · 옛 호가 ${orders}건 재접수`, 'system');
     return true;
   }
 
@@ -850,8 +897,8 @@ class World {
   midPrice(symbol) {
     const raw = this.bookMid(symbol);
     const a = this.priceAnchor(symbol);
-    // 호가창에 남은 이상 호가가 시세를 끌고 가지 않게 앵커 주변으로 한 번 더 자른다
-    return U.clamp(raw, a * (1 - C.PRICE_BAND * 2), a * (1 + C.PRICE_BAND * 2));
+    // 호가창에 남은 이상 호가가 시세를 끌고 가지 않게 앵커 주변으로 한 번 더 자른다 (1.12: 밴드와 동일하게 ±6%)
+    return U.clamp(raw, a * (1 - C.PRICE_BAND), a * (1 + C.PRICE_BAND));
   }
 
   // 앵커는 1초마다: 시세를 위로는 천천히(0.35%/s), 아래로는 빠르게(1.2%/s) 따라가고,
@@ -862,7 +909,10 @@ class World {
     for (const k of C.MATERIAL_KEYS) {
       const def = C.MATERIALS[k];
       const a0 = this.priceAnchor(k);
-      const mid = this.bookMid(k);
+      // 1.12 — 호가창에 남은 밴드 밖 고가·저가 호가(사용자가 적은 그대로 접수된 지정가)는
+      // 앵커를 끌고 가지 못하게 밴드 안으로 잘라서 본다.
+      const rawMid = this.bookMid(k);
+      const mid = U.clamp(rawMid, a0 * (1 - C.PRICE_BAND), a0 * (1 + C.PRICE_BAND));
       const follow = mid > a0 ? C.ANCHOR_UP_FOLLOW : C.ANCHOR_DOWN_FOLLOW;
       let a = a0 + (mid - a0) * follow;
       a += (def.base - a) * baseRate;
@@ -980,16 +1030,15 @@ class World {
     let price = Math.round(Number(spec.price));
     if (!Number.isFinite(price) || price <= 0) return { ok: false, error: '가격을 확인해 주세요' };
     price = Math.min(price, 100000000000);
-    // 시세 밴드(1.10) — 지정가도 앵커 ±6%를 넘어설 수 없다.
-    // 큰돈으로 시세를 끌어올리려는 고가 매수는 상한가로, 투매성 저가 매도는 하한가로 조정해 알려 준다.
+    // AURELIA 1.12 — 사용자가 적은 지정가는 **그대로** 접수된다(매도 호가와 매칭 · 지정가 대기).
+    // 다만 시세 밴드를 벗어난 가격은 '시세(last)·앵커·유동성 풀 호가'에 반영하지 않는다.
+    // (고가 지정가 하나로 시세가 폭등하는 것만 막고, 주문 금액 자체는 건드리지 않는다)
     let notice = null;
     const band = this.priceBand(symbol);
     if (side === 'buy' && price > band.cap) {
-      price = band.cap;
-      notice = `시세 방어를 위해 최대 ${price.toLocaleString('ko-KR')}G로 조정했습니다`;
+      notice = `지정가 그대로 접수됩니다 · 이 가격은 시세에 반영되지 않습니다 (시세 반영 ${band.floor.toLocaleString('ko-KR')}~${band.cap.toLocaleString('ko-KR')}G)`;
     } else if (side === 'sell' && price < band.floor) {
-      price = band.floor;
-      notice = `시세 방어를 위해 최소 ${price.toLocaleString('ko-KR')}G로 조정했습니다`;
+      notice = `지정가 그대로 접수됩니다 · 이 가격은 시세에 반영되지 않습니다 (시세 반영 ${band.floor.toLocaleString('ko-KR')}~${band.cap.toLocaleString('ko-KR')}G)`;
     }
     const cost = price * qty;
 
@@ -1177,9 +1226,12 @@ class World {
     while (taker.remaining > 0 && opp.length) {
       const maker = opp[0];
       if (maker.remaining <= 0) { opp.shift(); continue; }
-      // 밴드를 벗어난 호가와는 체결하지 않는다(남은 수량은 유동성 풀이 밴드 가격에 받아준다)
-      if (taker.side === 'buy' && maker.price > band.cap) break;
-      if (taker.side === 'sell' && maker.price < band.floor) break;
+      // AURELIA 1.12 — 시장가 주문은 밴드 밖 이상 호가를 뒤지지 않는다(예상 못한 고가 체결 방지).
+      // 반면 **지정가**는 사용자가 적은 금액 그대로 체결된다(밴드 밖 체결은 시세에만 안 반영).
+      if (taker.type !== 'limit') {
+        if (taker.side === 'buy' && maker.price > band.cap) break;
+        if (taker.side === 'sell' && maker.price < band.floor) break;
+      }
       if (taker.type === 'limit') {
         if (taker.side === 'buy' && taker.price < maker.price) break;
         if (taker.side === 'sell' && taker.price > maker.price) break;
@@ -2345,14 +2397,11 @@ class World {
     };
   }
 
-  // 배지용 경량 비교값 — 아이템 카드 하나당 숫자 몇 개만 보낸다.
+  // 배지용 경량 비교값 — 아이템 카드 하나당 숫자만 보낸다(스냅샷 크기 유지).
   compareView(item, viewer) {
     const impact = this.equipImpact(item, viewer);
     if (!impact) return null;
-    return {
-      mode: impact.mode, delta: impact.delta, slot: impact.slot, out: impact.out,
-      before: impact.before, after: impact.after,
-    };
+    return { mode: impact.mode, delta: impact.delta };
   }
 
   symbolView(key) {

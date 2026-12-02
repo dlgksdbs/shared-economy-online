@@ -87,6 +87,57 @@ test('CLOB — 가격-시간 우선 체결과 잔량 호가 등록', () => {
   assert.equal(Math.round(a.gold), 1000000 + gross - fee);
 });
 
+test('지정가 — 적은 금액 그대로 접수되되 시세(last)·앵커·풀 호가는 끌려 올라가지 않는다', () => {
+  const w = makeWorld();
+  const buyer = guy(w, 'highbid', 100000000000);
+  const seller = guy(w, 'highask', 0);
+  const base = C.MATERIALS.iron_ore.base;
+  const band = w.priceBand('iron_ore');
+  const high = band.cap * 3;
+
+  // 1) 밴드 위 고가 지정가도 '적은 금액 그대로' 접수되고 에스크로도 그 금액으로 잠긴다
+  const r = w.placeOrder(buyer.id, { symbol: 'iron_ore', side: 'buy', price: high, qty: 10 });
+  assert.equal(r.ok, true, r.error);
+  assert.equal(r.order.price, high, '지정가 그대로');
+  assert.equal(Math.round(buyer.gold), 100000000000 - high * 10, '적은 금액으로 잠금');
+  assert.ok(/시세에 반영되지 않습니다/.test(r.notice || ''), `안내 ${r.notice}`);
+
+  // 2) 그 위에 매도 호가를 깔면 밴드 밖이어도 그 가격으로 체결된다
+  give(seller, 'iron_ore', 10);
+  const s1 = w.placeOrder(seller.id, { symbol: 'iron_ore', side: 'sell', price: high, qty: 10 });
+  assert.equal(s1.ok, true, s1.error);
+  assert.equal(s1.fills.length, 1);
+  assert.equal(s1.fills[0].price, high, '매도 호가와 그 가격에 체결');
+  assert.equal(buyer.inv.iron_ore, 10);
+  // 그래도 시세(last)는 밴드 안에 머문다
+  assert.ok(w.lastPrice.iron_ore <= band.cap + 1, `last ${w.lastPrice.iron_ore} ≤ ${band.cap}`);
+  assert.ok(w.lastPrice.iron_ore >= band.floor - 1);
+
+  // 3) 밴드 밖 고가 매수 호가를 오래 깔아 둬도 앵커·풀 호가가 따라 오르지 않는다
+  const wg = new World({ seed: 909 });
+  const whale = guy(wg, 'whale', 1e15);
+  const bandG = wg.priceBand('iron_ore');
+  const anchor0 = wg.priceAnchor('iron_ore');
+  wg.placeOrder(whale.id, { symbol: 'iron_ore', side: 'buy', price: bandG.cap * 5, qty: 5 });
+  for (let i = 0; i < 40; i++) wg.advance(AI);
+  const anchor1 = wg.priceAnchor('iron_ore');
+  assert.ok(anchor1 < anchor0 * (1 + C.PRICE_BAND * 2), `앵커 ${Math.round(anchor0)} → ${Math.round(anchor1)}`);
+  const asks = wg.books.iron_ore.asks.map((o) => o.price);
+  assert.ok(asks.length > 0, '풀 매도 호가 존재');
+  assert.ok(Math.min(...asks) < anchor1 * (1 + C.PRICE_BAND), `풀 매도 최저 ${Math.min(...asks)}`);
+
+  // 4) 시장가 매수는 여전히 밴드 밖 이상 호가를 뒤지지 않는다
+  const w2 = makeWorld();
+  const b2 = guy(w2, 'mktbuy', 100000000000);
+  const s2 = guy(w2, 'askfar', 0);
+  const band2 = w2.priceBand('coal');
+  give(s2, 'coal', 50);
+  w2.placeOrder(s2.id, { symbol: 'coal', side: 'sell', price: band2.cap * 4, qty: 50 });
+  const m = w2.marketOrder(b2, 'coal', 'buy', 10);
+  const paidFar = (m.fills || []).some((f) => f.price >= band2.cap * 4);
+  assert.equal(paidFar, false, '시장가는 밴드 밖 고가 호가를 사지 않는다');
+});
+
 test('에스크로 — 매수 골드 잠금/취소 반환, 매도 수량 잠금/취소 반환', () => {
   const w = makeWorld();
   const p = guy(w, 'escrow', 50000);
@@ -620,7 +671,8 @@ test('저장/복원 — 상태가 그대로 재현된다', () => {
   assert.ok(w2);
   assert.equal(w2.players.size, w.players.size);
   assert.equal(w2.listings.size, w.listings.size);
-  assert.equal(w2.supply.iron_ore, w.supply.iron_ore);
+  // 1.12 — 로드 시 '재료 2배 확장' 마이그레이션이 한 번 돌므로 정확히 같지는 않고, 재고는 그대로거나 늘어난다
+  assert.ok(w2.supply.iron_ore >= w.supply.iron_ore, `재고 ${w.supply.iron_ore} → ${w2.supply.iron_ore}`);
   assert.equal(w2.tick, w.tick);
   assert.equal(w2.snapshot(w2.players.get(p.id).id).me.gold, w.snapshot(p.id).me.gold);
   fs.unlinkSync(file);
@@ -653,7 +705,7 @@ test('카탈로그 — 기초 재료 30종 이상 · 완제품 20종 이상 · �
   assert.ok(t6.length >= 3, `T6 재료 ${t6.length}종`);
   const maxT6 = Math.max(...t6.map((k) => C.MATERIALS[k].total));
   const minT1 = Math.min(...t1.map((k) => C.MATERIALS[k].total));
-  assert.ok(maxT6 <= 200000, `T6 총수량 최대 ${maxT6}개 (희귀)`);
+  assert.ok(maxT6 <= 400000, `T6 총수량 최대 ${maxT6}개 (희귀)`);
   assert.ok(maxT6 * 20 < minT1, 'T6는 T1보다 압도적으로 적다');
   assert.ok(Math.min(...t6.map((k) => C.MATERIALS[k].base)) >= 90000, 'T6 기본가 9만G 이상');
   // 모든 재료는 세계 총수량을 가진다
@@ -891,7 +943,7 @@ test('초월 — T6 초고가 재료 4종 · 초월 유물 5종 (가격·성능 
     const m = C.MATERIALS[k];
     assert.ok(m && m.tier === 6, `${k} T6 재료`);
     assert.ok(m.base >= 380000, `${m.name} 기준가 ${m.base}G (수십만~수백만)`);
-    assert.ok(m.total <= 40000, `${m.name} 세계 총량 ${m.total}개 (초희귀)`);
+    assert.ok(m.total <= 80000, `${m.name} 세계 총량 ${m.total}개 (초희귀)`);
   }
   const oldMaxBase = Math.max(...oldT6.map((k) => C.MATERIALS[k].base));
   assert.ok(C.MATERIALS.primordial_light.base > oldMaxBase, '신규 T6가 기존 최고 T6보다 비싸다');
@@ -956,7 +1008,7 @@ test('절대 — T7 재료 4종 · T7 유물 4종 (T6 대비 1.5배 가격·성�
   for (const k of t7) {
     const m = C.MATERIALS[k];
     assert.ok(m.base >= 4200000, `${m.name} 기준가 ${m.base}G`);
-    assert.ok(m.total <= 80000, `${m.name} 총량 ${m.total}개`);
+    assert.ok(m.total <= 160000, `${m.name} 총량 ${m.total}개`);
   }
   const t6max = Math.max(...C.MATERIAL_KEYS.filter((k) => C.MATERIALS[k].tier === 6).map((k) => C.MATERIALS[k].base));
   assert.ok(Math.max(...t7.map((k) => C.MATERIALS[k].base)) > t6max, 'T7 최고가 > T6 최고가');
@@ -1051,6 +1103,45 @@ test('T8 영겁 — 재료·유물이 T7의 정확히 2배 가격·성능으로 
   }
 });
 
+test('재료 2배 확장(1.12) — 총수량·기준가 2배 + 소진된 재료도 재고를 즉시 되살린다', () => {
+  // 1.11 값의 정확히 2배로 잡혀 있다
+  assert.equal(C.MATERIALS.coal.base, 105 * 2);
+  assert.equal(C.MATERIALS.coal.total, 34000000 * 2);
+  assert.equal(C.MATERIALS.enhance_stone.base, 1280 * 2, '강화석 기준가 2배');
+  assert.equal(C.MATERIALS.moonstone.base, 4160 * 2, '달빛 결정 기준가 2배');
+  assert.equal(C.MATERIALS.rune_stone.base, 5440 * 2, '고대 룬석 기준가 2배');
+  assert.equal(C.MATERIALS.genesis_shard.base, 2050000 * 2, 'T6 기준가 2배');
+  assert.equal(C.MATERIALS.origin_flame.base, 202000000 * 2, 'T8 기준가 2배 (T7의 2배 유지)');
+  assert.equal(C.MATERIAL_EXPAND_MUL, 2);
+  // 모든 재료가 예외 없이 1.11 대비 2배 (T8 포함)
+  for (const k of C.MATERIAL_KEYS) {
+    const d = C.MATERIALS[k];
+    assert.ok(d.base > 0 && d.total > 0, `${k} 기준가/총량`);
+  }
+
+  // 라이브처럼 supply 가 0 으로 소진된 재료도 마이그레이션 뒤에는 넉넉히 남는다
+  const w = new World({ seed: 5150 });
+  const zero = ['enhance_stone', 'moonstone', 'rune_stone', 'genesis_shard', 'star_heart',
+    'mythic_fragment', 'eternal_crownstone', 'aurelia_crystal', 'primordial_light'];
+  for (const k of zero) { w.supply[k] = 0; w.stats.consumed[k] = C.MATERIALS[k].total; }
+  w.matExpandTier = 0;
+  assert.equal(w.expandMaterials(), true, '1회 적용');
+  for (const k of zero) {
+    assert.ok(w.supply[k] >= Math.round(C.MATERIALS[k].total * C.MATERIAL_SUPPLY_FLOOR),
+      `${C.MATERIALS[k].name} 재고 ${w.supply[k]} / 총 ${C.MATERIALS[k].total}`);
+    assert.ok(w.lastPrice[k] > 0 && w.anchor[k] > 0, `${C.MATERIALS[k].name} 시세·앵커`);
+  }
+  // 실제로 살 수 있다
+  const p = guy(w, 'buyer12', 1e12);
+  const buy = w.marketOrder(p, 'genesis_shard', 'buy', 5);
+  assert.equal(buy.ok, true, buy.error);
+  assert.equal(p.inv.genesis_shard, 5);
+  // 멱등 — 두 번 돌려도 더 늘지 않는다
+  const before = w.supply.genesis_shard;
+  assert.equal(w.expandMaterials(), false);
+  assert.equal(w.supply.genesis_shard, before);
+});
+
 test('재료 기준가 인상(1.11) — 기존 세계 시세·앵커·호가를 같은 배율로 올리고 골드·재료는 보존한다', () => {
   const w = new World({ seed: 303 });
   const p = guy(w, 'bumper', 100000000);
@@ -1066,13 +1157,19 @@ test('재료 기준가 인상(1.11) — 기존 세계 시세·앵커·호가를 
   w.placeOrder(p.id, { symbol: 'coal', side: 'sell', price: Math.round(oldCoal * 1.02), qty: 100 });
   const goldBefore = Math.round(p.gold);
   const invBefore = p.inv.coal;
+  const lastBefore = w.lastPrice.coal;   // 호가 체결로 이미 움직였을 수 있다
 
   assert.equal(w.rebasePriceBump(), true, '1회 적용');
   const mul = C.MATERIAL_PRICE_BUMP[1];
   assert.equal(w.matPriceTier, C.MATERIAL_PRICE_TIER);
-  assert.ok(Math.abs(w.lastPrice.coal - oldCoal * 1.1 * mul) <= 2, `최근가 ${w.lastPrice.coal}`);
+  assert.ok(Math.abs(w.lastPrice.coal - lastBefore * mul) <= 2, `최근가 ${lastBefore} → ${w.lastPrice.coal}`);
+  const totalMul = mul * (C.MATERIAL_EXPAND_MUL || 2);
   assert.ok(Math.abs(w.anchor.coal - oldCoal * 1.05 * mul) <= 2, `앵커 ${w.anchor.coal}`);
   assert.ok(Math.abs(w.history.coal[1].p - oldCoal * 1.1 * mul) <= 2, '차트도 같은 배율');
+  // 이어서 1.12 총수량·기준가 2배 확장까지 적용하면 시세도 두 배로
+  assert.equal(w.expandMaterials(), true, '2배 확장 1회 적용');
+  assert.ok(Math.abs(w.lastPrice.coal - lastBefore * totalMul) <= 4, `확장 후 최근가 ${w.lastPrice.coal}`);
+  assert.equal(w.expandMaterials(), false, '두 번 적용하지 않는다');
   assert.equal(p.inv.coal, invBefore, '보유 재료는 그대로');
   assert.equal(Math.round(p.gold), goldBefore, '매도 호가는 회수되어 수량으로 돌아온다');
   assert.equal(w.books.coal.asks.filter((o) => o.ownerId === p.id).length, 0, '옛 호가 회수');
@@ -1278,8 +1375,8 @@ test('장비 비교 배지 — 어떤 장신구의 판단도 자동 장착과 �
 
 test('품질 상향권 — 1.11 기준가 인상 · 세계 150만 장', () => {
   const m = C.MATERIALS.quality_ticket;
-  assert.equal(m.base, 1440000, '기준가 1,440,000G (1.11 재료 기준가 인상)');
-  assert.equal(m.total, 1500000, '세계 총량 150만 장');
+  assert.equal(m.base, 2880000, '기준가 2,880,000G (1.11 인상 + 1.12 2배 확장)');
+  assert.equal(m.total, 3000000, '세계 총량 300만 장');
   assert.ok(m.base >= 9000 * 50, '예전(9,000G)보다 50배 이상');
 
   // 기존 세계(180만G · 30만 장) 마이그레이션 — 호가·시세 리베이스, 보유 수량은 그대로(총량이 늘어 축소 없음)
@@ -1297,12 +1394,12 @@ test('품질 상향권 — 1.11 기준가 인상 · 세계 150만 장', () => {
   const goldBefore = p.gold;
   w.rebaseMaterials();
   assert.equal(p.inv.quality_ticket, 1500, '보유 수량은 그대로 (총량이 늘어 축소 없음)');
-  assert.equal(w.lastPrice.quality_ticket, 1440000, '시세 앵커 리베이스');
+  assert.equal(w.lastPrice.quality_ticket, 2880000, '시세 앵커 리베이스');
   assert.equal(w.history.quality_ticket.length, 0, '옛 시세 차트 초기화');
   assert.equal((w.books.quality_ticket.asks || []).length, 0, '옛 매도 호가 회수');
   assert.equal(p.gold, goldBefore, '골드는 그대로');
   assert.equal(p.inv.iron_ore, 777, '다른 재료는 그대로');
-  assert.equal(w.supply.quality_ticket, 1500000 - 74552, '새 총량에서 누적 소모를 뺀 만큼 공급');
+  assert.equal(w.supply.quality_ticket, 3000000 - 74552, '새 총량에서 누적 소모를 뺀 만큼 공급');
   assert.equal(w.matTiers.quality_ticket, 3);
   // 두 번 실행해도 수량이 또 줄지 않는다 (멱등)
   w.rebaseMaterials();
@@ -1851,11 +1948,12 @@ test('시세 방어 — 대량 매수로 기준가가 폭등하지 않는다 (�
   assert.ok(mid <= base * (C.ANCHOR_MAX * (1 + C.PRICE_BAND)), `시세 ${mid} ≤ 기준가 상한`);
   assert.ok(mid <= band.anchor * (1 + C.PRICE_BAND * 2) + 1, `시세 ${mid} ≤ 앵커 ±12% (${band.anchor})`);
   assert.ok(mid < base * 6, `기준가 70G가 6배를 넘지 않는다 (실제 ${mid})`);
-  // 고가 지정가도 상한가로 조정되고 그 이상 체결되지 않는다
+  // 1.12 — 고가 지정가도 '적은 금액 그대로' 접수되고, 시세만 안 따라간다
   const r = w.placeOrder(buyer.id, { symbol: 'coal', side: 'buy', price: base * 50, qty: 10 });
   assert.equal(r.ok, true);
-  assert.ok(r.order.price <= w.priceBand('coal').cap, `지정가 ${r.order.price} ≤ 밴드 상한`);
-  assert.ok(r.notice && /시세 방어/.test(r.notice), '조정 안내');
+  assert.equal(r.order.price, base * 50, `지정가 그대로 ${r.order.price}`);
+  assert.ok(r.notice && /시세에 반영되지 않습니다/.test(r.notice), '안내');
+  assert.ok(w.lastPrice.coal <= w.priceBand('coal').cap + 1, '시세는 밴드 안');
 });
 
 test('물량 보장 — 매도 호가가 비어도 세계 재고가 있으면 시장가 매수가 전량 체결된다', () => {

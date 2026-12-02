@@ -1049,7 +1049,7 @@ async function pickSymbol(page, key) {
   }));
   ok(/극희귀/.test(t6view.sub) && /세계/.test(t6view.sub), '종목 바에 극희귀 · 세계 한정 표시', t6view.sub);
   ok(/\//.test(t6view.sup) && /개/.test(t6view.sup), '잔여/총수량 표시', t6view.sup);
-  ok(t6view.total <= 200000, `T6 총수량 희귀 (${t6view.total}개)`, t6view.total);
+  ok(t6view.total <= 400000, `T6 총수량 희귀 (${t6view.total}개)`, t6view.total);
   await shot(page, path.join(OUT, '23-t6-scarce.png'));
 
   // 22e) 제작 탭 — 최강·TOP 배지 + 100% +0강 기준 미리보기

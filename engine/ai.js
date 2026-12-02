@@ -259,7 +259,7 @@ function listAction(w, agent) {
     maybeLog(w, agent, `${agent.name} 님이 ${U.withEul(itemDesc(w, item))} 시세보다 높은 ${U.fmtGold(price)}G에 내놓았습니다`, 0.08);
   } else if (agent.disposition === 'desperate') {
     maybeLog(w, agent, `${agent.name} 님이 급한 자금 때문에 ${U.withEul(itemDesc(w, item))} ${U.fmtGold(price)}G에 내놨습니다`, 0.08);
-  } else if (agent.disposition === 'rich' && value > 1000000000) {
+  } else if (agent.disposition === 'rich' && value > 10000000000) {
     maybeLog(w, agent, `${agent.name} 님이 ${U.withEul(itemDesc(w, item))} ${U.fmtGold(price)}G에 내놓았습니다`, 0.3);
   }
   return true;
@@ -289,15 +289,16 @@ function buyListingAction(w, agent) {
       if (l.sellerId === agent.id || skip.has(l.id) || !w.listings.has(l.id)) continue;
       const item = row.item;
       const value = row.value;
-      // 아주 비싼 유물(50억G 이상)은 살 때도 신중하게 — 매물이 생기자마자 사라지지 않게
-      const threshold = value > 5000000000 ? Math.min(baseThreshold, 1.10) : baseThreshold;
+      // 아주 비싼 유물(500억G 이상)은 살 때도 신중하게 — 매물이 생기자마자 사라지지 않게
+      // (1.13 — 유물 가격 10배에 맞춰 기준도 10배로: 5,000억G 이상)
+      const threshold = value > 50000000000 ? Math.min(baseThreshold, 1.10) : baseThreshold;
       if (l.price > value * threshold) continue;
       if (agent.gold < l.price) continue;
       let score = (value - l.price) / Math.max(1, value);
       if (agent.disposition === 'collector') score += item.quality / 500 + item.enh / 100;
       if (agent.disposition === 'artisan' && item.quality > 80) score += 0.1;
       // 부자형은 '싸고 좋은 것'보다 '비싸고 최고인 것'에 돈을 쓴다
-      if (agent.disposition === 'rich') score += Math.min(0.9, value / 40000000) + item.quality / 260 + item.enh / 80;
+      if (agent.disposition === 'rich') score += Math.min(0.9, value / 400000000) + item.quality / 260 + item.enh / 80;
       const seller = w.players.get(l.sellerId);
       if (seller && seller.kind === 'human') score += 0.10;
       if (score > bestScore) { best = row; bestScore = score; }

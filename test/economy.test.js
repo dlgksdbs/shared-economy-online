@@ -2081,3 +2081,103 @@ test('시세 정상화 마이그레이션 — 폭등한 last·호가를 기준�
   w.normalizePrices();
   assert.equal(w.lastPrice.coal, 100, '이미 정상화된 세계는 건드리지 않는다');
 });
+
+// ── AURELIA 1.13 — 사용자 지정: "모든 유물 가격 10배" (유물 추가 없음) ─────────
+test('유물 가격 10배(1.13) — 완제품 38종 기본가만 정확히 10배, 재료 기준가는 그대로', () => {
+  assert.equal(C.ITEM_PRICE_MUL, 10);
+  assert.equal(C.ITEM_PRICE_TIER, 1);
+  // 1.12 값 × 10 (입문용 ~ T8 최상위)
+  assert.equal(C.ITEM_TYPES.ring.base, 18000 * 10);
+  assert.equal(C.ITEM_TYPES.charm.base, 22000 * 10);
+  assert.equal(C.ITEM_TYPES.world_seed.base, 1150000 * 10);
+  assert.equal(C.ITEM_TYPES.aurelia_relic.base, 2600000 * 10);
+  assert.equal(C.ITEM_TYPES.sky_ark.base, 480000000 * 10);
+  assert.equal(C.ITEM_TYPES.infinity_laurel.base, 1020000000 * 10);
+  assert.equal(C.ITEM_TYPES.star_forge.base, 1550000000 * 10);
+  assert.equal(C.ITEM_TYPES.absolute_grail.base, 3200000000 * 10);
+  assert.equal(C.ITEM_TYPES.eternity_throne.base, 3100000000 * 10);
+  assert.equal(C.ITEM_TYPES.absolute_origin.base, 6400000000 * 10);
+  // 유물 추가 없음 — T9 같은 새 티어가 생기지 않았다
+  assert.equal(C.ITEM_TYPE_KEYS.length, 38, '완제품 38종 그대로');
+  assert.equal(Math.max(...Object.values(C.ITEM_TYPES).map((d) => d.rarity)), 100, '최상위 희귀도 그대로');
+  // 티어 관계(T8 = T7 × 2)는 배율을 올려도 유지된다
+  const t8 = ['eternity_throne', 'cosmic_grail', 'origin_diadem', 'absolute_origin'];
+  const t7 = ['star_forge', 'mythril_diadem', 'genesis_apex', 'absolute_grail'];
+  for (let i = 0; i < 4; i++) {
+    assert.equal(C.ITEM_TYPES[t8[i]].base, C.ITEM_TYPES[t7[i]].base * 2);
+    assert.equal(C.ITEM_TYPES[t8[i]].rarity, C.ITEM_TYPES[t7[i]].rarity * 2);
+  }
+  // 재료(MATERIALS) 기준가는 10배 올리지 않는다 — 거래소 시세·원가 그대로
+  assert.equal(C.MATERIALS.coal.base, 210);
+  assert.equal(C.MATERIALS.iron_ore.base, 360);
+  assert.equal(C.MATERIALS.origin_flame.base, 404000000);
+  assert.equal(C.MATERIALS.absolute_light.base, 202000000);
+  // 어떤 완제품도 품질 0% 기준 적정가가 재료 원가보다 싸지 않다 (제작이 손해인 물건 없음)
+  for (const key of C.ITEM_TYPE_KEYS) {
+    const d = C.ITEM_TYPES[key];
+    const cost = Object.entries(d.recipe).reduce((sum, [k, q]) => sum + q * C.MATERIALS[k].base, 0);
+    assert.ok(d.base * d.rarity * 0.55 > cost, `${d.name} 적정가 > 재료 원가`);
+  }
+});
+
+test('유물 가격 10배 마이그레이션 — 기존 매물·최근 체결가를 한 번만 올리고 세계는 보존한다', () => {
+  const fs = require('fs'); const os = require('os'); const path = require('path');
+  const w = new World({ genesis: false });
+  const p = guy(w, 'seller13', 1e12);
+  const it = addItem(w, p, { type: 'crown', quality: 88, enh: 6 });
+  const price = 5000000;
+  assert.equal(w.listItem(p.id, it.uid, price).ok, true, '매물 등록');
+  const listingId = p.listings[p.listings.length - 1];
+  // 최근 체결·판매 완료 기록을 옛 단위(1/10)로 심는다
+  w.recentSales.push({ type: 'crown', quality: 88, enh: 6, price, fee: 150000, t: Date.now() });
+  w.itemTrades.push({ type: 'crown', quality: 88, enh: 6, price, fee: 150000, t: Date.now() });
+  p.soldHistory = [{ listingId, type: 'crown', quality: 88, enh: 6, price, fee: 150000, net: price - 150000, t: Date.now() }];
+  p.soldUnseen = 1; p.soldUnseenGold = price - 150000; p.soldTotal = 1; p.soldTotalGold = price - 150000;
+
+  const raw = JSON.parse(JSON.stringify(w.serialize()));
+  raw.itemPriceTier = 0;           // 1.13 이전 저장본 (적용 표시 없음)
+  const goldBefore = raw.players.find((x) => x.id === p.id).gold;
+  const coalLast = raw.lastPrice.coal;
+  const coalInv = raw.players.find((x) => x.id === p.id).inv.coal;
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'aurelia-p13-'));
+  const file = path.join(dir, 'world.json');
+  fs.writeFileSync(file, JSON.stringify(raw));
+
+  const w2 = World.load(file, fs);
+  assert.ok(w2, '기존 세계 로드');
+  assert.equal(w2.itemPriceTier, C.ITEM_PRICE_TIER, '적용 표시를 world.json에 남긴다');
+  assert.equal(w2.listings.get(listingId).price, price * 10, '오픈마켓 매물 가격 ×10');
+  assert.equal(w2.recentSales[w2.recentSales.length - 1].price, price * 10, '최근 체결가 ×10');
+  assert.equal(w2.recentSales[w2.recentSales.length - 1].fee, 150000 * 10, '수수료도 같은 배율');
+  assert.equal(w2.itemTrades[w2.itemTrades.length - 1].price, price * 10);
+  const p2 = w2.players.get(p.id);
+  assert.equal(p2.soldHistory[0].price, price * 10, '판매 완료 내역 ×10');
+  assert.equal(p2.soldHistory[0].net, (price - 150000) * 10);
+  assert.equal(p2.soldUnseenGold, (price - 150000) * 10, '미확인 판매 금액도 ×10');
+  assert.equal(p2.gold, goldBefore, '플레이어 골드는 그대로');
+  assert.equal(p2.inv.coal, coalInv, '보유 재료는 그대로');
+  assert.equal(w2.lastPrice.coal, coalLast, '재료 시세는 건드리지 않는다');
+  assert.equal(w2.items.get(it.uid).quality, 88, '장신구 그대로');
+  assert.equal(JSON.parse(JSON.stringify(w2.serialize())).itemPriceTier, C.ITEM_PRICE_TIER, '저장 파일에 적용 표시');
+
+  // 멱등 — 같은 저장본을 다시 불러도 두 번 곱하지 않는다
+  fs.writeFileSync(file, JSON.stringify(w2.serialize()));
+  const w3 = World.load(file, fs);
+  assert.equal(w3.listings.get(listingId).price, price * 10, '재시작해도 ×10 한 번만');
+  assert.equal(w3.recentSales[w3.recentSales.length - 1].price, price * 10);
+  // 이미 10배 가격으로 새로 만든 매물도 마이그레이션 대상이 아니다
+  assert.equal(w3.rebaseItemPrices(), false, '이미 적용된 세계는 건드리지 않는다');
+  fs.unlinkSync(file); fs.rmdirSync(dir);
+});
+
+test('오픈마켓 등록 상한 — T8 절대의 근원도 적정가 그대로 등록된다', () => {
+  const w = new World({ genesis: false });
+  const p = guy(w, 'rich13', 1e14);
+  const it = addItem(w, p, { type: 'absolute_origin', quality: 100, enh: 0 });
+  const value = U.itemValue(it, w);
+  assert.ok(value > 500000000000, `T8 적정가 ${value} (옛 상한 5,000억 초과)`);
+  const res = w.listItem(p.id, it.uid, value);
+  assert.equal(res.ok, true, res.error);
+  assert.equal(res.listing.price, value, '상한에 잘리지 않는다');
+  assert.ok(C.MAX_LIST_PRICE > value);
+});

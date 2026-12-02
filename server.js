@@ -134,7 +134,7 @@ app.get('/healthz', (req, res) => {
   for (const k of Object.keys(C.DISPOSITIONS)) dispositions[k] = 0;
   for (const p of aisPlayers) dispositions[p.disposition] = (dispositions[p.disposition] || 0) + 1;
   res.json({
-    ok: true, name: 'aurelia-exchange', version: '1.12.1', assetVersion: ASSET_VERSION,
+    ok: true, name: 'aurelia-exchange', version: '1.13.0', assetVersion: ASSET_VERSION,
     uptime: Math.floor(process.uptime()), tick: world.tick,
     players: world.players.size, humans, ais,
     listings: world.listings.size, items: world.items.size,
@@ -145,6 +145,8 @@ app.get('/healthz', (req, res) => {
     tickMs: world.lastTickMs == null ? null : Math.round(world.lastTickMs * 10) / 10,
     // 시세 정상화·AI 자금 마이그레이션 적용 단계 (1.10)
     priceTier: world.priceTier || 0, aiFundTier: C.AI_FUND_TIER,
+    // 1.13 — 유물 가격 10배 마이그레이션 적용 단계 (world.json 에 저장됨)
+    itemPriceTier: world.itemPriceTier || 0, itemPriceMul: C.ITEM_PRICE_MUL,
     t6: (() => { const out = {}; for (const k of C.MATERIAL_KEYS) { const d = C.MATERIALS[k]; if (d.tier >= 6) out[k] = Math.round(world.supply[k] || 0); } return out; })(),
     ai: world.aiStats || null,
     aiCostMs: world.aiCostMs ? Math.round(world.aiCostMs * 1000) / 1000 : null,

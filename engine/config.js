@@ -97,33 +97,38 @@ const MATERIAL_KEYS = Object.keys(MATERIALS);
 // 레시피는 위 32종 재료를 빠짐없이 고루 사용한다.
 // 수량 원칙: 싼 저티어는 넉넉하게, 비싼 고티어는 조금씩 —
 //   T1 ×2.5~3 / T2 ×2 / T3 ×1.4 / T4 ×1.15 / T5 ×1.0 수준.
+//
+// AURELIA 1.13 — 사용자 지정: "모든 유물 가격 10배".
+//   완제품 38종의 base(기본가)만 정확히 10배로 올렸다. 재료(MATERIALS) 기준가는 그대로다.
+//   기존 세계는 world.rebaseItemPrices() 가 오픈마켓 매물·최근 체결가를 같은 배율로 한 번만
+//   끌어올리므로(ITEM_PRICE_TIER), 다시 배포해도 두 번 곱해지지 않는다.
 const ITEM_TYPES = {
-  ring:     { name: '반지',  icon: '💍', base: 18000,  rarity: 1.0,  recipe: { iron_ore: 100, mana_stone: 16 } },
-  charm:    { name: '행운의 부적', icon: '🍀', base: 22000, rarity: 1.03, recipe: { coal: 80, copper_ore: 115, quartz: 20, iron_ore: 40 } },
-  earring:  { name: '귀걸이', icon: '💫', base: 26000,  rarity: 1.05, recipe: { silver_ore: 55, mana_stone: 16, iron_ore: 80 } },
-  amulet:   { name: '부적',  icon: '🪬', base: 30000,  rarity: 1.08, recipe: { silver_ore: 65, obsidian_shard: 9, mana_stone: 12 } },
-  brooch:   { name: '브로치', icon: '🎀', base: 38000,  rarity: 1.16, recipe: { silver_ore: 75, mythril_ore: 12, enhance_stone: 10 } },
-  necklace: { name: '목걸이', icon: '📿', base: 42000,  rarity: 1.12, recipe: { iron_ore: 140, mana_stone: 36, starlight_dust: 6 } },
-  seal:     { name: '인장',  icon: '🔏', base: 52000,  rarity: 1.28, recipe: { mythril_ore: 16, obsidian_shard: 10, rune_stone: 2, topaz: 16 } },
-  anklet:   { name: '발찌',  icon: '⛓️', base: 60000,  rarity: 1.22, recipe: { tin_ore: 100, silver_ore: 110, amber: 24, enhance_stone: 10 } },
-  bracelet: { name: '팔찌',  icon: '🧿', base: 70000,  rarity: 1.24, recipe: { mana_stone: 60, starlight_dust: 12, enhance_stone: 12 } },
-  goblet:   { name: '성배',  icon: '🏆', base: 95000,  rarity: 1.42, recipe: { mythril_ore: 28, moonstone: 9, starlight_dust: 9, rune_stone: 2, sapphire: 12 } },
-  mask:     { name: '가면',  icon: '🎭', base: 112000, rarity: 1.35, recipe: { obsidian_shard: 36, cursed_coin: 12, ruby: 12, silver_ore: 40 } },
-  compass:  { name: '별의 나침반', icon: '🧭', base: 140000, rarity: 1.55, recipe: { rune_stone: 12, moonstone: 12, spirit_essence: 4, enhance_stone: 14 } },
-  crown:    { name: '왕관',  icon: '👑', base: 160000, rarity: 1.47, recipe: { starlight_dust: 28, dragon_scale: 6, frost_crystal: 20 } },
-  hourglass:{ name: '시간의 모래시계', icon: '⏳', base: 185000, rarity: 1.5, recipe: { quartz: 50, frost_crystal: 20, cursed_coin: 14, blessing_scroll: 6, mana_stone: 20, vortex_shard: 4 } },
-  rune_tablet: { name: '룬 석판', icon: '🗿', base: 210000, rarity: 1.68, recipe: { rune_stone: 20, spirit_essence: 7, obsidian_shard: 20, vortex_shard: 6 } },
-  lantern:  { name: '영혼의 등불', icon: '🏮', base: 260000, rarity: 1.62, recipe: { ember_core: 14, frost_crystal: 17, spirit_essence: 7, void_essence: 2 } },
-  relic:    { name: '유물',  icon: '🏺', base: 320000, rarity: 1.78, recipe: { dragon_scale: 16, starlight_dust: 38, moonstone: 10 } },
-  undying_heart: { name: '불멸의 심장', icon: '❤‍🔥', base: 380000, rarity: 1.95, recipe: { phoenix_feather: 7, spirit_essence: 14, abyss_core: 3, dragon_scale: 3 } },
-  obelisk:  { name: '심연의 오벨리스크', icon: '🗼', base: 460000, rarity: 1.85, recipe: { void_essence: 9, titan_bone: 7, abyss_core: 3, cursed_coin: 14 } },
-  celestial_scepter: { name: '천공의 왕홀', icon: '🔱', base: 620000, rarity: 2.2, recipe: { abyss_core: 6, phoenix_feather: 9, rune_stone: 17, moonstone: 14 } },
-  seraph_wings: { name: '천사의 날개', icon: '🕊️', base: 820000, rarity: 2.05, recipe: { phoenix_feather: 11, eternal_flame: 3, star_metal: 7, spirit_essence: 14 } },
-  world_seed: { name: '세계수의 씨앗', icon: '🌱', base: 1150000, rarity: 2.4, recipe: { world_tree_seed: 3, eternal_flame: 5, star_metal: 9, titan_bone: 10 } },
+  ring:     { name: '반지',  icon: '💍', base: 180000,  rarity: 1.0,  recipe: { iron_ore: 100, mana_stone: 16 } },
+  charm:    { name: '행운의 부적', icon: '🍀', base: 220000, rarity: 1.03, recipe: { coal: 80, copper_ore: 115, quartz: 20, iron_ore: 40 } },
+  earring:  { name: '귀걸이', icon: '💫', base: 260000,  rarity: 1.05, recipe: { silver_ore: 55, mana_stone: 16, iron_ore: 80 } },
+  amulet:   { name: '부적',  icon: '🪬', base: 300000,  rarity: 1.08, recipe: { silver_ore: 65, obsidian_shard: 9, mana_stone: 12 } },
+  brooch:   { name: '브로치', icon: '🎀', base: 380000,  rarity: 1.16, recipe: { silver_ore: 75, mythril_ore: 12, enhance_stone: 10 } },
+  necklace: { name: '목걸이', icon: '📿', base: 420000,  rarity: 1.12, recipe: { iron_ore: 140, mana_stone: 36, starlight_dust: 6 } },
+  seal:     { name: '인장',  icon: '🔏', base: 520000,  rarity: 1.28, recipe: { mythril_ore: 16, obsidian_shard: 10, rune_stone: 2, topaz: 16 } },
+  anklet:   { name: '발찌',  icon: '⛓️', base: 600000,  rarity: 1.22, recipe: { tin_ore: 100, silver_ore: 110, amber: 24, enhance_stone: 10 } },
+  bracelet: { name: '팔찌',  icon: '🧿', base: 700000,  rarity: 1.24, recipe: { mana_stone: 60, starlight_dust: 12, enhance_stone: 12 } },
+  goblet:   { name: '성배',  icon: '🏆', base: 950000,  rarity: 1.42, recipe: { mythril_ore: 28, moonstone: 9, starlight_dust: 9, rune_stone: 2, sapphire: 12 } },
+  mask:     { name: '가면',  icon: '🎭', base: 1120000, rarity: 1.35, recipe: { obsidian_shard: 36, cursed_coin: 12, ruby: 12, silver_ore: 40 } },
+  compass:  { name: '별의 나침반', icon: '🧭', base: 1400000, rarity: 1.55, recipe: { rune_stone: 12, moonstone: 12, spirit_essence: 4, enhance_stone: 14 } },
+  crown:    { name: '왕관',  icon: '👑', base: 1600000, rarity: 1.47, recipe: { starlight_dust: 28, dragon_scale: 6, frost_crystal: 20 } },
+  hourglass:{ name: '시간의 모래시계', icon: '⏳', base: 1850000, rarity: 1.5, recipe: { quartz: 50, frost_crystal: 20, cursed_coin: 14, blessing_scroll: 6, mana_stone: 20, vortex_shard: 4 } },
+  rune_tablet: { name: '룬 석판', icon: '🗿', base: 2100000, rarity: 1.68, recipe: { rune_stone: 20, spirit_essence: 7, obsidian_shard: 20, vortex_shard: 6 } },
+  lantern:  { name: '영혼의 등불', icon: '🏮', base: 2600000, rarity: 1.62, recipe: { ember_core: 14, frost_crystal: 17, spirit_essence: 7, void_essence: 2 } },
+  relic:    { name: '유물',  icon: '🏺', base: 3200000, rarity: 1.78, recipe: { dragon_scale: 16, starlight_dust: 38, moonstone: 10 } },
+  undying_heart: { name: '불멸의 심장', icon: '❤‍🔥', base: 3800000, rarity: 1.95, recipe: { phoenix_feather: 7, spirit_essence: 14, abyss_core: 3, dragon_scale: 3 } },
+  obelisk:  { name: '심연의 오벨리스크', icon: '🗼', base: 4600000, rarity: 1.85, recipe: { void_essence: 9, titan_bone: 7, abyss_core: 3, cursed_coin: 14 } },
+  celestial_scepter: { name: '천공의 왕홀', icon: '🔱', base: 6200000, rarity: 2.2, recipe: { abyss_core: 6, phoenix_feather: 9, rune_stone: 17, moonstone: 14 } },
+  seraph_wings: { name: '천사의 날개', icon: '🕊️', base: 8200000, rarity: 2.05, recipe: { phoenix_feather: 11, eternal_flame: 3, star_metal: 7, spirit_essence: 14 } },
+  world_seed: { name: '세계수의 씨앗', icon: '🌱', base: 11500000, rarity: 2.4, recipe: { world_tree_seed: 3, eternal_flame: 5, star_metal: 9, titan_bone: 10 } },
   // 궁극 유물 — 기초 재료 32종이 티어별로 여러 개씩 들어가는 최상위 신화 장신구.
   // (싼 T1·T2는 수십 개씩, 비싼 T4·T5는 2~5개씩)
   aurelia_relic: {
-    name: '아우렐리아 성유물', icon: '🌌', base: 2600000, rarity: 3.0,
+    name: '아우렐리아 성유물', icon: '🌌', base: 26000000, rarity: 3.0,
     recipe: {
       coal: 120, copper_ore: 110, iron_ore: 130, tin_ore: 100, silver_ore: 120, quartz: 90,
       mana_stone: 60, amber: 45, sapphire: 40, ruby: 35, enhance_stone: 55, topaz: 30, mythril_ore: 40, obsidian_shard: 25,
@@ -135,14 +140,14 @@ const ITEM_TYPES = {
   // 창세 등급 — T6 초희귀 재료가 들어가는 새 최상위 장신구 2종.
   // 세계에 몇천 개뿐인 T6 재료를 쓰기 때문에 지금까지 나온 어떤 장신구보다 강하다.
   star_crown: {
-    name: '성좌의 왕관', icon: '⭐', base: 6200000, rarity: 3.4,
+    name: '성좌의 왕관', icon: '⭐', base: 62000000, rarity: 3.4,
     recipe: {
       genesis_shard: 6, star_heart: 4, infinity_crystal: 2,
       world_tree_seed: 5, eternal_flame: 8, star_metal: 12, moonstone: 20,
     },
   },
   worldheart: {
-    name: '세계의 심장', icon: '🫀', base: 11500000, rarity: 3.9,
+    name: '세계의 심장', icon: '🫀', base: 115000000, rarity: 3.9,
     recipe: {
       genesis_shard: 10, star_heart: 8, infinity_crystal: 5, genesis_ember: 4,
       abyss_core: 6, titan_bone: 8, spirit_essence: 10,
@@ -155,7 +160,7 @@ const ITEM_TYPES = {
   // 희귀도(rarity)를 6.0~17까지 크게 올려 초당 수입·명성·패시브가 성유물(3.0)은 물론
   // 세계의 심장(3.9)·성좌의 왕관(3.4)과 비교가 안 될 만큼 강하다 — 가격만 비싼 장식이 아니다.
   sky_ark: {
-    name: '천공의 성궤', icon: '🕋', base: 480000000, rarity: 6.0,
+    name: '천공의 성궤', icon: '🕋', base: 4800000000, rarity: 6.0,
     recipe: {
       coal: 600, copper_ore: 560, iron_ore: 640, tin_ore: 520, silver_ore: 560, quartz: 480,
       mana_stone: 320, amber: 260, sapphire: 230, ruby: 200, enhance_stone: 300, topaz: 180, mythril_ore: 220, obsidian_shard: 150,
@@ -167,7 +172,7 @@ const ITEM_TYPES = {
     },
   },
   primordial_heart: {
-    name: '태초의 심장', icon: '💗', base: 620000000, rarity: 8.0,
+    name: '태초의 심장', icon: '💗', base: 6200000000, rarity: 8.0,
     recipe: {
       coal: 960, copper_ore: 900, iron_ore: 1020, tin_ore: 830, silver_ore: 900, quartz: 770,
       mana_stone: 520, amber: 420, sapphire: 370, ruby: 320, enhance_stone: 480, topaz: 290, mythril_ore: 350, obsidian_shard: 240,
@@ -179,7 +184,7 @@ const ITEM_TYPES = {
     },
   },
   dimensional_throne: {
-    name: '차원 지배자의 옥좌', icon: '🪑', base: 760000000, rarity: 10.5,
+    name: '차원 지배자의 옥좌', icon: '🪑', base: 7600000000, rarity: 10.5,
     recipe: {
       coal: 1500, copper_ore: 1400, iron_ore: 1600, tin_ore: 1300, silver_ore: 1400, quartz: 1200,
       mana_stone: 820, amber: 660, sapphire: 580, ruby: 500, enhance_stone: 760, topaz: 450, mythril_ore: 550, obsidian_shard: 380,
@@ -191,7 +196,7 @@ const ITEM_TYPES = {
     },
   },
   eternal_grail: {
-    name: '영원불멸의 성배', icon: '🥇', base: 880000000, rarity: 13.5,
+    name: '영원불멸의 성배', icon: '🥇', base: 8800000000, rarity: 13.5,
     recipe: {
       coal: 2300, copper_ore: 2150, iron_ore: 2450, tin_ore: 2000, silver_ore: 2150, quartz: 1850,
       mana_stone: 1250, amber: 1000, sapphire: 890, ruby: 770, enhance_stone: 1160, topaz: 690, mythril_ore: 840, obsidian_shard: 580,
@@ -203,7 +208,7 @@ const ITEM_TYPES = {
     },
   },
   infinity_laurel: {
-    name: '무한의 월계관', icon: '🏵️', base: 1020000000, rarity: 17,
+    name: '무한의 월계관', icon: '🏵️', base: 10200000000, rarity: 17,
     recipe: {
       coal: 3400, copper_ore: 3200, iron_ore: 3600, tin_ore: 2950, silver_ore: 3200, quartz: 2750,
       mana_stone: 1850, amber: 1500, sapphire: 1320, ruby: 1150, enhance_stone: 1720, topaz: 1030, mythril_ore: 1250, obsidian_shard: 860,
@@ -218,7 +223,7 @@ const ITEM_TYPES = {
   // ══ 절대 유물 — AURELIA 1.9의 T7 엔드게임 4종 ══════════════════════
   // T7 재료 4종 + T6 8종 + T1~T5. 기본가·희귀도 모두 직전 T6 유물의 1.5배 이상.
   star_forge: {
-    name: '별의 용광로', icon: '🌠', base: 1550000000, rarity: 26,
+    name: '별의 용광로', icon: '🌠', base: 15500000000, rarity: 26,
     recipe: {
       coal: 4200, copper_ore: 4000, iron_ore: 4400, tin_ore: 3700, silver_ore: 4000, quartz: 3500,
       mana_stone: 2300, amber: 1900, sapphire: 1650, ruby: 1450, enhance_stone: 2150, topaz: 1300, mythril_ore: 1550, obsidian_shard: 1080,
@@ -231,7 +236,7 @@ const ITEM_TYPES = {
     },
   },
   mythril_diadem: {
-    name: '영원신금의 관', icon: '👸', base: 1950000000, rarity: 32,
+    name: '영원신금의 관', icon: '👸', base: 19500000000, rarity: 32,
     recipe: {
       coal: 5200, copper_ore: 5000, iron_ore: 5500, tin_ore: 4600, silver_ore: 5000, quartz: 4400,
       mana_stone: 2900, amber: 2400, sapphire: 2050, ruby: 1800, enhance_stone: 2700, topaz: 1600, mythril_ore: 1950, obsidian_shard: 1350,
@@ -244,7 +249,7 @@ const ITEM_TYPES = {
     },
   },
   genesis_apex: {
-    name: '창세의 정점', icon: '🔺', base: 2500000000, rarity: 40,
+    name: '창세의 정점', icon: '🔺', base: 25000000000, rarity: 40,
     recipe: {
       coal: 6400, copper_ore: 6200, iron_ore: 6800, tin_ore: 5700, silver_ore: 6200, quartz: 5400,
       mana_stone: 3600, amber: 2950, sapphire: 2550, ruby: 2200, enhance_stone: 3300, topaz: 1950, mythril_ore: 2400, obsidian_shard: 1650,
@@ -257,7 +262,7 @@ const ITEM_TYPES = {
     },
   },
   absolute_grail: {
-    name: '절대자의 성배', icon: '🏆', base: 3200000000, rarity: 50,
+    name: '절대자의 성배', icon: '🏆', base: 32000000000, rarity: 50,
     recipe: {
       coal: 7800, copper_ore: 7500, iron_ore: 8200, tin_ore: 6900, silver_ore: 7500, quartz: 6500,
       mana_stone: 4400, amber: 3600, sapphire: 3100, ruby: 2700, enhance_stone: 4000, topaz: 2400, mythril_ore: 2900, obsidian_shard: 2000,
@@ -274,7 +279,7 @@ const ITEM_TYPES = {
   // 기본가·희귀도 모두 **직전 T7 절대 유물의 정확히 2배** (사용자 지정: "8은 2배로").
   // T8 재료 4종 + T7 4종 + T6 8종 + T1~T5. 세계에서 만들 수 있는 개체 수는 T7보다도 훨씬 적다.
   eternity_throne: {
-    name: '영겁의 옥좌', icon: '♾️', base: 3100000000, rarity: 52,
+    name: '영겁의 옥좌', icon: '♾️', base: 31000000000, rarity: 52,
     recipe: {
       coal: 5250, copper_ore: 5000, iron_ore: 5500, tin_ore: 4625, silver_ore: 5000, quartz: 4375,
       mana_stone: 2875, amber: 2375, sapphire: 2063, ruby: 1813, enhance_stone: 2688, topaz: 1625, mythril_ore: 1938, obsidian_shard: 1350,
@@ -288,7 +293,7 @@ const ITEM_TYPES = {
     },
   },
   cosmic_grail: {
-    name: '우주의 성배', icon: '🌌', base: 3900000000, rarity: 64,
+    name: '우주의 성배', icon: '🌌', base: 39000000000, rarity: 64,
     recipe: {
       coal: 6760, copper_ore: 6500, iron_ore: 7150, tin_ore: 5980, silver_ore: 6500, quartz: 5720,
       mana_stone: 3770, amber: 3120, sapphire: 2665, ruby: 2340, enhance_stone: 3510, topaz: 2080, mythril_ore: 2535, obsidian_shard: 1755,
@@ -302,7 +307,7 @@ const ITEM_TYPES = {
     },
   },
   origin_diadem: {
-    name: '태원의 관', icon: '🜲', base: 5000000000, rarity: 80,
+    name: '태원의 관', icon: '🜲', base: 50000000000, rarity: 80,
     recipe: {
       coal: 8640, copper_ore: 8370, iron_ore: 9180, tin_ore: 7695, silver_ore: 8370, quartz: 7290,
       mana_stone: 4860, amber: 3983, sapphire: 3443, ruby: 2970, enhance_stone: 4455, topaz: 2633, mythril_ore: 3240, obsidian_shard: 2228,
@@ -316,7 +321,7 @@ const ITEM_TYPES = {
     },
   },
   absolute_origin: {
-    name: '절대의 근원', icon: '✨', base: 6400000000, rarity: 100,
+    name: '절대의 근원', icon: '✨', base: 64000000000, rarity: 100,
     recipe: {
       coal: 10920, copper_ore: 10500, iron_ore: 11480, tin_ore: 9660, silver_ore: 10500, quartz: 9100,
       mana_stone: 6160, amber: 5040, sapphire: 4340, ruby: 3780, enhance_stone: 5600, topaz: 3360, mythril_ore: 4060, obsidian_shard: 2800,
@@ -619,6 +624,15 @@ const MATERIAL_EXPAND_TIER = 1;
 const MATERIAL_EXPAND_MUL = 2;       // 총수량·기준가·시세·앵커를 같은 배율로
 const MATERIAL_SUPPLY_FLOOR = 0.6;   // 새 총수량의 최소 60%는 남은 재고로 보장
 
+// ── 완제품 가격 10배(1.13) — 사용자 지정: "모든 유물 가격 10배" ─────────────
+// ITEM_TYPES의 base 가 이미 10배로 적혀 있고, 기존 world.json 의 오픈마켓 매물·최근 체결가·
+// 판매 완료 기록을 이 배율로 **한 번만** 끌어올린다(world.itemPriceTier 가 적용 표시를 저장).
+// 재료 기준가는 건드리지 않으므로 거래소 시세·호가·앵커·재고는 그대로 이어진다.
+const ITEM_PRICE_MUL = 10;
+const ITEM_PRICE_TIER = 1;
+// 오픈마켓 등록 상한 — T8 절대의 근원(기본가 640억 × 희귀도 100)도 적정가 그대로 올릴 수 있게.
+const MAX_LIST_PRICE = 100000000000000; // 100조 G
+
 // 유동성 풀 재고 목표 — 티어별로 세계 총량의 이만큼을 항상 풀에 채워 둔다.
 // "돈만 있으면 언제든 살 수 있게" — 매도 호가가 비는 순간이 없도록.
 const POOL_STOCK_RATIO = { 1: 0.004, 2: 0.005, 3: 0.006, 4: 0.010, 5: 0.015, 6: 0.060, 7: 0.080, 8: 0.100 };
@@ -703,6 +717,7 @@ module.exports = {
   MM_LADDER_LEVELS, MM_LEVEL_MULT, MM_EDGE, MM_REFRESH_EVERY, MM_SEED_GOLD, MM_GOLD_FLOOR, MM_GOLD_TARGET, MM_FUND_TIER, MM_BACKSTOP_MAX_G, MM_BACKSTOP_SLIP, RICH_TOPUP_TIER, PRUNE_EVERY, MM_KEEP_BAND,
   PRICE_BAND, ANCHOR_MIN, ANCHOR_MAX, ANCHOR_UP_FOLLOW, ANCHOR_DOWN_FOLLOW, ANCHOR_BASE_HALF, ORDER_KEEP_BAND, PRICE_ENGINE_TIER, MATERIAL_TOTAL_TIER,
   MATERIAL_PRICE_TIER, MATERIAL_PRICE_BUMP, MATERIAL_EXPAND_TIER, MATERIAL_EXPAND_MUL, MATERIAL_SUPPLY_FLOOR,
+  ITEM_PRICE_MUL, ITEM_PRICE_TIER, MAX_LIST_PRICE,
   POOL_STOCK_RATIO, POOL_RESERVE_RATIO, POOL_REGEN_RATIO, POOL_REGEN_EVERY, POOL_REGEN_FLOOR, AI_T6_BUY_PER_MIN, AI_T7_BUY_PER_MIN, AI_T8_BUY_PER_MIN,
   BOOK_LEVEL_NOTIONAL, BOOK_MIN_QTY, BOOK_MAX_QTY, BOOK_ASK_LEVELS, BOOK_BID_LEVELS, MISSING_SLIP_MAX,
   HISTORY_EVERY, HISTORY_POINTS,

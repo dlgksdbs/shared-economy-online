@@ -76,6 +76,9 @@ class World {
     this.anchor = {};            // 재료별 시세 앵커 — 기준가 밴드 안에서만 움직인다(1.10)
     this.regenAt = {};           // T6·T7 세계 재생 시각
     this.priceTier = 0;          // 시세 정상화 마이그레이션 단계
+    // AURELIA 1.13 — 새로 창세된 세계는 이미 10배 가격표를 쓰고 있으므로 적용 표시를 미리 달아 둔다.
+    // (저장본에서 itemPriceTier 가 없으면 0 이므로 기존 세계만 한 번 리베이스된다)
+    this.itemPriceTier = C.ITEM_PRICE_TIER;
     this.aiCursor = 0;
     this.aiCostMs = 0;           // AI 한 명 처리 실측 비용(ms, 지수이동평균)
     this.aiStats = null;         // 직전 틱의 AI 처리량·소요 시간(healthz 노출용)
@@ -326,6 +329,8 @@ class World {
     this.rebasePriceBump();
     // AURELIA 1.12 — 모든 재료의 세계 총수량·기준가 2배 + 소진된 재료 재고 즉시 보충(한 번만)
     this.expandMaterials();
+    // AURELIA 1.13 — 모든 완제품 가격 10배. 기존 오픈마켓 매물·최근 체결가·판매 기록을 같은 배율로(한 번만)
+    this.rebaseItemPrices();
     // 1.9에서 폭등해 고착된 시세(석탄 900배 등)를 기준가 밴드로 정상화 — 골드·장비는 그대로
     this.normalizePrices();
     this.mm = this.players.get('mm_pool') || null;
@@ -459,6 +464,54 @@ class World {
     }
     this.matExpandTier = C.MATERIAL_EXPAND_TIER;
     this.log(`모든 재료 ${C.MATERIAL_KEYS.length}종의 세계 총수량과 기준가가 2배로 늘었습니다 · 재고 ${revived.toLocaleString('ko-KR')}개 보충 · 옛 호가 ${orders}건 재접수`, 'system');
+    return true;
+  }
+
+  // ── 완제품 가격 10배(1.13) 마이그레이션 — 사용자 지정: "모든 유물 가격 10배" ─────
+  // ITEM_TYPES.base 가 10배가 되면 아이템 가치는 실시간으로 10배가 되지만(util.itemValue),
+  // 이미 걸려 있는 오픈마켓 매물의 가격과 '최근 체결가'는 옛 단위로 남아 있다. 그대로 두면
+  // AI가 1/10 값 매물을 몇 분 만에 싹쓸이해 사람 판매자만 손해를 본다. 그래서 한 번만:
+  //   1) 살아 있는 오픈마켓 매물 가격을 같은 배율로
+  //   2) 최근 체결(itemTrades·recentSales) 및 판매자 판매 완료 기록(soldHistory)의 금액을 같은 배율로
+  // 3) 적용 표시(this.itemPriceTier)를 world.json 에 저장해 재시작해도 두 번 곱하지 않는다.
+  // 재료 기준가·플레이어 골드·재료 보유·장신구 성능은 건드리지 않는다.
+  rebaseItemPrices() {
+    if ((this.itemPriceTier || 0) >= C.ITEM_PRICE_TIER) return false;
+    const mul = C.ITEM_PRICE_MUL || 10;
+    const scale = (v) => (Number.isFinite(Number(v)) && Number(v) > 0 ? Math.round(Number(v) * mul) : Math.round(Number(v) || 0));
+    let listings = 0; let sales = 0;
+    for (const l of this.listings.values()) {
+      if (!l) continue;
+      l.price = Math.min(scale(l.price), C.MAX_LIST_PRICE || scale(l.price));
+      listings += 1;
+    }
+    for (const arr of [this.itemTrades, this.recentSales]) {
+      if (!Array.isArray(arr)) continue;
+      for (const t of arr) {
+        if (!t) continue;
+        t.price = scale(t.price);
+        if (t.fee != null) t.fee = scale(t.fee);
+        sales += 1;
+      }
+    }
+    for (const p of this.players.values()) {
+      if (!p) continue;
+      if (Array.isArray(p.soldHistory)) {
+        for (const s of p.soldHistory) {
+          if (!s) continue;
+          s.price = scale(s.price);
+          if (s.fee != null) s.fee = scale(s.fee);
+          if (s.net != null) s.net = scale(s.net);
+        }
+      }
+      if (p.soldUnseenGold) p.soldUnseenGold = scale(p.soldUnseenGold);
+      if (p.soldTotalGold) p.soldTotalGold = scale(p.soldTotalGold);
+    }
+    // 매물 감시 창(정렬 캐시)는 다음 틱에 새 가격으로 다시 만든다
+    this._lw = this._lwRows = this._lwArr = this._lwTop = null;
+    this.itemPriceTier = C.ITEM_PRICE_TIER;
+    this.dirty = true;
+    this.log(`모든 유물 가격이 10배가 되었습니다 · 오픈마켓 매물 ${listings.toLocaleString('ko-KR')}건·최근 체결 ${sales.toLocaleString('ko-KR')}건을 새 가격으로 맞췄습니다`, 'system');
     return true;
   }
 
@@ -1809,7 +1862,7 @@ class World {
     if (item.listed) return { ok: false, error: '이미 등록된 아이템입니다' };
     let p2 = Math.round(Number(price));
     if (!Number.isFinite(p2) || p2 <= 0) return { ok: false, error: '가격을 확인해 주세요' };
-    p2 = Math.min(p2, 500000000000); // T7 절대 유물(수백억 G)까지 등록할 수 있게 (1.10)
+    p2 = Math.min(p2, C.MAX_LIST_PRICE || 500000000000); // T8 절대의 근원(적정가 수조 G)까지 적정가 그대로 등록 (1.13)
     if (item.equipped) { item.equipped = false; p.equipped = p.equipped.filter((x) => x !== uid); }
     p.items = p.items.filter((x) => x !== uid);
     const listing = {
@@ -2640,6 +2693,7 @@ class World {
       // 기준가 확장(2배·1.5~2.5배)이 다시 돌아 물가가 두 배씩 뛰고, 앵커도 매번 기준가로 초기화된다.
       anchor: this.anchor || {}, priceTier: this.priceTier || 0,
       matPriceTier: this.matPriceTier || 0, matExpandTier: this.matExpandTier || 0,
+      itemPriceTier: this.itemPriceTier || 0,
       tierBudget: this.tierBudget || {}, regenAt: this.regenAt || {}, aiSlow: this.aiSlow || 0,
     };
   }
@@ -2700,6 +2754,7 @@ class World {
         pulses: raw.pulses || {}, matTiers: raw.matTiers || {},
         anchor: raw.anchor || {}, priceTier: raw.priceTier || 0,
         matPriceTier: raw.matPriceTier || 0, matExpandTier: raw.matExpandTier || 0,
+        itemPriceTier: raw.itemPriceTier || 0,
         tierBudget: raw.tierBudget || {}, regenAt: raw.regenAt || {}, aiSlow: raw.aiSlow || 0,
         rng: U.mulberry32((raw.seed || 1) + (raw.tick || 0)), dirty: false,
       });

@@ -2091,7 +2091,8 @@ class World {
       if (total) {
         const target = Math.min(C.AI_TICK_PER_SEC, Math.max(4, Math.ceil(total / 3)));
         // AI 활동량 조절기(AIMD) — 직전 틱의 AI 루프 시간만 보고 정한다.
-        // 15~40ms를 목표로: 무거우면 75%로 줄이고, 가벼우면 2명씩 되돌린다.
+        // 예산(C.AI_TICK_BUDGET_MS)을 넘으면 75%로 줄이고, 60% 아래로 가벼우면 2명씩 되돌린다.
+        // (1.11 — 배치 제작으로 한 번 일이 무거워져 예산에 맞춰 조절 폭도 같이 움직인다)
         if (!Number.isFinite(this.aiSlow) || this.aiSlow <= 0) this.aiSlow = target;
         const perSec = Math.max(4, Math.min(target, Math.round(this.aiSlow)));
         const t0 = process.hrtime.bigint();
@@ -2103,8 +2104,9 @@ class World {
         const ms = Number(process.hrtime.bigint() - t0) / 1e6;
         const perAction = ms / Math.max(1, perSec);
         this.aiCostMs = this.aiCostMs > 0 ? this.aiCostMs * 0.82 + perAction * 0.18 : perAction;
-        if (ms > 45) this.aiSlow = Math.max(C.AI_MIN_TICK_PER_SEC, Math.floor(perSec * 0.75));
-        else if (ms < 20) this.aiSlow = Math.min(target, perSec + 2);
+        const budget = C.AI_TICK_BUDGET_MS;
+        if (ms > budget) this.aiSlow = Math.max(C.AI_MIN_TICK_PER_SEC, Math.floor(perSec * 0.75));
+        else if (ms < budget * 0.6) this.aiSlow = Math.min(target, perSec + 2);
         this.aiStats = { perSec, target, lastMs: U.round(ms, 2), costMs: U.round(this.aiCostMs, 3) };
       }
     }

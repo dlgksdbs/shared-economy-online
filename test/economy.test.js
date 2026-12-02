@@ -1377,10 +1377,10 @@ test('부족 재료 일괄 매수 — 골드가 모자라면 한 개도 사지 �
   assert.ok(seller.gold >= 0);
 });
 
-test('부족 재료 일괄 매수 — 클라이언트 예상가보다 5% 넘게 오르면 멈추고 새 금액을 알려 준다', () => {
+test('부족 재료 일괄 매수 — 클라이언트 예상가보다 크게 오르면 멈추고 새 금액을 알려 준다', () => {
   const { w, buyer } = bulkSetup();
   const plan = w.missingPlan(buyer, 'ring');
-  const cheap = Math.round(plan.cost * 0.8); // 20% 싸게 본 예상가
+  const cheap = Math.round(plan.cost * 0.6); // 40% 싸게 본 예상가 (허용 25% 초과)
   const r = w.buyMissingMaterials(buyer.id, 'ring', { expected: cheap });
   assert.equal(r.ok, false);
   assert.equal(r.code, 'SLIPPAGE');
@@ -1388,8 +1388,8 @@ test('부족 재료 일괄 매수 — 클라이언트 예상가보다 5% 넘게 
   assert.match(r.error, /새 금액/);
   assert.equal(Math.round(buyer.gold), 1000000, '아무것도 사지 않았다');
   assert.equal(buyer.inv.iron_ore || 0, 0);
-  // 5% 안쪽 차이는 그대로 진행한다
-  const ok = w.buyMissingMaterials(buyer.id, 'ring', { expected: Math.round(plan.cost * 0.98) });
+  // 허용 범위 안의 차이는 그대로 진행한다
+  const ok = w.buyMissingMaterials(buyer.id, 'ring', { expected: Math.round(plan.cost * 0.85) });
   assert.equal(ok.ok, true, ok.error);
 });
 

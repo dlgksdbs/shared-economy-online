@@ -15,6 +15,30 @@ const lerpAngle = (a, b, t) => {
 };
 const isTouch = matchMedia('(pointer: coarse)').matches || window.innerWidth < 820;
 
+// ── 시점 감도 ────────────────────────────────────────────────────────────────
+// 화면 드래그 1px 당 회전(rad). 배틀 아레나(0.0069)보다 확실히 빠릿하게 잡았다.
+// 도움말(❔) 안의 슬라이더로 0.4× ~ 2.4× 까지 조절하고 폰에 저장한다.
+const LOOK = { yaw: 0.0098, pitch: 0.0070, mouseMul: 0.34, fsBoost: 1.12, scale: 1 };
+try {
+  const saved = parseFloat(localStorage.getItem('lw-look-scale'));
+  if (Number.isFinite(saved)) LOOK.scale = clamp(saved, 0.4, 2.4);
+} catch (e) { /* 사생활 보호 모드 */ }
+const isFullscreenNow = () => !!(document.fullscreenElement || document.webkitFullscreenElement);
+const lookSens = (base) => base * LOOK.scale * (isFullscreenNow() ? LOOK.fsBoost : 1);
+function setLookScale(v) {
+  const n = Math.round(clamp(Number(v) || 1, 0.4, 2.4) * 100) / 100;
+  LOOK.scale = n;
+  try { localStorage.setItem('lw-look-scale', String(n)); } catch (e) { /* 저장 못 해도 이번 판은 적용 */ }
+  if (ui) ui.refreshSensLabel();
+  return n;
+}
+// 화면을 민 만큼 고개가 돈다 (터치 드래그 · PC 포인터 락이 같은 함수를 쓴다)
+function applyLook(dx, dy, mul = 1) {
+  if (!dx && !dy) return;
+  player.yaw -= dx * lookSens(LOOK.yaw) * mul;
+  player.pitch = clamp(player.pitch - dy * lookSens(LOOK.pitch) * mul, -1.15, 1.15);
+}
+
 let layout, defs, ui;
 let scene, camera, renderer, town, env, vm;
 let clock;
@@ -28,7 +52,12 @@ let reconnectTimer = null;
 const player = { x: 0, z: 16, yaw: 0, pitch: 0, building: null, speed: 0 };
 const keys = new Set();
 const touch = { moveX: 0, moveZ: 0, sprint: false, sneak: false };
-let joystick = { active: false, id: null, x: 0, y: 0 };
+// 부드러운 가감속 — 입력이 곧 속도가 아니라, 속도가 목표를 향해 차오르고 잦아든다 (m/s)
+const velWorld = { x: 0, z: 0 };
+let bobPhase = 0;         // 걸음 박자 (카메라·손이 같은 박자를 쓴다)
+let stepDist = 0;         // 발소리용 누적 이동 거리
+let fovNow = 72;
+let strafeAmt = 0;        // 좌우 이동량 (카메라 기울기)
 
 let chars = new Map();      // id → {group, data, target, tag, tool}
 let remotePlayers = new Map();
@@ -123,13 +152,10 @@ async function boot() {
   doors.push(...town.doors);
   status('주민을 깨우는 중…', 62);
 
-  // 1인칭 팔 — 세로 화면에서는 조금 작고 아래로
+  // 1인칭 팔 — 화면 비율에 맞춰 '화면 오른쪽 아래'에 앉힌다 (예전엔 화면 밖에 있어 안 보였다)
   vm = buildViewmodel();
-  if (window.innerHeight > window.innerWidth) {
-    vm.root.scale.setScalar(0.32);
-    vm.root.position.set(0.22, -0.31, 0);
-  }
   camera.add(vm.root);
+  layoutViewmodel();
   const handLight = new THREE.PointLight('#ffe6c8', 2.4, 16, 1.5);
   window.__handLight = handLight;
   handLight.position.set(0.1, -0.25, 0.1);
@@ -138,7 +164,10 @@ async function boot() {
   // 충돌체 준비
   colliders = layout.colliders.map((c) => ({ x0: c.x - c.w / 2, x1: c.x + c.w / 2, z0: c.z - c.d / 2, z1: c.z + c.d / 2, h: c.h }));
 
-  ui = new UI({ defs, layout, onAct: sendAct, onClose: onPanelToggle });
+  ui = new UI({
+    defs, layout, onAct: sendAct, onClose: onPanelToggle,
+    look: { get: () => LOOK.scale, set: setLookScale },
+  });
   buildInteractionTargets();
   status('마을에 연결하는 중…', 82);
   setupInput();
@@ -433,8 +462,7 @@ function setupInput() {
   });
   document.addEventListener('mousemove', (e) => {
     if (!pointerLocked || ui.panel) return;
-    player.yaw -= e.movementX * 0.0022;
-    player.pitch = clamp(player.pitch - e.movementY * 0.0022, -1.15, 1.15);
+    applyLook(e.movementX, e.movementY, LOOK.mouseMul);
   });
   window.addEventListener('keydown', (e) => {
     if (e.target && e.target.id === 'chat-input') return;
@@ -479,10 +507,9 @@ function setupInput() {
   document.querySelectorAll('.hud-buttons [data-panel]').forEach((b) => b.addEventListener('click', () => {
     if (isTouch) $('mobile').hidden = true;
   }));
-  document.addEventListener('click', () => {
-    if (isTouch && !$('panel').hidden) $('mobile').hidden = true;
-    else if (isTouch) $('mobile').hidden = false;
-  }, true);
+  // 패널은 열고 닫을 때만 모바일 컨트롤을 감춘다/보인다 (onPanelToggle).
+  // 예전엔 문서 click 캡처에서 매번 #mobile 을 껐다 켜서, 버튼을 누르는 순간
+  // 컨트롤이 사라지거나 엉뚱한 요소가 눌리는 일이 있었다.
 }
 
 function requestLock() {
@@ -517,62 +544,131 @@ function onPanelToggle(open) {
 }
 
 function setupTouch() {
+  /* ── 조이스틱 ─────────────────────────────────────────────────────────
+     · 중심은 반드시 '스틱 전체'의 중심을 쓴다. 예전엔 이벤트가 닿은 요소
+       (손잡이 50px)의 좌상단 +60 을 중심으로 삼아, 손잡이를 잡으면
+       중심이 60px 어긋나 대각선으로만 걸어졌다.
+     · pointerId 하나만 따라가 두 번째 손가락에 흔들리지 않는다.
+     · pointerup/pointercancel/lostpointercapture/blur 로 반드시 놓아 준다
+       (이동이 눌린 채 굳는 문제 방지). */
   const stick = $('stick'), knob = $('stick-knob');
+  let stickId = null, sx = 0, sy = 0, SR = 42;
   const setKnob = (dx, dy) => { knob.style.transform = `translate(${dx}px,${dy}px)`; };
-  stick.addEventListener('touchstart', (e) => {
-    e.preventDefault();
-    const t = e.changedTouches[0];
-    joystick.active = true; joystick.id = t.identifier;
-    stick.dataset.cx = e.target.getBoundingClientRect().left + 60;
-    stick.dataset.cy = e.target.getBoundingClientRect().top + 60;
-    handleStick(t);
-  }, { passive: false });
-  const handleStick = (t) => {
-    const cx = +stick.dataset.cx, cy = +stick.dataset.cy;
-    let dx = t.clientX - cx, dy = t.clientY - cy;
-    const r = 42;
-    const len = Math.hypot(dx, dy);
-    if (len > r) { dx = dx / len * r; dy = dy / len * r; }
-    setKnob(dx, dy);
-    touch.moveX = dx / r;
-    touch.moveZ = -dy / r;
+  const stickReset = () => {
+    stickId = null;
+    touch.moveX = 0; touch.moveZ = 0;
+    setKnob(0, 0);
+    stick.classList.remove('on');
   };
-  stick.addEventListener('touchmove', (e) => {
+  const handleStick = (x, y) => {
+    let dx = x - sx, dy = y - sy;
+    const len = Math.hypot(dx, dy);
+    if (len > SR) { dx = dx / len * SR; dy = dy / len * SR; }
+    setKnob(dx, dy);
+    touch.moveX = dx / SR;
+    touch.moveZ = -dy / SR;
+  };
+  stick.addEventListener('pointerdown', (e) => {
+    if (stickId !== null) return;
     e.preventDefault();
-    const t = [...e.changedTouches].find((x) => x.identifier === joystick.id);
-    if (t) handleStick(t);
+    stickId = e.pointerId;
+    const r = stick.getBoundingClientRect();
+    sx = r.left + r.width / 2; sy = r.top + r.height / 2;
+    SR = Math.max(26, r.width * 0.36);
+    stick.classList.add('on');
+    try { stick.setPointerCapture(e.pointerId); } catch (err) { /* 합성 이벤트 */ }
+    handleStick(e.clientX, e.clientY);
   }, { passive: false });
-  stick.addEventListener('touchend', (e) => {
-    const t = [...e.changedTouches].find((x) => x.identifier === joystick.id);
-    if (t) { joystick.active = false; touch.moveX = 0; touch.moveZ = 0; setKnob(0, 0); }
-  });
-  // 시점
-  const pad = $('lookpad');
-  let lookId = null, lastX = 0, lastY = 0;
-  pad.addEventListener('touchstart', (e) => {
-    const t = e.changedTouches[0];
-    lookId = t.identifier; lastX = t.clientX; lastY = t.clientY;
-  }, { passive: true });
-  pad.addEventListener('touchmove', (e) => {
-    const t = [...e.changedTouches].find((x) => x.identifier === lookId);
-    if (!t) return;
-    player.yaw -= (t.clientX - lastX) * 0.004;
-    player.pitch = clamp(player.pitch - (t.clientY - lastY) * 0.004, -1.1, 1.1);
-    lastX = t.clientX; lastY = t.clientY;
-  }, { passive: true });
-  pad.addEventListener('touchend', () => { lookId = null; });
+  stick.addEventListener('pointermove', (e) => { if (e.pointerId === stickId) handleStick(e.clientX, e.clientY); });
+  stick.addEventListener('pointerup', (e) => { if (e.pointerId === stickId) stickReset(); });
+  stick.addEventListener('pointercancel', (e) => { if (e.pointerId === stickId) stickReset(); });
+  stick.addEventListener('lostpointercapture', () => { if (stickId !== null) stickReset(); });
+  window.addEventListener('blur', stickReset);
 
-  $('btn-interact').addEventListener('click', interact);
-  $('btn-sprint').addEventListener('click', () => {
+  /* ── 시점 ─────────────────────────────────────────────────────────────
+     화면 어디를 밀어도 시야가 따라온다. 버튼·입력창·조이스틱·열린 패널 위에서
+     시작한 터치는 그대로 그 요소가 받는다(버튼이 눌린다). 두 번째 손가락은 무시. */
+  let lookId = null, lx = 0, ly = 0, downX = 0, downY = 0, engaged = false;
+  const NO_LOOK = 'button, input, textarea, select, a, #stick, #stick-knob, .panel-card, #panel, #chat-input-wrap, #mobile .mbtn';
+  const noLook = (t) => !!(t && t.closest && t.closest(NO_LOOK));
+  const beginLook = (id, x, y, target) => {
+    if (lookId !== null) return false;
+    if (noLook(target)) return false;
+    lookId = id; lx = downX = x; ly = downY = y; engaged = false;
+    return true;
+  };
+  const moveLook = (id, x, y) => {
+    if (lookId === null || id !== lookId) return;
+    const dx = x - lx, dy = y - ly;
+    lx = x; ly = y;
+    if (!engaged) {
+      if (Math.hypot(x - downX, y - downY) < 4) return;   // 톡 누른 손떨림은 시점으로 안 친다
+      engaged = true;
+    }
+    applyLook(dx, dy);
+  };
+  const endLook = (id) => {
+    if (lookId === null) return;
+    if (id !== undefined && id !== lookId) return;
+    lookId = null; engaged = false;
+  };
+  if (typeof window.PointerEvent === 'function') {
+    window.addEventListener('pointerdown', (e) => {
+      if (e.pointerType === 'mouse') return;
+      beginLook(e.pointerId, e.clientX, e.clientY, e.target);
+    }, { capture: true, passive: true });
+    window.addEventListener('pointermove', (e) => { moveLook(e.pointerId, e.clientX, e.clientY); }, { capture: true, passive: true });
+    window.addEventListener('pointerup', (e) => endLook(e.pointerId), true);
+    window.addEventListener('pointercancel', (e) => endLook(e.pointerId), true);
+    window.addEventListener('lostpointercapture', (e) => endLook(e.pointerId), true);
+  } else {
+    // 포인터 이벤트가 없는 옛 웹뷰 — 터치 이벤트로 같은 동작
+    let tid = null;
+    window.addEventListener('touchstart', (e) => {
+      const t = e.changedTouches && e.changedTouches[0];
+      if (!t) return;
+      if (beginLook('t' + t.identifier, t.clientX, t.clientY, e.target)) tid = t.identifier;
+    }, { capture: true, passive: true });
+    window.addEventListener('touchmove', (e) => {
+      if (tid === null || !e.changedTouches) return;
+      for (const t of e.changedTouches) if (t.identifier === tid) moveLook('t' + t.identifier, t.clientX, t.clientY);
+    }, { capture: true, passive: true });
+    const touchEnd = (e) => {
+      if (tid === null || !e.changedTouches) return;
+      for (const t of e.changedTouches) if (t.identifier === tid) { tid = null; endLook(); }
+    };
+    window.addEventListener('touchend', touchEnd, true);
+    window.addEventListener('touchcancel', touchEnd, true);
+  }
+  window.addEventListener('blur', () => endLook());
+
+  // 버튼 — 손가락에는 click 대신 pointerup 에서 바로 반응 (즉각적이고 씹히지 않는다)
+  const bindTap = (el, fn) => {
+    if (!el) return;
+    let done = 0;
+    el.addEventListener('pointerup', (e) => {
+      if (e.pointerType === 'mouse') return;
+      if (Date.now() - done < 450) return;
+      done = Date.now();
+      fn(e);
+    });
+    el.addEventListener('click', (e) => {
+      if (Date.now() - done < 450) { e.preventDefault(); e.stopPropagation(); return; }
+      fn(e);
+    });
+  };
+  bindTap($('btn-interact'), interact);
+  bindTap($('btn-sprint'), () => {
     touch.sprint = !touch.sprint;
     $('btn-sprint').classList.toggle('on', touch.sprint);
   });
-  $('btn-sneak').addEventListener('click', () => {
+  bindTap($('btn-sneak'), () => {
     sneaking = !sneaking;
     $('btn-sneak').classList.toggle('on', sneaking);
+    ui.toast({ icon: '👣', title: '', text: sneaking ? '몸을 낮췄다. 발소리가 작아진다.' : '일어섰다.' });
   });
-  $('btn-bag').addEventListener('click', () => ui.open('bag'));
-  $('btn-chat').addEventListener('click', openChat);
+  bindTap($('btn-bag'), () => ui.open('bag'));
+  bindTap($('btn-chat'), openChat);
 }
 
 function onResize() {
@@ -581,6 +677,31 @@ function onResize() {
   camera.updateProjectionMatrix();
   renderer.setSize(window.innerWidth, window.innerHeight);
   document.documentElement.style.setProperty('--vh', window.innerHeight + 'px');
+  layoutViewmodel();
+}
+
+// 1인칭 손·도구가 화면의 오른쪽 아래에 오도록 배치한다 (화면 밖으로 나가 보이지 않던 문제 수정).
+// 화면 비율이 바뀌면(회전·전체화면) 다시 잡는다.
+function layoutViewmodel() {
+  if (!vm || !camera) return;
+  const aspect = window.innerWidth / window.innerHeight;
+  const portrait = aspect < 1;
+  const S = portrait ? 0.26 : 0.30;
+  const z0 = portrait ? 0.95 : 0.90;          // 손까지의 거리(m)
+  const sx = portrait ? 0.40 : 0.48;          // 화면 오른쪽 비율(NDC)
+  const sy = -0.80;                            // 화면 아래 비율(NDC)
+  const r = portrait ? 0.42 : 0.30;
+  const tanH = Math.tan((camera.fov * Math.PI) / 360);
+  const hx0 = 0.245 * S, hy0 = -0.42 * S, hz0 = -0.6 * S;   // 손의 로컬 좌표
+  const cos = Math.cos(r), sin = Math.sin(r);
+  const hx = hx0 * cos + hz0 * sin;
+  const hz = -hx0 * sin + hz0 * cos;
+  const X = sx * z0 * tanH * aspect;
+  const Y = sy * z0 * tanH;
+  vm.root.scale.setScalar(S);
+  vm.root.rotation.y = r;
+  vm.root.position.set(X - hx, Y - hy0, -z0 - hz);
+  vm.root.userData.base = { x: vm.root.position.x, y: vm.root.position.y };
 }
 
 // ── 충돌 ────────────────────────────────────────────────────────────────────
@@ -596,10 +717,12 @@ function blockedAt(x, z) {
 }
 
 function tryMove(dx, dz) {
+  // 이미 충돌체 안에 있다면(문턱에 끼거나 텔레포트 직후) 빠져나올 수 있게 통과시킨다
+  const stuck = blockedAt(player.x, player.z);
   const nx = player.x + dx;
-  if (!blockedAt(nx, player.z)) player.x = nx;
+  if (stuck || !blockedAt(nx, player.z)) player.x = nx;
   const nz = player.z + dz;
-  if (!blockedAt(player.x, nz)) player.z = nz;
+  if (stuck || !blockedAt(player.x, nz)) player.z = nz;
   const b = layout.bounds;
   player.x = clamp(player.x, b.minX, b.maxX);
   player.z = clamp(player.z, b.minZ, b.maxZ);
@@ -769,7 +892,6 @@ function sendAct(msg) {
 }
 
 // ── 메인 루프 ────────────────────────────────────────────────────────────────
-let lastStep = 0;
 let frame = 0;
 function loop() {
   requestAnimationFrame(loop);
@@ -788,21 +910,46 @@ function loop() {
     ix += touch.moveX; iz += touch.moveZ;
     const len = Math.hypot(ix, iz);
     if (len > 1) { ix /= len; iz /= len; }
+    const mag = Math.min(1, Math.hypot(ix, iz));
     const sprint = keys.has('sprint') || touch.sprint;
-    const speed = (sneaking ? 1.5 : sprint ? 5.4 : 3.1) * (world && world.you.hunger > 90 ? 0.7 : 1);
-    const still = Math.abs(ix) + Math.abs(iz) < 0.02;
-    if (!still) {
+    const speed = (sneaking ? 1.5 : sprint ? 5.5 : 3.2) * (world && world.you.hunger > 90 ? 0.7 : 1);
+    const moving = mag > 0.04;
+
+    /* 🚶 부드러운 가감속 — 배틀 아레나처럼 입력에 속도가 바로 붙지 않고
+       짧게 차오르고(≈0.09초) 놓으면 살짝 잦아들며 선다(≈0.12초). */
+    let tx = 0, tz = 0;
+    strafeAmt = 0;
+    if (moving) {
+      const dl = Math.max(0.0001, len);
+      const nx = ix / dl, nz = iz / dl;
       const fx = -Math.sin(player.yaw), fz = -Math.cos(player.yaw);
       const rx = Math.cos(player.yaw), rz = -Math.sin(player.yaw);
-      const steps = Math.max(1, Math.ceil(dt / 0.05));
+      tx = (fx * nz + rx * nx) * speed * mag;
+      tz = (fz * nz + rz * nx) * speed * mag;
+      strafeAmt = nx * mag;                       // 좌우로 걸을 때 몸이 살짝 기운다
+    }
+    const tau = moving ? (sprint ? 0.075 : 0.095) : (sprint ? 0.15 : 0.12);
+    const kAcc = 1 - Math.exp(-dt / tau);
+    velWorld.x += (tx - velWorld.x) * kAcc;
+    velWorld.z += (tz - velWorld.z) * kAcc;
+    if (!moving && Math.hypot(velWorld.x, velWorld.z) < 0.02) { velWorld.x = 0; velWorld.z = 0; }
+
+    const vx = velWorld.x, vz = velWorld.z;
+    const hsp = Math.hypot(vx, vz);
+    const travel = hsp * dt;
+    if (travel > 0.0001) {
+      const steps = Math.max(1, Math.ceil(travel / 0.08));   // 벽을 뚫지 않게 잘게 나눠 밀어 넣는다
       const sdt = dt / steps;
-      for (let i = 0; i < steps; i++) {
-        tryMove((fx * iz + rx * ix) * speed * sdt, (fz * iz + rz * ix) * speed * sdt);
-      }
-      player.speed = lerp(player.speed, speed, 0.2);
-      if (now - lastStep > (sprint ? 0.30 : 0.46) && !sneaking) { Sound.step(); lastStep = now; }
-    } else {
-      player.speed = lerp(player.speed, 0, 0.15);
+      for (let i = 0; i < steps; i++) tryMove(vx * sdt, vz * sdt);
+    }
+    player.speed = hsp;
+
+    // 발소리 — 시간이 아니라 실제로 걸은 거리로 (발이 미끄러지지 않는다)
+    stepDist += hsp * dt;
+    const stride = sneaking ? 1.1 : sprint ? 2.1 : 1.55;
+    if (stepDist >= stride) {
+      stepDist = 0;
+      if (!sneaking) Sound.step();
     }
 
     // 서버로 이동 전송
@@ -811,12 +958,22 @@ function loop() {
       if (ws && ws.readyState === 1) ws.send(JSON.stringify({ t: 'move', x: player.x, z: player.z, yaw: player.yaw + Math.PI, pitch: player.pitch }));
     }
 
-    // 카메라
-    const bobT = now * (sprint ? 11 : 8);
-    const bob = Math.min(1, player.speed / 3) * Math.sin(bobT) * 0.035;
-    const sway = Math.min(1, player.speed / 3) * Math.cos(bobT * 0.5) * 0.012;
-    camera.position.set(player.x + sway, 1.68 + bob + Math.sin(now * 1.6) * 0.004, player.z);
-    camera.rotation.set(player.pitch + bob * 0.05, player.yaw, 0);
+    /* 🎥 카메라 — 걸음 박자에 맞춘 상하 흔들림 + 좌우 흔들림 + 살짝 기울기.
+       속도에서 바로 나오므로 출발·정지가 부드럽게 이어진다. */
+    const sr = Math.min(1.5, hsp / 3.2);
+    bobPhase += dt * (5.6 + hsp * 1.05) * (sprint ? 1.1 : 1);
+    const bobY = Math.sin(bobPhase * 2) * 0.030 * sr;
+    const bobX = Math.sin(bobPhase) * 0.020 * sr;
+    const bobPitch = Math.cos(bobPhase * 2) * 0.0055 * sr;
+    const roll = -strafeAmt * 0.020 + Math.sin(bobPhase) * 0.0045 * sr;
+    const rvx = Math.cos(player.yaw), rvz = -Math.sin(player.yaw);   // 시선 기준 오른쪽
+    camera.position.set(player.x + rvx * bobX * 0.6, 1.68 + bobY + Math.sin(now * 1.4) * 0.0035, player.z + rvz * bobX * 0.6);
+    camera.rotation.set(player.pitch + bobPitch, player.yaw, roll);
+
+    // 달리면 시야가 조금 넓어진다 (빠르게 걷는 느낌)
+    const targetFov = 72 + (sprint && moving ? 5.5 : 0) + Math.min(2.4, hsp * 0.4);
+    fovNow = lerp(fovNow, targetFov, 1 - Math.exp(-dt / 0.22));
+    if (Math.abs(camera.fov - fovNow) > 0.02) { camera.fov = fovNow; camera.updateProjectionMatrix(); }
 
     // 시선 상호작용
     if (true) {
@@ -839,8 +996,8 @@ function loop() {
     const insideB = currentBuilding();
     if (window.__handLight) window.__handLight.intensity = insideB ? 6.5 : 2.4;
     // 뷰모델
-    vm.update(dt, player.speed, now);
-    if (vm.getTool() === 'torch') vm.root.position.x += Math.sin(now * 7) * 0.001;
+    vm.update(dt, player.speed, now, bobPhase);
+    if (vm.getTool() === 'torch') vm.root.rotation.z += Math.sin(now * 7) * 0.006;   // 횃불이 살짝 흔들린다
   }
 
   // NPC 보간 · 애니메이션

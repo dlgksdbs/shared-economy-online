@@ -373,12 +373,19 @@ export function buildViewmodel() {
     getTool() { return current; },
     action: null,
     play(type, dur = 900) { vm.action = { type, start: performance.now(), dur }; },
-    update(dt, speed, t) {
-      const bob = Math.sin(t * 7) * Math.min(1, speed / 3) * 0.02;
-      const sway = Math.cos(t * 3.5) * 0.008;
+    update(dt, speed, t, phase) {
+      /* 카메라와 같은 걸음 박자(phase)를 쓰고, 속도에 따라 폭이 커진다.
+         예전엔 고정 7rad/s 라 걸음과 손이 따로 놀아 어색했다. */
+      const p = (typeof phase === 'number' ? phase : t * 7);
+      const amt = Math.min(1.35, Math.max(0, speed) / 3.2);
+      const bob = Math.sin(p * 2) * 0.022 * amt;
+      const sway = Math.sin(p) * 0.02 * amt + Math.cos(t * 1.7) * 0.004;
       let ay = bob + Math.sin(t * 1.4) * 0.004;
-      root.position.set(sway, ay, 0);
-      root.rotation.z = Math.sin(t * 1.1) * 0.006;
+      // 기준 자세(화면 비율에 맞춰 app.js 가 잡아 준 위치)에 흔들림만 더한다
+      if (!root.userData.base) root.userData.base = { x: root.position.x, y: root.position.y };
+      const base = root.userData.base;
+      root.position.set(base.x + sway, base.y + ay, root.position.z);
+      root.rotation.z = -Math.sin(p) * 0.02 * amt + Math.sin(t * 1.1) * 0.006;
       // 기본 자세
       armR.rotation.set(0, 0, 0);
       armL.rotation.set(0, 0, 0);
@@ -398,8 +405,8 @@ export function buildViewmodel() {
           else if (type === 'pick') { actX = -s * 0.5; }
         }
       }
-      armR.rotation.x += actX;
-      armR.rotation.z += actZ;
+      armR.rotation.x += actX + Math.sin(p * 2) * 0.05 * amt;
+      armR.rotation.z += actZ - Math.sin(p) * 0.05 * amt;
       armR.rotation.y += sway * 2;
       if (armL.visible) { armL.rotation.x = -0.9; armL.rotation.z = 0.25; }
     },

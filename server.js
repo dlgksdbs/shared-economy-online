@@ -47,10 +47,22 @@ const INDEX_FILE = path.join(PUBLIC_DIR, 'index.html');
 const NO_STORE = 'no-store, no-cache, must-revalidate, proxy-revalidate';
 
 function computeAssetVersion() {
+  // public 아래의 모든 js·css·html 을 해시한다 — 화면 모듈(ui.js·models.js 등)만 고쳐도
+  // 폰이 예전 파일을 물고 있지 않게 주소(?v=)가 반드시 바뀐다.
   const h = crypto.createHash('sha1');
-  for (const f of ['app.js', 'style.css', 'index.html']) {
-    try { h.update(fs.readFileSync(path.join(PUBLIC_DIR, f))); } catch (e) { h.update('x'); }
-  }
+  const walk = (dir) => {
+    for (const name of fs.readdirSync(dir).sort()) {
+      const p = path.join(dir, name);
+      let st;
+      try { st = fs.statSync(p); } catch (e) { continue; }
+      if (st.isDirectory()) walk(p);
+      else if (/\.(js|css|html)$/.test(name)) {
+        h.update(path.relative(PUBLIC_DIR, p));
+        try { h.update(fs.readFileSync(p)); } catch (e) { h.update('x'); }
+      }
+    }
+  };
+  try { walk(PUBLIC_DIR); } catch (e) { h.update('x'); }
   return 'v' + h.digest('hex').slice(0, 10);
 }
 const ASSET_VERSION = process.env.ASSET_VERSION || computeAssetVersion();

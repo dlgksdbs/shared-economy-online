@@ -1,10 +1,11 @@
 // HUD · 패널 · 지도 — 게임의 모든 화면
 export class UI {
-  constructor({ defs, layout, onAct, onClose }) {
+  constructor({ defs, layout, onAct, onClose, look }) {
     this.defs = defs;
     this.layout = layout;
     this.onAct = onAct;
     this.onClose = onClose;
+    this.look = look || null;      // 화면 감도 설정 { get, set }
     this.state = null;
     this.panel = null;
     this.panelData = null;
@@ -425,16 +426,51 @@ export class UI {
   }
 
   renderHelp() {
+    const sens = this.look ? this.look.get() : 1;
     this.$('panel-body').innerHTML = `
       <div class="section-title">조작</div>
       <div class="row"><div class="grow"><div class="name">PC</div><div class="sub">WASD 이동 · 마우스 시점 · E 상호작용 · Shift 달리기 · Ctrl 몸 낮추기 · I 가방 · J 일지 · M 지도 · T 대화 · F 횃불 · Esc 닫기</div></div></div>
-      <div class="row"><div class="grow"><div class="name">모바일</div><div class="sub">왼쪽 조이스틱 이동 · 오른쪽 화면 드래그 시점 · E 버튼 상호작용 · 나머지 버튼은 화면 오른쪽 아래</div></div></div>
+      <div class="row"><div class="grow"><div class="name">모바일</div><div class="sub">왼쪽 조이스틱 이동 · 화면을 어디든 밀면 시점 회전(버튼 위 제외) · E 상호작용 · 나머지 버튼은 오른쪽 아래</div></div></div>
+      <div class="section-title">화면 감도</div>
+      <div class="row sens-row">
+        <div class="grow"><div class="name">시점 회전</div><div class="sub" id="sens-val">${sensLabel(sens)}</div></div>
+        <input id="look-sens" type="range" min="0.4" max="2.4" step="0.05" value="${sens}" aria-label="화면 감도">
+        <button data-sens-reset="1">기본</button>
+      </div>
+      <div class="row"><div class="grow"><div class="sub">오른쪽으로 갈수록 손을 조금만 밀어도 시야가 빨리 돈다. 폰에 저장되어 다음에도 그대로 적용된다.</div></div></div>
       <div class="section-title">살아 있는 마을</div>
       <div class="row"><div class="grow"><div class="sub">주민들은 각자 집과 직업이 있고, 아침에 일하러 나가고 밤에 돌아간다. 물건을 사고팔며, 배고프면 여관에서 먹는다. 남의 물건을 훔치면 목격자 기억에 남고 경비가 쫓아온다.</div></div></div>
       <div class="section-title">숨겨진 것</div>
       <div class="row"><div class="grow"><div class="sub">마을에는 지도에 없는 장소가 여섯 곳 있다. 우물, 폐광, 숲, 대장간 뒤, 호숫가, 그리고 낡은 수로. 발견하면 히든 직업과 칭호가 열린다.</div></div></div>
       <div class="section-title">경제</div>
       <div class="row"><div class="grow"><div class="sub">원재료 → 가공 → 상점 진열로 이어진다. 재고가 적으면 값이 오르고 넘치면 내린다. 주민들도 같은 가격에 사고판다.</div></div></div>`;
+    this.bindSens();
+  }
+
+  /* 화면 감도 슬라이더 — 패널을 다시 그릴 때마다 새로 묶는다 */
+  bindSens() {
+    const slider = this.$('look-sens');
+    if (!slider || !this.look) return;
+    slider.value = this.look.get();
+    slider.addEventListener('input', () => {
+      const v = this.look.set(slider.value);
+      const label = this.$('sens-val');
+      if (label) label.textContent = sensLabel(v);
+    });
+    const reset = this.$('panel-body').querySelector('[data-sens-reset]');
+    if (reset) reset.addEventListener('click', () => {
+      const v = this.look.set(1);
+      slider.value = v;
+      this.$('sens-val').textContent = sensLabel(v);
+    });
+  }
+
+  refreshSensLabel() {
+    const label = this.$('sens-val');
+    const slider = this.$('look-sens');
+    if (!this.look) return;
+    if (slider) slider.value = this.look.get();
+    if (label) label.textContent = sensLabel(this.look.get());
   }
 
   // ── 숨은 곳 / 상자 ────────────────────────────────────────────────────────
@@ -477,6 +513,12 @@ export class UI {
       this.toast({ type: res.ok ? '' : 'crime', icon: res.ok ? '✓' : '✕', title: res.ok ? '완료' : '실패', text: res.msg });
     }
   }
+}
+
+function sensLabel(v) {
+  const n = Math.round((Number(v) || 1) * 100) / 100;
+  const mark = n < 0.75 ? '느리게' : n < 1.25 ? '기본' : n < 1.75 ? '빠르게' : '아주 빠르게';
+  return `${n.toFixed(2)}× · ${mark}`;
 }
 
 export function escapeHtml(s) {

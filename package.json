@@ -9,6 +9,7 @@
     "dev": "node server.js",
     "test": "node --test test/engine.test.js",
     "test:e2e": "node test/e2e.js",
+    "test:mobile": "node test/mobile-touch.js",
     "test:visual": "node test/visual.js",
     "test:all": "node --test test/engine.test.js && node test/e2e.js"
   },

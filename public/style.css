@@ -89,6 +89,7 @@ button { font-family: inherit; cursor: pointer; }
   color: var(--text); font-size: 17px; display: grid; place-items: center; position: relative; backdrop-filter: blur(8px); }
 .hud-buttons button em { position: absolute; right: 3px; bottom: 1px; font-size: 8px; color: var(--muted); font-style: normal; }
 .hud-buttons button:hover { border-color: var(--gold); }
+.hud-buttons button:active { border-color: var(--gold); background: #e8c47a30; transform: scale(.94); }
 #toasts { display: flex; flex-direction: column; gap: 6px; align-items: flex-end; width: min(330px, 70vw); }
 .toast { width: 100%; padding: 9px 12px; border-radius: 10px; background: rgba(12, 17, 23, .9); border: 1px solid var(--line);
   border-left: 2px solid var(--gold); font-size: 12px; line-height: 1.45; box-shadow: 0 8px 22px #0007; animation: toastIn .35s ease both; pointer-events: none; }
@@ -128,13 +129,18 @@ button { font-family: inherit; cursor: pointer; }
 
 /* ── 모바일 컨트롤 ─────────────────────────────────────────────── */
 #mobile { position: absolute; inset: 0; pointer-events: none; }
-#stick { position: absolute; left: 18px; bottom: 22px; width: 120px; height: 120px; border-radius: 50%; border: 1.5px solid #ffffff2b;
+#stick { position: absolute; left: 18px; bottom: calc(22px + env(safe-area-inset-bottom)); width: 120px; height: 120px; border-radius: 50%; border: 1.5px solid #ffffff2b;
   background: radial-gradient(circle, #ffffff10, #0000 70%); pointer-events: auto; touch-action: none; }
-#stick-knob { position: absolute; left: 35px; top: 35px; width: 50px; height: 50px; border-radius: 50%; background: #e8c47a44; border: 1.5px solid #e8c47a99; }
-#lookpad { position: absolute; right: 0; top: 0; bottom: 0; width: 52%; pointer-events: auto; touch-action: none; }
-.mbtns { position: absolute; right: 16px; bottom: 22px; display: flex; flex-direction: column; gap: 9px; align-items: flex-end; pointer-events: none; }
+#stick.on { border-color: #e8c47a99; background: radial-gradient(circle, #ffffff1e, #0000 70%); }
+#stick-knob { position: absolute; left: 35px; top: 35px; width: 50px; height: 50px; border-radius: 50%; background: #e8c47a44; border: 1.5px solid #e8c47a99; pointer-events: none; }
+/* 시점은 #lookpad 대신 window 의 포인터 입력으로 받는다 — 예전 판은 이 판이 화면 오른쪽 절반을 덮어
+   상단 가방·일지·지도·도움말·전체화면 버튼의 터치를 전부 가로챘다. */
+#lookpad { display: none; }
+.mbtns { position: absolute; right: 16px; bottom: calc(22px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 9px; align-items: flex-end; pointer-events: none; }
 .mbtn { width: 48px; height: 48px; border-radius: 50%; border: 1px solid #ffffff2b; background: rgba(14, 19, 26, .72);
-  color: var(--text); font-size: 16px; pointer-events: auto; backdrop-filter: blur(6px); }
+  color: var(--text); font-size: 16px; pointer-events: auto; backdrop-filter: blur(6px); touch-action: manipulation;
+  -webkit-user-select: none; user-select: none; transition: transform .08s ease, background .12s ease; }
+.mbtn:active { transform: scale(.93); background: #e8c47a44; }
 .mbtn.main { width: 62px; height: 62px; font-size: 20px; border-color: #e8c47a88; background: #e8c47a26; }
 .mbtn.on { background: #e8c47a55; border-color: var(--gold); }
 
@@ -174,6 +180,9 @@ button { font-family: inherit; cursor: pointer; }
 .row .name { font-size: 13px; }
 .row .sub { font-size: 10px; color: var(--muted); margin-top: 2px; line-height: 1.4; }
 .row .price { color: var(--gold-2); font-weight: 600; white-space: nowrap; }
+.sens-row { flex-wrap: wrap; gap: 10px; }
+.sens-row input[type="range"] { flex: 1 1 150px; min-width: 110px; height: 26px; accent-color: var(--gold); background: transparent; }
+.sens-row button { flex: 0 0 auto; }
 .row .stock { color: var(--muted); font-size: 10px; }
 .section-title { font-size: 12px; color: var(--gold); margin: 16px 0 6px; letter-spacing: .08em; text-transform: uppercase; }
 .section-title:first-child { margin-top: 0; }

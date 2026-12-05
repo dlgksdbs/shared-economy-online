@@ -44,7 +44,8 @@ export class UI {
     this.$('hud-rep-bar').firstElementChild.style.width = you.reputation + '%';
     this.$('bar-hunger').style.width = you.hunger + '%';
     this.$('bar-energy').style.width = you.energy + '%';
-    this.$('hud-day').textContent = `${s.time.day}일차`;
+    const mobileNow = window.innerWidth <= 720;
+    this.$('hud-day').textContent = mobileNow ? `${s.time.day}일차 · ${s.time.clock}` : `${s.time.day}일차`;
     this.$('hud-clock').textContent = s.time.clock;
     this.$('hud-phase').textContent = { dawn: '새벽', day: '낮', dusk: '저녁', night: '밤' }[s.time.phase] || '';
     this.$('hud-weather').textContent = { clear: '맑음', cloudy: '흐림', rain: '비', snow: '눈', fog: '안개', wind: '바람' }[s.weather] || '';

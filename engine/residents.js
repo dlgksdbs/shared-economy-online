@@ -318,7 +318,7 @@ function sellInventory(world, npc) {
     const s = world.economy.shop(sid);
     for (const [item, qty] of Object.entries(npc.inv)) {
       if (!s.buys.has(item)) continue;
-      const give = Math.min(qty, 3);
+      const give = Math.min(qty, 2);
       world.economy.npcSell(npc, sid, item, give);
       if (!Number.isFinite(npc.inv[item]) || npc.inv[item] <= 0) delete npc.inv[item];
     }
@@ -406,7 +406,7 @@ function tickResidents(world, dtMs) {
             npc.workProgress += mins;
             npc.needs.energy = clamp(npc.needs.energy - 0.05 * mins, 0, 100);
             if (npc.workProgress > 8) { npc.workProgress = 0; npc.money += 8; addRelation(npc, 'village', 0.1); }
-          } else if (npc.job !== 'guard' && npc.workProgress > 3.4) {
+          } else if (npc.job !== 'guard' && npc.workProgress > 4.2) {
             npc.workProgress = 0;
             produce(world, npc);
             npc.needs.energy = clamp(npc.needs.energy - 0.6, 0, 100);
@@ -478,6 +478,14 @@ function tickResidents(world, dtMs) {
       case 'chase': break;
       case 'idle':
       default: {
+        // 주민도 가게에서 소비한다 — 경제가 순환하도록
+        if (rnd() < 0.03 && npc.money > 60 && hour >= 7 && hour < 22) {
+          const sid = rnd() < 0.5 ? 'tavern' : 'general';
+          const item = sid === 'tavern' ? (rnd() < 0.6 ? 'meal' : 'ale') : (rnd() < 0.7 ? 'bread' : 'torch');
+          if (world.economy.npcBuy(npc, sid, item, 1)) {
+            if (item === 'meal' || item === 'bread') npc.needs.hunger = Math.max(0, npc.needs.hunger - 25);
+          }
+        }
         if (world.tick < npc.idleUntil) {
           npc.needs.energy = clamp(npc.needs.energy - 0.05 * mins, 0, 100);
           if (rnd() < 0.001) say(world, npc, pick(hour < 10 ? SAY.morning : hour >= 20 ? SAY.night : SAY.social), 'idle');

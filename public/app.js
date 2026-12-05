@@ -123,8 +123,12 @@ async function boot() {
   doors.push(...town.doors);
   status('주민을 깨우는 중…', 62);
 
-  // 1인칭 팔
+  // 1인칭 팔 — 세로 화면에서는 조금 작고 아래로
   vm = buildViewmodel();
+  if (window.innerHeight > window.innerWidth) {
+    vm.root.scale.setScalar(0.38);
+    vm.root.position.set(0.2, -0.29, 0);
+  }
   camera.add(vm.root);
   const handLight = new THREE.PointLight('#ffe6c8', 2.4, 16, 1.5);
   window.__handLight = handLight;

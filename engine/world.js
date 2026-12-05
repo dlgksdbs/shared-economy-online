@@ -20,7 +20,7 @@ const DAY_NAMES = ['월', '화', '수', '목', '금', '토', '일'];
 
 class World {
   constructor(opts = {}) {
-    this.version = 'living-2';
+    this.version = 'living-3';
     this.layout = build();
     this.nav = new NavGrid(this.layout);
     this.gameMinMs = opts.gameMinMs || Number(process.env.GAME_MIN_MS || 1400);

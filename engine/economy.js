@@ -110,9 +110,13 @@ class Economy {
     qty = Math.floor(Number.isFinite(qty) ? qty : 0);
     qty = Math.min(qty, have);
     if (!Number.isFinite(qty) || qty <= 0) return false;
+    // 진열대가 넘치면 더 사지 않는다 (재고 2.5배까지)
+    const target = s.target[item] || 1;
+    if ((s.stock[item] || 0) >= target * 2.5) return false;
     const unit = this.sellPrice(shopId, item);
     const total = unit * qty;
-    if (s.money < total) return false;
+    // 가게가 파산하지 않도록 남은 자금의 1/3까지만 산다
+    if (!Number.isFinite(s.money) || s.money < total * 3) return false;
     npc.inv[item] -= qty; if (npc.inv[item] <= 0) delete npc.inv[item];
     npc.money += total;
     s.money -= total;
@@ -162,7 +166,11 @@ class Economy {
           else if (stock < 1 && base < 60) s.stock[item] = 1;
         }
       }
-      if (id !== 'blackmarket') s.money = Math.min(12000, s.money + 2);
+      // 마을 상권 — 순환하는 돈 (세금·외부 장사·주민 소비)
+      if (id !== 'blackmarket') {
+        const add = id === 'general' ? 9 : 6;
+        if (Number.isFinite(s.money)) s.money = Math.min(20000, s.money + add);
+      }
     }
     // 30분마다 시장 동향 뉴스
     if (w.time.minute % 30 === 0) this.restockNpcDelivery();

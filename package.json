@@ -1,21 +1,16 @@
 {
-  "name": "shared-economy-online",
-  "version": "1.13.0",
+  "name": "living-world-3d",
+  "version": "1.0.0",
   "private": true,
-  "description": "AURELIA — 수많은 AI와 플레이어가 하나의 세계에서 거래하는 실시간 공유 경제 시뮬레이션 (Node.js + WebSocket + CLOB 거래소 + 오픈마켓)",
+  "description": "LIVING WORLD 3D — 아르벨: AI 주민과 플레이어가 함께 사는 1인칭 3D 생활 시뮬레이션 RPG (Three.js + Node.js/WebSocket)",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
     "dev": "node server.js",
-    "test": "node --test test/economy.test.js && node test/cache.js && node test/persist.js",
-    "test:engine": "node --test test/economy.test.js",
-    "test:cache": "node test/cache.js",
-    "test:mobile": "node test/mobile.js",
-    "test:live": "node test/live.js",
-    "test:all": "node --test test/economy.test.js && node test/cache.js && node test/persist.js && node test/mobile.js",
-    "test:persist": "node test/persist.js",
-    "test:live2": "node test/live-v2.js",
-    "test:enh": "node test/enh-modal.js"
+    "test": "node --test test/engine.test.js",
+    "test:e2e": "node test/e2e.js",
+    "test:visual": "node test/visual.js",
+    "test:all": "node --test test/engine.test.js && node test/e2e.js"
   },
   "engines": {
     "node": ">=18"
@@ -25,13 +20,13 @@
     "ws": "^8.18.0"
   },
   "keywords": [
-    "economy",
-    "simulation",
-    "clob",
-    "orderbook",
-    "marketplace",
+    "3d",
+    "life-simulation",
+    "rpg",
+    "threejs",
+    "multiplayer",
     "websocket",
-    "korean",
-    "mobile"
+    "ai-npc",
+    "korean"
   ]
 }

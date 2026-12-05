@@ -1,330 +1,102 @@
 <!DOCTYPE html>
 <html lang="ko">
 <head>
-<meta charset="utf-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, minimum-scale=1, user-scalable=no, viewport-fit=cover" />
-<meta name="theme-color" content="#07090d" />
-<meta name="description" content="AURELIA — 모험가들이 하나의 세계에서 실시간으로 거래하는 공유 경제" />
-<meta http-equiv="Cache-Control" content="no-store, no-cache, must-revalidate, proxy-revalidate" />
-<meta http-equiv="Pragma" content="no-cache" />
-<meta http-equiv="Expires" content="0" />
-<title>AURELIA — 실시간 공유 경제</title>
-<!-- 에셋 버전(__ASSET_VERSION__)은 서버가 배포마다 css·js 해시로 치환해 내려준다 -->
-<link rel="stylesheet" href="style.css?v=__ASSET_VERSION__" />
-<script>
-  /* 옛 배포의 Service Worker·오프라인 캐시가 남아 있으면 걷어낸다 (원타임 자가 복구) */
-  (function () {
-    try {
-      if ('serviceWorker' in navigator) {
-        navigator.serviceWorker.getRegistrations().then(function (rs) {
-          rs.forEach(function (r) { r.unregister(); });
-        }).catch(function () {});
-      }
-      if (window.caches && caches.keys) {
-        caches.keys().then(function (ks) {
-          ks.forEach(function (k) { caches.delete(k); });
-        }).catch(function () {});
-      }
-    } catch (e) { /* ignore */ }
-  })();
-</script>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#0b0f14">
+<title>LIVING WORLD 3D — 아르벨</title>
+<link rel="stylesheet" href="style.css?v=__ASSET_VERSION__">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230b0f14'/%3E%3Cpath d='M16 5l9 6v10l-9 6-9-6V11z' fill='none' stroke='%23e8c47a' stroke-width='2'/%3E%3Ccircle cx='16' cy='16' r='3' fill='%23e8c47a'/%3E%3C/svg%3E">
 </head>
 <body>
 <div id="app">
-  <!-- 컴팩트 상단 바: 로고·LIVE / 골드·초당·명성·길드 -->
-  <header class="topbar" id="topbar">
-    <div class="tb-row">
-      <span class="logo">AURELIA<span class="logo-mark">◈</span></span>
-      <span class="spacer"></span>
-      <span class="live" id="live"><span class="dot"></span><span id="live-text">연결 중</span></span>
-      <button class="icon-top" id="sound-btn" aria-label="효과음 끄기" title="효과음"></button>
-      <button class="fs-btn" id="fs-btn" aria-label="전체화면" title="전체화면">⛶</button>
-    </div>
-    <div class="tb-row tb-stats">
-      <span class="gold" id="gold">—</span>
-      <span class="income"><b id="income">+0</b>/s</span>
-      <span class="spacer"></span>
-      <span class="pill" id="rep-pill">명성 0</span>
-      <span class="pill" id="guild-pill">무소속</span>
-    </div>
-  </header>
+  <canvas id="game"></canvas>
 
-  <!-- 입고 트래커: 대기 건이 있을 때만 한 줄로 -->
-  <div class="tracker hidden" id="inbound-tracker"></div>
-
-  <main id="main">
-    <!-- 거래소 -->
-    <section class="tab-panel active" id="panel-exchange">
-      <button class="sym-bar" id="symbol-bar">
-        <span class="sb-ico" id="sb-ico">⛏️</span>
-        <span class="sb-main">
-          <span class="sb-name" id="sym-name">철광석</span>
-          <span class="sb-sub" id="sym-sub">T1 · 기초 재료</span>
-        </span>
-        <span class="sb-right">
-          <b class="sb-price" id="sym-price">0</b><span class="sb-chg chg" id="sym-change">0%</span>
-        </span>
-        <span class="sb-caret">▾</span>
-      </button>
-
-      <div class="card chart-card">
-        <div class="chart-head">
-          <div class="chart-meta">
-            <span id="sym-volume">거래량 0</span>
-            <span id="sym-supply">잔여 0</span>
-          </div>
-          <div class="cmode" id="chart-mode" role="group" aria-label="차트 종류">
-            <button data-cmode="line" class="on">라인</button>
-            <button data-cmode="candle">캔들</button>
-          </div>
-        </div>
-        <div class="chart-ind" id="chart-ind">
-          <button data-ind="ma" class="on">MA 7·21</button>
-          <button data-ind="boll">볼린저</button>
-          <button data-ind="vol" class="on">거래량</button>
-        </div>
-        <div class="chart-wrap">
-          <canvas id="chart" height="132"></canvas>
-          <i class="chart-pulse" id="chart-pulse" aria-hidden="true"></i>
-        </div>
-        <div class="chart-legend"><span id="chart-window">최근 6분 · 5초봉</span><span id="chart-extremes"></span><span id="chart-range">—</span></div>
+  <!-- ── 로딩 · 입장 ─────────────────────────────────────────────── -->
+  <div id="loading" class="screen">
+    <div class="load-sky"></div>
+    <div class="load-card">
+      <div class="load-mark">LIVING WORLD <span>3D</span></div>
+      <p class="load-sub">아르벨 — 사람과 AI 주민이 함께 사는 3D 생활 시뮬레이션</p>
+      <div class="load-form">
+        <label for="name-input">마을에서 부를 이름</label>
+        <input id="name-input" maxlength="12" placeholder="이름을 적어 주세요" autocomplete="off">
+        <button id="enter-btn">마을로 들어가기</button>
       </div>
-
-      <div class="card book-card">
-        <div class="seg-tabs" id="book-tabs">
-          <button class="on" data-bk="book">호가</button>
-          <button data-bk="trades">최근 체결</button>
-          <span class="hint" id="book-spread">—</span>
-        </div>
-        <div id="book-view">
-          <div class="book-grid">
-            <div class="book-side">
-              <div class="book-col-head"><span>가격</span><span>매도 잔량</span></div>
-              <div id="asks"></div>
-            </div>
-            <div class="book-side">
-              <div class="book-col-head"><span>매수 잔량</span><span>가격</span></div>
-              <div id="bids"></div>
-            </div>
-          </div>
-        </div>
-        <div id="trades-view" class="hidden">
-          <div id="trade-feed" class="feed"></div>
-        </div>
-      </div>
-
-      <div class="card order-card">
-        <div class="order-top">
-          <div class="seg" id="side-seg">
-            <button data-side="buy" class="on">매수</button>
-            <button data-side="sell">매도</button>
-          </div>
-          <div class="seg small" id="type-seg">
-            <button data-type="limit">지정가</button>
-            <button data-type="market" class="on">시장가</button>
-          </div>
-        </div>
-        <div class="order-row">
-          <label>가격 (G)<input id="order-price" inputmode="numeric" value="" placeholder="0" /></label>
-          <label>수량<input id="order-qty" inputmode="numeric" value="" placeholder="0" /></label>
-        </div>
-        <div class="quick-row">
-          <div class="quick-qty" id="quick-qty">
-            <button data-pct="10">10%</button><button data-pct="25">25%</button><button data-pct="50">50%</button><button data-pct="100">최대</button>
-          </div>
-          <div class="quick-hint" id="quick-hint"></div>
-        </div>
-        <div class="order-sum"><span>주문 금액</span><b id="order-total">0</b><span>G</span><span id="order-note" class="note"></span></div>
-        <div class="fee-note" id="order-band"></div>
-        <button class="btn primary" id="order-submit">매수 주문</button>
-        <div class="fee-note">수수료 1.5% · 주문 시 잠금, 취소하면 그대로 돌려받습니다</div>
-      </div>
-
-      <div class="card hidden" id="my-orders-card">
-        <div class="card-title">내 미체결 주문 <span class="hint wait" id="pending-hint"></span>
-          <button class="mini-btn danger title-btn" id="cancel-all-orders">전체 취소</button>
-        </div>
-        <div id="my-orders" class="list"></div>
-      </div>
-    </section>
-
-    <!-- 오픈마켓 -->
-    <section class="tab-panel" id="panel-market">
-      <div class="market-bar">
-        <div class="market-stats" id="market-stats"></div>
-        <button class="icon-btn" id="open-price-drawer" aria-label="완제품 시세" data-ui="chartBar"></button>
-      </div>
-      <div class="chips tight" id="market-filters"></div>
-      <div class="row-between">
-        <div class="section-title">완제품 매물</div>
-        <select id="market-sort" class="select">
-          <option value="power">성능 높은순</option>
-          <option value="value">가성비순</option>
-          <option value="new">최신순</option>
-          <option value="priceAsc">가격 낮은순</option>
-          <option value="quality">품질 높은순</option>
-          <option value="enh">강화 높은순</option>
-        </select>
-      </div>
-      <button class="better-toggle" id="market-better"><span class="bt-dot"></span>내 장비보다 좋은 매물만</button>
-      <div id="market-list" class="market-list"></div>
-      <button class="btn ghost hidden" id="market-more">매물 더 보기</button>
-
-      <div class="card">
-        <div class="card-title">내 매물 <span class="hint" id="my-listing-count"></span></div>
-        <div id="my-listings" class="list"></div>
-      </div>
-
-      <div class="card" id="my-sold-card">
-        <div class="card-title">판매 완료 내역 <span class="hint" id="my-sold-count"></span></div>
-        <div id="my-sold" class="sold-list"></div>
-      </div>
-    </section>
-
-    <!-- 제작·강화 -->
-    <section class="tab-panel" id="panel-craft">
-      <div class="chips tight" id="craft-filters"></div>
-      <div class="section-row">
-        <div class="section-title">즉시 제작</div>
-        <span class="hint" id="recipe-count"></span>
-      </div>
-      <div class="craft-top" id="craft-top"></div>
-      <div id="recipes" class="recipes"></div>
-
-      <div class="section-row">
-        <div class="section-title">강화 · 품질 상향</div>
-        <span class="hint" id="ticket-hint"></span>
-      </div>
-      <div id="craft-items" class="list"></div>
-
-      <details class="fold">
-        <summary><span class="fold-ico">i</span>세계 자원 총량</summary>
-        <div id="supply-list" class="supply-list"></div>
-      </details>
-    </section>
-
-    <!-- 내 자산 -->
-    <section class="tab-panel" id="panel-assets">
-      <div class="card hidden" id="inbound-card">
-        <div class="card-title">입고 현황</div>
-        <div id="inbound-panel"></div>
-      </div>
-
-      <div class="card" id="asset-sales-card">
-        <div class="card-title">판매 현황</div>
-        <div id="asset-sales"></div>
-      </div>
-
-      <div class="card">
-        <div class="card-title">수익 구조</div>
-        <div id="income-breakdown"></div>
-      </div>
-
-      <div class="card">
-        <div class="card-title">착용 장신구 <span class="hint" id="slot-info"></span>
-          <button class="mini-btn gold title-btn" data-act="autoEquipBest" id="auto-equip">⚡ 최적 자동 장착</button>
-        </div>
-        <div id="equipped" class="equip-slots"></div>
-        <div class="income-note">⚡ 파워(초당 수입·명성·수수료 종합)가 가장 높은 장신구로 한 번에 갈아입힙니다.</div>
-      </div>
-
-      <div class="card">
-        <div class="card-title">인벤토리 <span class="hint" id="inventory-count"></span></div>
-        <div id="inventory" class="list"></div>
-      </div>
-
-      <div class="card">
-        <div class="card-title">보유 기초 재료 <span class="hint" id="mat-count"></span>
-          <button class="mini-btn gold title-btn" id="sell-all-mats">일괄 매도</button>
-        </div>
-        <div class="chips tight" id="asset-tier-filters"></div>
-        <div id="materials" class="materials"></div>
-      </div>
-
-      <div class="card">
-        <div class="card-title">명성 · 길드 진행도</div>
-        <div id="rep-progress"></div>
-      </div>
-    </section>
-
-    <!-- 길드 · 랭킹 · 동향 -->
-    <section class="tab-panel" id="panel-guild">
-      <div id="my-guild"></div>
-
-      <div class="section-row">
-        <div class="section-title">길드</div>
-        <span class="hint">명성으로 가입 · 12단계</span>
-      </div>
-      <div id="guild-summary"></div>
-      <div id="guild-list" class="guild-list"></div>
-
-      <div class="card">
-        <div class="card-title">길드 블록딜 <span class="hint" id="block-timer">멤버 전용</span></div>
-        <div id="block-offers" class="list"></div>
-      </div>
-
-      <div class="card">
-        <div class="card-title">명예의 전당</div>
-        <div id="rankings" class="rank-list"></div>
-      </div>
-
-      <div class="card">
-        <div class="card-title">모험가 동향 <span class="hint">실시간</span></div>
-        <details class="fold inline">
-          <summary><span class="fold-ico">i</span>거래 성향 안내</summary>
-          <div id="ai-legend" class="legend"></div>
-        </details>
-        <div id="ai-log" class="feed"></div>
-      </div>
-
-      <div class="card">
-        <div class="card-title">세계 지표</div>
-        <div id="world-stats" class="world-stats"></div>
-      </div>
-    </section>
-  </main>
-
-  <nav class="tabbar" id="tabbar">
-    <button data-tab="exchange" class="on"><span class="tab-ico" data-ico="exchange"></span><span>거래소</span></button>
-    <button data-tab="market"><span class="tab-ico" data-ico="market"></span><span>오픈마켓</span></button>
-    <button data-tab="craft"><span class="tab-ico" data-ico="craft"></span><span>제작·강화</span></button>
-    <button data-tab="assets"><span class="tab-ico" data-ico="assets"></span><span>내 자산</span><span class="tab-badge hidden" id="asset-badge">0</span></button>
-    <button data-tab="guild"><span class="tab-ico" data-ico="guild"></span><span>길드</span></button>
-  </nav>
-
-  <!-- 종목 선택 바텀시트 -->
-  <div class="sheet hidden" id="sym-sheet">
-    <div class="sheet-backdrop" data-sheet-close></div>
-    <div class="sheet-card">
-      <div class="sheet-head">
-        <b>종목 선택</b>
-        <button class="sheet-x" data-sheet-close aria-label="닫기">✕</button>
-      </div>
-      <div class="search-wrap">
-        <span class="search-ico" data-ui="search"></span>
-        <input id="sym-search" class="search" placeholder="재료 이름 검색 (예: 미스릴)" autocomplete="off" />
-      </div>
-      <div class="chips tight" id="tier-filters"></div>
-      <div class="sym-grid" id="symbol-chips"></div>
+      <div class="load-progress"><div id="load-bar"></div></div>
+      <div id="load-status">세계를 불러오는 중…</div>
+      <div class="load-controls">PC — WASD 이동 · 마우스 시점 · E 상호작용 · I 가방 · J 일지 · M 지도<br>모바일 — 왼쪽 조이스틱 · 오른쪽 화면 드래그 · 버튼</div>
     </div>
   </div>
 
-  <div id="sale-banner" class="sale-banner hidden" role="status" aria-live="polite"></div>
+  <!-- ── HUD ─────────────────────────────────────────────────────── -->
+  <div id="hud" hidden>
+    <div id="crosshair"><span></span></div>
 
-  <div id="toast" class="toast"></div>
+    <div class="hud-top-left">
+      <div class="player-card">
+        <div class="pc-name"><span id="hud-name">나그네</span><em id="hud-title"></em></div>
+        <div class="pc-sub"><span id="hud-job">무직</span><span id="hud-day">1일차</span></div>
+        <div class="pc-money"><b id="hud-money">160</b> G</div>
+        <div class="pc-rep">평판 <span id="hud-rep-bar"><i></i></span> <em id="hud-rep">50</em></div>
+        <div class="pc-wanted" id="hud-wanted"></div>
+      </div>
+      <div class="bars">
+        <div class="bar hunger"><label>배고픔</label><span><i id="bar-hunger"></i></span></div>
+        <div class="bar energy"><label>기력</label><span><i id="bar-energy"></i></span></div>
+      </div>
+    </div>
 
-  <div id="modal" class="modal hidden">
-    <div class="modal-card">
-      <div class="modal-title" id="modal-title">판매 등록</div>
-      <div class="modal-body" id="modal-body"></div>
-      <div class="modal-actions">
-        <button class="btn ghost" id="modal-cancel">취소</button>
-        <button class="btn primary" id="modal-ok">확인</button>
+    <div class="hud-top-center">
+      <div class="clockline"><b id="hud-clock">09:00</b><span id="hud-phase">아침</span><span id="hud-weather">맑음</span><span id="hud-season">겨울</span></div>
+      <div class="place" id="hud-place">아르벨 광장</div>
+    </div>
+
+    <div class="hud-top-right">
+      <div class="hud-buttons">
+        <button data-panel="bag" title="가방 (I)">🎒<em>I</em></button>
+        <button data-panel="journal" title="일지 (J)">📖<em>J</em></button>
+        <button data-panel="map" title="지도 (M)">🗺️<em>M</em></button>
+        <button data-panel="help" title="도움말">❔</button>
+        <button id="fullscreen-btn" title="전체화면">⛶</button>
+      </div>
+      <div id="toasts"></div>
+    </div>
+
+    <div id="prompt" hidden><span class="key">E</span><span id="prompt-text"></span><em id="prompt-sub"></em></div>
+
+    <div id="chat-feed"></div>
+    <div id="chat-hint">T — 마을 사람들과 대화</div>
+    <div id="chat-input-wrap" hidden><input id="chat-input" maxlength="140" placeholder="하고 싶은 말을 적어 주세요"><span>Enter 전송 · Esc 닫기</span></div>
+
+    <div id="hint-line"></div>
+
+    <!-- 모바일 -->
+    <div id="mobile" hidden>
+      <div id="stick"><div id="stick-knob"></div></div>
+      <div id="lookpad"></div>
+      <div class="mbtns">
+        <button id="btn-interact" class="mbtn main">E</button>
+        <button id="btn-sprint" class="mbtn">↯</button>
+        <button id="btn-sneak" class="mbtn">👣</button>
+        <button id="btn-bag" class="mbtn">🎒</button>
+        <button id="btn-chat" class="mbtn">💬</button>
       </div>
     </div>
   </div>
+
+  <!-- ── 패널 ───────────────────────────────────────────────────── -->
+  <div id="panel" hidden>
+    <div class="panel-card">
+      <header><h2 id="panel-title"></h2><div class="panel-tabs" id="panel-tabs"></div><button id="panel-close">✕</button></header>
+      <div id="panel-body"></div>
+      <footer id="panel-foot"></footer>
+    </div>
+  </div>
+
+  <div id="fade"></div>
+  <div id="vignette"></div>
 </div>
-<script src="icons.js?v=__ASSET_VERSION__"></script>
-<script src="app.js?v=__ASSET_VERSION__"></script>
+<script type="module" src="app.js?v=__ASSET_VERSION__"></script>
 </body>
 </html>

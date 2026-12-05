@@ -5,3 +5,4 @@ data/*.tmp
 .env
 .DS_Store
 screenshots*/
+scratch/

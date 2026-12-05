@@ -1,17 +1,15 @@
 {
-  "name": "living-world-3d",
+  "name": "civilization-observer",
   "version": "1.0.0",
   "private": true,
-  "description": "LIVING WORLD 3D — 아르벨: AI 주민과 플레이어가 함께 사는 1인칭 3D 생활 시뮬레이션 RPG (Three.js + Node.js/WebSocket)",
+  "description": "문명 관찰자 — AI 주민들이 스스로 살아가는 3D 디오라마 시뮬레이션 (Three.js + Node.js/WebSocket)",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
     "dev": "node server.js",
-    "test": "node --test test/engine.test.js",
-    "test:e2e": "node test/e2e.js",
-    "test:mobile": "node test/mobile-touch.js",
-    "test:visual": "node test/visual.js",
-    "test:all": "node --test test/engine.test.js && node test/e2e.js"
+    "test": "node --test test/civ.test.js",
+    "test:e2e": "node test/e2e-civ.js",
+    "test:mobile": "node test/mobile-civ.js"
   },
   "engines": {
     "node": ">=18"
@@ -22,12 +20,12 @@
   },
   "keywords": [
     "3d",
-    "life-simulation",
-    "rpg",
+    "civilization",
+    "observer",
+    "simulation",
     "threejs",
-    "multiplayer",
     "websocket",
-    "ai-npc",
+    "neural-network",
     "korean"
   ]
 }

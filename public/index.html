@@ -3,99 +3,80 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-<meta name="theme-color" content="#0b0f14">
-<title>LIVING WORLD 3D — 아르벨</title>
+<meta name="theme-color" content="#0a0f14">
+<title>문명 관찰자 — 살아 있는 마을</title>
 <link rel="stylesheet" href="style.css?v=__ASSET_VERSION__">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230b0f14'/%3E%3Cpath d='M16 5l9 6v10l-9 6-9-6V11z' fill='none' stroke='%23e8c47a' stroke-width='2'/%3E%3Ccircle cx='16' cy='16' r='3' fill='%23e8c47a'/%3E%3C/svg%3E">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230a0f14'/%3E%3Ccircle cx='16' cy='16' r='9' fill='none' stroke='%23e6c67e' stroke-width='2'/%3E%3Ccircle cx='16' cy='16' r='3' fill='%23e6c67e'/%3E%3C/svg%3E">
 </head>
 <body>
-<div id="app">
-  <canvas id="game"></canvas>
+<canvas id="view"></canvas>
 
-  <!-- ── 로딩 · 입장 ─────────────────────────────────────────────── -->
-  <div id="loading" class="screen">
-    <div class="load-sky"></div>
-    <div class="load-card">
-      <div class="load-mark">LIVING WORLD <span>3D</span></div>
-      <p class="load-sub">아르벨 — 사람과 AI 주민이 함께 사는 3D 생활 시뮬레이션</p>
-      <div class="load-form">
-        <label for="name-input">마을에서 부를 이름</label>
-        <input id="name-input" maxlength="12" placeholder="이름을 적어 주세요" autocomplete="off">
-        <button id="enter-btn">마을로 들어가기</button>
-      </div>
-      <div class="load-progress"><div id="load-bar"></div></div>
-      <div id="load-status">세계를 불러오는 중…</div>
-      <div class="load-controls">PC — WASD 이동 · 마우스 시점 · E 상호작용 · I 가방 · J 일지 · M 지도<br>모바일 — 왼쪽 조이스틱 · 오른쪽 화면 드래그 · 버튼</div>
-    </div>
-  </div>
-
-  <!-- ── HUD ─────────────────────────────────────────────────────── -->
-  <div id="hud" hidden>
-    <div id="crosshair"><span></span></div>
-
-    <div class="hud-top-left">
-      <div class="player-card">
-        <div class="pc-name"><span id="hud-name">나그네</span><em id="hud-title"></em></div>
-        <div class="pc-sub"><span id="hud-job">무직</span><span id="hud-day">1일차</span></div>
-        <div class="pc-money"><b id="hud-money">160</b> G</div>
-        <div class="pc-rep">평판 <span id="hud-rep-bar"><i></i></span> <em id="hud-rep">50</em></div>
-        <div class="pc-wanted" id="hud-wanted"></div>
-      </div>
-      <div class="bars">
-        <div class="bar hunger"><label>배고픔</label><span><i id="bar-hunger"></i></span></div>
-        <div class="bar energy"><label>기력</label><span><i id="bar-energy"></i></span></div>
-      </div>
-    </div>
-
-    <div class="hud-top-center">
-      <div class="clockline"><b id="hud-clock">09:00</b><span id="hud-phase">아침</span><span id="hud-weather">맑음</span><span id="hud-season">겨울</span></div>
-      <div class="place" id="hud-place">아르벨 광장</div>
-    </div>
-
-    <div class="hud-top-right">
-      <div class="hud-buttons">
-        <button data-panel="bag" title="가방 (I)">🎒<em>I</em></button>
-        <button data-panel="journal" title="일지 (J)">📖<em>J</em></button>
-        <button data-panel="map" title="지도 (M)">🗺️<em>M</em></button>
-        <button data-panel="help" title="도움말">❔</button>
-        <button id="fullscreen-btn" title="전체화면">⛶</button>
-      </div>
-      <div id="toasts"></div>
-    </div>
-
-    <div id="prompt" hidden><span class="key">E</span><span id="prompt-text"></span><em id="prompt-sub"></em></div>
-
-    <div id="chat-feed"></div>
-    <div id="chat-hint">T — 마을 사람들과 대화</div>
-    <div id="chat-input-wrap" hidden><input id="chat-input" maxlength="140" placeholder="하고 싶은 말을 적어 주세요"><span>Enter 전송 · Esc 닫기</span></div>
-
-    <div id="hint-line"></div>
-
-    <!-- 모바일 -->
-    <div id="mobile" hidden>
-      <div id="stick"><div id="stick-knob"></div></div>
-      <div class="mbtns">
-        <button id="btn-interact" class="mbtn main">E</button>
-        <button id="btn-sprint" class="mbtn">↯</button>
-        <button id="btn-sneak" class="mbtn">👣</button>
-        <button id="btn-bag" class="mbtn">🎒</button>
-        <button id="btn-chat" class="mbtn">💬</button>
-      </div>
-    </div>
-  </div>
-
-  <!-- ── 패널 ───────────────────────────────────────────────────── -->
-  <div id="panel" hidden>
-    <div class="panel-card">
-      <header><h2 id="panel-title"></h2><div class="panel-tabs" id="panel-tabs"></div><button id="panel-close">✕</button></header>
-      <div id="panel-body"></div>
-      <footer id="panel-foot"></footer>
-    </div>
-  </div>
-
-  <div id="fade"></div>
-  <div id="vignette"></div>
+<div id="boot">
+  <div class="boot-mark">문명 관찰자</div>
+  <p>강가에 모인 개척자들의 첫날을 준비하는 중…</p>
+  <div class="boot-bar"><i></i></div>
 </div>
+
+<div id="hud">
+  <header id="topbar">
+    <div class="brand">
+      <div class="era-seal" id="eraRoman">I</div>
+      <div class="brand-text">
+        <div class="era-name" id="eraName">원시 정착기</div>
+        <div class="date" id="dateText">1년차 · 봄 · 06:00</div>
+      </div>
+    </div>
+
+    <div class="meta">
+      <span class="chip" id="weatherChip">☀ 맑음</span>
+      <span class="chip" id="popChip">주민 25</span>
+      <span class="chip" id="devChip">발전 93</span>
+      <div class="devline" title="다음 시대까지"><i id="devBar"></i></div>
+    </div>
+
+    <div class="speed" id="speed" role="group" aria-label="시간 배속">
+      <button data-speed="0" title="일시정지">⏸</button>
+      <button data-speed="1" class="on">1×</button>
+      <button data-speed="3">3×</button>
+      <button data-speed="10">10×</button>
+      <button data-speed="30">30×</button>
+    </div>
+  </header>
+
+  <div id="ticker" class="hidden"><span class="t-day"></span><span class="t-text"></span></div>
+  <div id="labels"></div>
+
+  <div id="hint">
+    <span class="pc">드래그 회전 · 오른쪽 드래그/휠 이동·확대 · 주민을 클릭해 따라가기</span>
+    <span class="mo">한 손가락 회전 · 두 손가락 확대 · 주민을 눌러 따라가기</span>
+  </div>
+
+  <section id="card" class="hidden" aria-live="polite"></section>
+  <section id="panel" class="hidden" aria-live="polite"></section>
+
+  <nav id="dock">
+    <button data-panel="village"><b>🏘</b><span>마을 현황</span></button>
+    <button data-panel="tech"><b>📜</b><span>기술·건물</span></button>
+    <button id="resetCam"><b>🎥</b><span>시점 초기화</span></button>
+    <button id="helpBtn" class="round" aria-label="도움말">?</button>
+  </nav>
+
+  <div id="help" class="hidden">
+    <div class="help-card">
+      <h3>관찰자의 눈</h3>
+      <ul>
+        <li><b>PC</b> — 왼쪽 드래그로 회전, 오른쪽 드래그로 이동, 휠로 확대, WASD 이동, Q/E 회전</li>
+        <li><b>모바일</b> — 한 손가락으로 회전, 두 손가락으로 확대·이동</li>
+        <li><b>주민</b> — 누르면 카메라가 따라가며 그 사람의 이름·나이·직업·재산·욕구·가족·최근 기억을 보여줍니다</li>
+        <li><b>배속</b> — ⏸ / 1× / 3× / 10× / 30× 로 시간을 돌립니다. 관찰자는 아무것도 바꾸지 않습니다</li>
+      </ul>
+      <button id="helpClose">알겠어요</button>
+    </div>
+  </div>
+
+  <div id="offline" class="hidden">연결이 끊겼습니다. 다시 연결하는 중…</div>
+</div>
+
 <script type="module" src="app.js?v=__ASSET_VERSION__"></script>
 </body>
 </html>

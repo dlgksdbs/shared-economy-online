@@ -1,7 +1,7 @@
 'use strict';
 // ─────────────────────────────────────────────────────────────────────────────
-// LIVING WORLD 3D — 서버 (Express + WebSocket)
-// 살아 있는 마을은 여기서 돈다: 시간·주민·경제·범죄·직업·칭호·영구 저장.
+// 문명 관찰자 — 서버 (Express + WebSocket)
+// 주민들이 스스로 사는 세계는 여기서 돌아간다. 플레이어 입력은 배속뿐.
 // ─────────────────────────────────────────────────────────────────────────────
 const path = require('path');
 const fs = require('fs');
@@ -9,46 +9,44 @@ const http = require('http');
 const crypto = require('crypto');
 const express = require('express');
 const { WebSocketServer } = require('ws');
-const { World } = require('./engine/world');
-const D = require('./engine/defs');
+const { CivWorld } = require('./engine/civ');
+const D = require('./engine/civdefs');
 
 const PORT = process.env.PORT || 8080;
 const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
-const SAVE_FILE = path.join(DATA_DIR, 'living-world.json');
-const SAVE_EVERY_MS = Number(process.env.SAVE_EVERY_MS || 8000);
-const TICK_MS = Number(process.env.TICK_MS || 100);
-const SNAPSHOT_MS = Number(process.env.SNAPSHOT_MS || 200);
+const SAVE_FILE = path.join(DATA_DIR, 'civ-world.json');
+const SAVE_EVERY_MS = Number(process.env.SAVE_EVERY_MS || 9000);
+const TICK_MS = Number(process.env.TICK_MS || 50);
+const SNAPSHOT_MS = Number(process.env.SNAPSHOT_MS || 110);
 
 try { fs.mkdirSync(DATA_DIR, { recursive: true }); } catch (e) { /* ignore */ }
 
-// ── 세계 불러오기 ────────────────────────────────────────────────────────────
 let world = null;
 let loadedFrom = null;
 try {
   if (fs.existsSync(SAVE_FILE)) {
     const raw = fs.readFileSync(SAVE_FILE, 'utf8');
     const data = JSON.parse(raw);
-    const w = new World();
-    if (w.restore(data)) { world = w; loadedFrom = 'living-world.json'; }
-    else console.log('[living-world] 기존 저장 파일의 버전이 달라 새 세계를 만듭니다.');
+    const w = new CivWorld({ seed: data.seed || 20260202 });
+    if (w.restore(data)) { world = w; loadedFrom = 'civ-world.json'; }
+    else console.log('[civ] 저장 파일 버전이 달라 새 문명을 시작합니다.');
   }
 } catch (e) {
-  console.log('[living-world] 저장 파일을 읽지 못했습니다:', e.message);
+  console.log('[civ] 저장 파일을 읽지 못했습니다:', e.message);
 }
 if (!world) {
-  world = new World();
+  world = new CivWorld({ seed: Number(process.env.WORLD_SEED || 20260202) });
   loadedFrom = 'new';
 }
-console.log(`[living-world] 세계 준비 완료 — 주민 ${world.npcs.length}명 · 저장 ${SAVE_FILE} (${loadedFrom})`);
+world.speed = 1;
+console.log(`[civ] 세계 준비 — ${world.day}년차 ${D.AGE_DEFS[world.age].name} · 주민 ${world.population()}명 · 저장 ${SAVE_FILE} (${loadedFrom})`);
 
-// ── 정적 파일: 어떤 경로로 들어와도 새 빌드를 받게 한다 ─────────────────────
+// ── 정적 파일 ───────────────────────────────────────────────────────────────
 const PUBLIC_DIR = path.join(__dirname, 'public');
 const INDEX_FILE = path.join(PUBLIC_DIR, 'index.html');
 const NO_STORE = 'no-store, no-cache, must-revalidate, proxy-revalidate';
 
 function computeAssetVersion() {
-  // public 아래의 모든 js·css·html 을 해시한다 — 화면 모듈(ui.js·models.js 등)만 고쳐도
-  // 폰이 예전 파일을 물고 있지 않게 주소(?v=)가 반드시 바뀐다.
   const h = crypto.createHash('sha1');
   const walk = (dir) => {
     for (const name of fs.readdirSync(dir).sort()) {
@@ -56,7 +54,7 @@ function computeAssetVersion() {
       let st;
       try { st = fs.statSync(p); } catch (e) { continue; }
       if (st.isDirectory()) walk(p);
-      else if (/\.(js|css|html)$/.test(name)) {
+      else if (/\.(js|css|html)$/.test(name) && name !== 'vendor') {
         h.update(path.relative(PUBLIC_DIR, p));
         try { h.update(fs.readFileSync(p)); } catch (e) { h.update('x'); }
       }
@@ -75,7 +73,7 @@ app.use((req, res, next) => {
   res.setHeader('Expires', '0');
   next();
 });
-app.use(express.json({ limit: '64kb' }));
+app.use(express.json({ limit: '32kb' }));
 
 function sendHtml(res, file) {
   fs.readFile(file, 'utf8', (err, html) => {
@@ -90,7 +88,6 @@ app.get(/\.html?$/, (req, res) => {
   if (!file.startsWith(PUBLIC_DIR)) { res.status(404).type('text/plain').send('not found'); return; }
   sendHtml(res, file);
 });
-
 app.get('/sw.js', (req, res) => {
   res.type('application/javascript');
   res.send([
@@ -101,50 +98,58 @@ app.get('/sw.js', (req, res) => {
     "})()));",
   ].join('\n'));
 });
-
 app.use(express.static(PUBLIC_DIR, {
   index: false, etag: false, lastModified: false, cacheControl: false, maxAge: 0,
   setHeaders: (res) => res.setHeader('Cache-Control', NO_STORE),
 }));
 
 app.get('/asset-version', (req, res) => res.json({ ok: true, assetVersion: ASSET_VERSION }));
-app.get('/api/layout', (req, res) => res.json(world.layout));
-app.get('/api/defs', (req, res) => res.json({
-  ITEMS: D.ITEMS, SHOPS: Object.fromEntries(Object.entries(D.SHOPS).map(([k, v]) => [k, { name: v.name, short: v.short, building: v.building }])),
-  RECIPES: D.RECIPES, JOBS: D.JOBS, HIDDEN_JOBS: D.HIDDEN_JOBS, TITLES: D.TITLES,
-  SKILLS: D.JOB_SKILL_NAMES,
-}));
 
-// 검수용 시간 이동 — ALLOW_TIME_SET=1 인 로컬/검수 서버에서만 열린다.
-app.get('/api/debug/time', (req, res) => {
-  if (process.env.ALLOW_TIME_SET !== '1') { res.status(404).end(); return; }
-  const h = Math.max(0, Math.min(23, parseInt(req.query.hour || '9', 10)));
-  const m = Math.max(0, Math.min(59, parseInt(req.query.minute || '0', 10)));
-  world.time.hour = h; world.time.minute = m;
-  world.timeTotalMin = (world.time.day - 1) * 1440 + h * 60 + m;
-  world.timeAcc = 0;
-  res.json({ ok: true, time: world.time });
+app.get('/api/static', (req, res) => {
+  res.json({ ok: true, static: world.staticInfo(), defs: D.BUILDING_DEFS, ages: D.AGE_DEFS, version: D.VERSION });
 });
 
 app.get('/healthz', (req, res) => {
-  const online = [...world.players.values()].filter((p) => p.online);
   res.json({
-    ok: true, name: 'living-world-3d', version: world.version, assetVersion: ASSET_VERSION,
-    uptime: Math.floor(process.uptime()), tick: world.tick,
-    time: `${world.time.day}일 ${world.clockText}`, weather: world.weather, season: world.season,
-    npcs: world.npcs.length, players: online.length, npcsAwake: world.npcs.filter((n) => n.state !== 'sleep').length,
-    shops: Object.fromEntries(Object.entries(world.economy.shops).map(([k, s]) => [k, { money: s.money, stock: Object.values(s.stock).reduce((a, b) => a + b, 0) }])),
+    ok: true,
+    name: 'civilization-observer',
+    version: D.VERSION,
+    assetVersion: ASSET_VERSION,
+    uptime: Math.floor(process.uptime()),
+    day: world.day,
+    year: world.day,
+    age: world.age,
+    ageName: D.AGE_DEFS[world.age].name,
+    population: world.population(),
+    housing: world.housingCap(),
+    development: world.development(),
+    tech: Math.round(world.tech),
+    buildings: world.buildings.filter((b) => b.built).length,
+    constructing: world.buildings.filter((b) => !b.built).length,
+    speed: world.speed,
+    weather: world.weather,
+    season: world.season,
     stats: world.stats,
-    tickMs: Math.round(world.lastTickMs * 100) / 100,
-    dataDir: DATA_DIR, saved: fs.existsSync(SAVE_FILE), loadedFrom,
-    gameMinMs: world.gameMinMs,
+    saveFile: SAVE_FILE,
+    saved: fs.existsSync(SAVE_FILE),
+    loadedFrom,
+    tickMs: Math.round(world.lastTickMs * 100) / 100 || 0,
   });
 });
 
-const server = http.createServer(app);
-const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 64 * 1024 });
+// 검수용 시간 이동 — ALLOW_TIME_SET=1 인 로컬/검수 서버에서만 열린다.
+app.get('/api/debug/advance', (req, res) => {
+  if (process.env.ALLOW_TIME_SET !== '1') { res.status(404).end(); return; }
+  const hours = Math.max(0, Math.min(24 * 200, Number(req.query.hours || 24)));
+  const steps = Math.round((hours * 60) / 30);
+  world.speed = 30;
+  for (let i = 0; i < steps; i++) world.tick(100);
+  world.speed = 1;
+  res.json({ ok: true, day: world.day, age: world.age, population: world.population(), buildings: world.buildings.filter((b) => b.built).length, dev: world.development(), store: world.store });
+});
 
-const clients = new Map(); // ws → player
+const server = http.createServer(app);
+const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 32 * 1024 });
 
 function send(ws, obj) {
   if (ws.readyState === 1) {
@@ -154,82 +159,55 @@ function send(ws, obj) {
 
 wss.on('connection', (ws) => {
   ws.isAlive = true;
+  ws.lastSeq = Math.max(0, world.eventSeq - 40);
   ws.on('pong', () => { ws.isAlive = true; });
-  let player = null;
-
+  send(ws, {
+    t: 'hello',
+    static: world.staticInfo(),
+    defs: D.BUILDING_DEFS,
+    ages: D.AGE_DEFS,
+    state: world.snapshot(ws.lastSeq),
+  });
+  ws.lastSeq = world.eventSeq;
   ws.on('message', (buf) => {
     let msg;
     try { msg = JSON.parse(buf.toString()); } catch (e) { return; }
     if (!msg || typeof msg !== 'object') return;
-    const t = msg.t;
-
-    if (t === 'join') {
-      const token = String(msg.token || '').slice(0, 64) || crypto.randomBytes(12).toString('hex');
-      const name = String(msg.name || '').replace(/[^\sㄱ-ㅎ가-힣A-Za-z0-9_.-]/g, '').trim().slice(0, 12) || '나그네';
-      player = world.addPlayer(token, name);
-      ws.token = token;
-      ws.playerId = player.id;
-      clients.set(ws, player);
-      send(ws, { t: 'welcome', token, ...world.welcomeFor(player) });
-      world.log(`${player.name} 님이 접속했다.`);
-      return;
+    if (msg.t === 'speed') {
+      const v = Number(msg.v);
+      if ([0, 1, 3, 10, 30].includes(v)) world.speed = v;
+      send(ws, { t: 'speed', v: world.speed });
     }
-
-    if (!player) return;
-    player.lastSeen = Date.now();
-
-    if (t === 'move') {
-      if (typeof msg.x === 'number' && typeof msg.z === 'number') {
-        world.movePlayer(player, msg);
-      }
-      return;
-    }
-    if (t === 'act') {
-      const res = world.act(player, msg);
-      send(ws, { t: 'ack', id: msg.id, kind: msg.kind, ...res });
-      return;
-    }
-    if (t === 'chat') {
-      const text = String(msg.text || '').replace(/\s+/g, ' ').trim().slice(0, 160);
-      if (!text) return;
-      const payload = { t: 'chat', name: player.name, id: player.id, text, at: Date.now() };
-      for (const [ws2, p2] of clients) if (p2.online) send(ws2, payload);
-      world.say({ npc: player.id, name: player.name, text, x: player.x, z: player.z, kind: 'player' });
-      return;
-    }
-    if (t === 'ping') { send(ws, { t: 'pong', at: Date.now(), server: Date.now() }); return; }
-    if (t === 'respawn') {
-      player.x = world.layout.spawn.x; player.z = world.layout.spawn.z;
-      player.wanted = 0;
-      send(ws, { t: 'ack', kind: 'respawn', ok: true, msg: '광장으로 돌아왔다.', teleport: { x: player.x, z: player.z } });
-      return;
-    }
+    if (msg.t === 'ping') send(ws, { t: 'pong', at: Date.now() });
   });
-
-  ws.on('close', () => {
-    clients.delete(ws);
-    if (player) world.removePlayer(player.id);
-  });
-  ws.on('error', () => { /* ignore */ });
+  ws.on('close', () => {});
+  ws.on('error', () => {});
 });
 
-// ── 게임 루프 ────────────────────────────────────────────────────────────────
+const pingTimer = setInterval(() => {
+  for (const ws of wss.clients) {
+    if (ws.isAlive === false) { try { ws.terminate(); } catch (e) {} continue; }
+    ws.isAlive = false;
+    try { ws.ping(); } catch (e) {}
+  }
+}, 30000);
+
+// ── 세계 루프 ───────────────────────────────────────────────────────────────
 let lastTick = Date.now();
 let lastSnap = 0;
 setInterval(() => {
   const now = Date.now();
-  const dt = Math.min(1000, now - lastTick);
+  const dt = Math.min(220, now - lastTick);
   lastTick = now;
-  try {
-    world.tickWorld(dt);
-  } catch (e) {
-    console.log('[living-world] tick 오류:', e && e.message);
-  }
+  const t0 = process.hrtime.bigint();
+  try { world.tick(dt); } catch (e) { console.log('[civ] tick 오류:', e && e.message); }
+  world.lastTickMs = Number(process.hrtime.bigint() - t0) / 1e6;
   if (now - lastSnap >= SNAPSHOT_MS) {
     lastSnap = now;
-    for (const [ws, p] of clients) {
-      if (!p.online) continue;
-      send(ws, { ...world.snapshotFor(p), t: 'state' });
+    for (const ws of wss.clients) {
+      const snap = world.snapshot(ws.lastSeq);
+      ws.lastSeq = snap.seq;
+      send(ws, snap);
     }
   }
 }, TICK_MS);
@@ -244,24 +222,22 @@ function saveWorld(reason) {
     const tmp = SAVE_FILE + '.tmp';
     fs.writeFileSync(tmp, JSON.stringify(data));
     fs.renameSync(tmp, SAVE_FILE);
-    world.dirty = false;
-    if (reason) console.log(`[living-world] 저장 완료 (${reason}) — ${(JSON.stringify(data).length / 1024).toFixed(0)}KB`);
+    if (reason) console.log(`[civ] 저장 (${reason}) — ${(fs.statSync(SAVE_FILE).size / 1024).toFixed(0)}KB · ${world.day}년차 · 주민 ${world.population()}`);
   } catch (e) {
-    console.log('[living-world] 저장 실패:', e.message);
+    console.log('[civ] 저장 실패:', e.message);
   } finally {
     saving = false;
   }
 }
-setInterval(() => {
-  if (world.dirty) saveWorld('auto');
-}, SAVE_EVERY_MS);
+setInterval(() => saveWorld(null), SAVE_EVERY_MS);
 
 process.on('SIGTERM', () => { saveWorld('SIGTERM'); process.exit(0); });
 process.on('SIGINT', () => { saveWorld('SIGINT'); process.exit(0); });
-process.on('uncaughtException', (e) => { console.log('[living-world] uncaught:', e && e.message); try { saveWorld('crash'); } catch (err) {} });
+process.on('uncaughtException', (e) => { console.log('[civ] uncaught:', e && e.stack ? e.stack.split('\n')[0] : e); try { saveWorld('crash'); } catch (err) {} });
+process.on('unhandledRejection', (e) => { console.log('[civ] rejection:', e && e.message); });
 
 server.listen(PORT, () => {
-  console.log(`[living-world] http://localhost:${PORT} — 자산 ${ASSET_VERSION}`);
+  console.log(`[civ] http://localhost:${PORT} — 자산 ${ASSET_VERSION}`);
 });
 
 module.exports = { app, server, world };

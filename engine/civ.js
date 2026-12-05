@@ -383,6 +383,7 @@ class CivWorld {
     if (a.age < 16) return this.childDecide(a);
     if (a.job === 'guard' && this.chaseSuspect(a)) return;
     if (a._tempted === this.day) { a._tempted = 0; return this.startSteal(a); }
+    if (a.energy < 14) return this.startRest(a);
     if (this.isNight() && a.job !== 'guard') return this.startSleep(a);
     if (a.job === 'elder') {
       if (this.chance(0.45)) return this.startChat(a);
@@ -832,7 +833,7 @@ class CivWorld {
       return;
     }
     if (act.kind === 'rest') {
-      a.energy = Math.min(100, a.energy + 26);
+      a.energy = Math.min(100, a.energy + 38);
       a.social = Math.min(100, a.social + 4);
       a.act = null;
       return;

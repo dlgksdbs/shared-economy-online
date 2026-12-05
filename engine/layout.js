@@ -504,7 +504,7 @@ function build() {
     buildings, props, colliders, interactables, stations, hidden, roads,
     plazas: [{ x: 0, z: 0, r: 16 }, { x: 0, z: 52, r: 13, water: true }],
     fields, pond, homes, homesByBuilding,
-    spawn: { x: 0, z: 21, yaw: Math.PI },
+    spawn: { x: 0, z: 19, yaw: Math.PI },
     bounds: { minX: -92, maxX: 140, minZ: -76, maxZ: 88 },
     mine: { x: 52, z: -40 },
   };

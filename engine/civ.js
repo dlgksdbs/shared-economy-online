@@ -396,7 +396,7 @@ class CivWorld {
     const canSteal = (this.store.food > 60 || this.store.gold > 60) && a.money < 90 && this.day - (a.lastTheft || -9) >= 4;
     const masks = {
       gather: 1,
-      build: this.buildings.some((b) => !b.built) && this.canAfford(this.queuedType ? D.BUILDING_DEFS[this.queuedType] : null) ? 1 : 0.05,
+      build: this.buildings.some((b) => !b.built) ? 1 : 0.04,
       trade: this.buildings.some((b) => b.built && b.type === 'market') ? 1 : 0.03,
       steal: canSteal ? 0.06 + a.pers.greed * 0.55 : 0.003,
       explore: this.age >= 1 && this.ruins.some((r) => !r.discovered) ? 0.85 : 0.01,
@@ -462,6 +462,7 @@ class CivWorld {
       }
       case 'steal': return this.startSteal(a);
       case 'explore': {
+        if (this.age < 1) return this.startGather(a);
         const ruin = this.ruins.filter((r) => !r.discovered).sort((p, q) => Math.hypot(p.x - a.x, p.z - a.z) - Math.hypot(q.x - a.x, q.z - a.z))[0];
         if (ruin) {
           a.act = { kind: 'explore', type: 'move', ruin: ruin.id };
@@ -697,7 +698,7 @@ class CivWorld {
       const b = this.buildings.find((x) => x.id === act.bid);
       if (!b || b.built) { a.act = null; return; }
       const def = D.BUILDING_DEFS[b.type];
-      const gain = (110 * (0.55 + skillMax('build') / 110)) / (def.time * 3.4);
+      const gain = (110 * (0.55 + skillMax('build') / 110)) / (def.time * 1.6);
       b.progress = Math.min(1, b.progress + gain);
       a.skill.build = Math.min(100, a.skill.build + 0.5 * (1 + a.pers.dil));
       this.maybePromote(a, 'build');
@@ -790,8 +791,8 @@ class CivWorld {
       this.relations[key] = (this.relations[key] || 0) + 1;
       const rel = this.relations[key];
       a.skill.trade = Math.min(100, a.skill.trade + 0.05);
-      if (rel >= 3 && !a.spouseId && !o.spouseId && a.sex !== o.sex && a.age >= 18 && o.age >= 18 && a.age < 55 && o.age < 55) {
-        if (this.chance(0.4 + rel * 0.1)) this.marry(a, o);
+      if (rel >= 5 && !a.spouseId && !o.spouseId && a.sex !== o.sex && a.age >= 18 && o.age >= 18 && a.age < 55 && o.age < 55) {
+        if (this.chance(0.22)) this.marry(a, o);
       }
       if (this.chance(0.25)) {
         a.memory.unshift({ d: this.day, h: this.hour, t: `${o.name}와(과) 이야기를 나눴다` });
@@ -944,7 +945,7 @@ class CivWorld {
       merchant: Math.min(built('market') * 2, 4),
       guard: Math.min(built('watchtower') * 1 + 1, 3),
       innkeeper: Math.min(built('inn'), 2),
-      builder: built('farm') + built('well') > 0 ? Math.min(4, Math.max(1, Math.floor(adults.length * 0.18))) : 2,
+      builder: Math.min(6, Math.max(2, Math.floor(adults.length * 0.2))),
       explorer: this.ruins.some((r) => !r.discovered) ? 1 : 0,
     };
     const jobs = { farmer: [], artisan: [], scholar: [], merchant: [], guard: [], innkeeper: [], builder: [], explorer: [], gatherer: [], woodcutter: [], miner: [] };

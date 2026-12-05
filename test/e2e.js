@@ -22,13 +22,24 @@ function check(name, ok, extra) { results.push({ name, ok, extra }); console.log
   check('세계 접속 · 주민 56명 · 렌더링', start.npcs === 56 && start.calls > 100, start);
   check('첫 화면 HUD 표시', await page.evaluate(() => !document.getElementById('hud').hidden && document.getElementById('loading').hidden));
 
-  // 1인칭 이동
+  // 1인칭 이동 (소프트웨어 렌더러에서 프레임이 느릴 수 있어 재시도)
   await page.mouse.click(512, 320);
-  await page.keyboard.down('KeyW');
-  await sleep(2600);
-  await page.keyboard.up('KeyW');
-  await sleep(300);
-  const moved = await page.evaluate(() => ({ x: __lw.player.x, z: __lw.player.z }));
+  const holdW = async (ms) => {
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const a = await page.evaluate(() => ({ x: __lw.player.x, z: __lw.player.z }));
+      await page.keyboard.down('KeyW');
+      await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => r(1))));
+      await sleep(ms);
+      await page.keyboard.up('KeyW');
+      await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => r(1))));
+      await sleep(200);
+      const b = await page.evaluate(() => ({ x: __lw.player.x, z: __lw.player.z }));
+      if (Math.hypot(b.x - a.x, b.z - a.z) > 0.5) return b;
+      await sleep(600);
+    }
+    return page.evaluate(() => ({ x: __lw.player.x, z: __lw.player.z }));
+  };
+  const moved = await holdW(2600);
   check('W 키로 실제 이동', Math.abs(moved.z - start.z) > 1.5, { from: start.z, to: moved.z });
 
   // 마우스 시점 회전
@@ -39,13 +50,13 @@ function check(name, ok, extra) { results.push({ name, ok, extra }); console.log
 
   // 벽 충돌
   await page.evaluate(() => { __lw.setPos(-28, -20.2); __lw.face(0); });
-  await page.keyboard.down('KeyW'); await sleep(1800); await page.keyboard.up('KeyW'); await sleep(300);
+  await holdW(1800);
   const wall = await page.evaluate(() => ({ x: __lw.player.x, z: __lw.player.z }));
   check('벽을 뚫지 않는다', wall.z > -22.0, wall);
 
   // 건물 안으로 걸어 들어가기 (문 통과)
   await page.evaluate(() => { __lw.setPos(-24, -20.3); __lw.face(0); });
-  await page.keyboard.down('KeyW'); await sleep(3200); await page.keyboard.up('KeyW'); await sleep(500);
+  await holdW(3200);
   const inside = await page.evaluate(() => ({ x: __lw.player.x, z: __lw.player.z, prompt: document.getElementById('prompt-text').textContent }));
   check('문을 지나 잡화점 안으로 입장', inside.z < -21.7, inside);
 

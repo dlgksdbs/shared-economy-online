@@ -286,12 +286,14 @@ class CivWorld {
     // 출산
     for (const a of this.agents.slice()) {
       if (!a.alive || a.sex !== 'f' || !a.spouseId) continue;
-      if (a.age < 18 || a.age > 42) continue;
-      if (this.population() >= Math.min(MAX_POP, this.housingCap() + 3)) continue;
-      if (this.store.food < 25) continue;
+      const pop = this.population();
+      const fertileTo = pop < 30 ? 46 : 42;
+      if (a.age < 18 || a.age > fertileTo) continue;
+      if (pop >= Math.min(MAX_POP, this.housingCap() + 3)) continue;
+      if (this.store.food < (pop < 30 ? 12 : 25)) continue;
       const sp = this.agents.find((x) => x.id === a.spouseId);
       if (!sp || !sp.alive) continue;
-      if (this.chance(0.3)) this.birth(a, sp);
+      if (this.chance(pop < 30 ? 0.42 : 0.3)) this.birth(a, sp);
     }
     // 탐욕스러운 주민은 가끔 유혹을 느낀다 (경제가 마르면 더 자주)
     for (const a of this.agents) {

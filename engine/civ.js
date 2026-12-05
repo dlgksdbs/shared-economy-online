@@ -47,11 +47,16 @@ class CivWorld {
       const z = -105 + i * 15;
       L.river.push([34 + Math.sin(i * 0.62) * 5.0, z]);
     }
+    for (const p of [[-26, -6], [-33, 8], [-22, 20], [-40, -18], [-44, 3], [-35, 26], [-50, -8], [-50, 16], [-56, -26], [-56, 28], [-60, -40], [-28, 40], [-62, 42], [-46, -42]]) {
+      L.fieldPlots.push({ x: p[0], z: p[1], size: 6, rot: 1.35, used: null });
+    }
+    const nearField = (x, z, pad) => L.fieldPlots.some((p) => Math.hypot(p.x - x, p.z - z) < 7.5 + pad);
     const ring = (r, n, size, off) => {
       for (let i = 0; i < n; i++) {
         const ang = off + (i / n) * Math.PI * 2;
         const x = Math.sin(ang) * r, z = Math.cos(ang) * r;
         if (x > 24 || Math.hypot(x, z) < 11) continue;
+        if (nearField(x, z, size)) continue;
         L.plots.push({ x: round1(x), z: round1(z), size, rot: ang + Math.PI, used: null });
       }
     };
@@ -60,9 +65,6 @@ class CivWorld {
     ring(34, 11, 3.8, 0.32);
     ring(47, 12, 4.4, 0.12);
     ring(60, 16, 5.0, 0.22);
-    for (const p of [[-26, -6], [-31, 7], [-22, 18], [-38, -18], [-42, 2], [-35, 22], [-49, -8], [-47, 13], [-53, -23], [-54, 23], [-58, -38], [-30, 38], [-60, 40], [-44, -40]]) {
-      L.fieldPlots.push({ x: p[0], z: p[1], size: 6, rot: 1.35, used: null });
-    }
     const nearPlot = (x, z, pad) => L.plots.concat(L.fieldPlots).some((p) => Math.hypot(p.x - x, p.z - z) < p.size + pad);
     const freeSpot = (minR, maxR, zmin, zmax, pad) => {
       for (let t = 0; t < 220; t++) {
@@ -909,7 +911,10 @@ class CivWorld {
       const def = D.BUILDING_DEFS[t];
       if (!this.canAfford(def)) continue;
       const pool = def.field ? this.layout.fieldPlots : this.layout.plots;
-      const spot = pool.filter((p) => !p.used && p.size >= def.radius + 0.4)
+      const farms = this.buildings.filter((b) => b.type === 'farm');
+      const spot = pool.filter((p) => !p.used && p.size >= def.radius + 0.4
+        && (!def.field || farms.every((f) => Math.hypot(f.x - p.x, f.z - p.z) > 9.5))
+        && this.buildings.every((b) => b.type === 'campfire' || Math.hypot(b.x - p.x, b.z - p.z) > 6.5))
         .sort((p, q) => Math.hypot(p.x, p.z) - Math.hypot(q.x, q.z))[0];
       if (!spot) continue;
       for (const [k, v] of Object.entries(def.cost)) this.store[k] -= v;

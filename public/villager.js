@@ -351,6 +351,17 @@ export class Villager {
     cap.add(cb, ct); this.hats.cap = cap;
     head.add(straw, hood, cap);
 
+    // 재산의 흔적 — 목걸이와 허리 주머니
+    this.medal = new THREE.Mesh(new THREE.SphereGeometry(0.035, 8, 6), mat('#e8c67e', 0.35, { metal: 0.7, emissive: '#c9a24a', emi: 0.25 }));
+    this.medal.position.set(0, 0.5, 0.14);
+    this.medal.visible = false;
+    hips.add(this.medal);
+    this.pouch = box(0.11, 0.13, 0.06, mat('#7a5a38', 0.95));
+    this.pouch.position.set(0.16 * width, 0.06, 0.1);
+    this.pouch.visible = false;
+    hips.add(this.pouch);
+    this.wealth = 0;
+
     // 손에 드는 도구
     this.toolGroup = null;
 
@@ -391,6 +402,8 @@ export class Villager {
     this.apron.visible = ['farmer', 'artisan', 'innkeeper', 'gatherer'].includes(job) && era >= 1;
     this.cloak.visible = (job === 'merchant' || job === 'scholar' || era >= 3 && job !== 'child') && job !== 'guard';
     this.armor.visible = job === 'guard' || (era >= 2 && job === 'builder');
+    this.pouch.visible = era >= 2 && this.wealth >= 40;
+    this.medal.visible = this.wealth >= 120;
 
     // 도구
     if (this.toolGroup) { this.armR.userData.hand.remove(this.toolGroup); this.toolGroup = null; }
@@ -413,6 +426,13 @@ export class Villager {
     }
   }
 
+  setWealth(money) {
+    const w = money || 0;
+    if (Math.abs(w - this.wealth) < 15) return;
+    this.wealth = w;
+    this.applyDress();
+  }
+
   setLOD(level) {
     if (this._lod === level) return;
     this._lod = level;
@@ -424,6 +444,8 @@ export class Villager {
     if (this.neck) this.neck.visible = !hide;
     if (this.shoulders) for (const s of this.shoulders) s.visible = !hide;
     for (const k of Object.keys(this.hats)) this.hats[k].visible = hide ? false : this.hats[k].visible;
+    if (this.pouch) this.pouch.visible = hide ? false : this.pouch.visible;
+    if (this.medal) this.medal.visible = hide ? false : this.medal.visible;
     if (this.toolGroup) this.toolGroup.visible = !hide;
     for (const g of [this.armL, this.armR]) {
       const hand = g.userData.handMesh;

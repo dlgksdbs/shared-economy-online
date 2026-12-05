@@ -186,7 +186,12 @@ function check(name, ok, extra) {
   // 주민 터치
   let mSelected = false, mCard = null;
   for (let attempt = 0; attempt < 4 && !mSelected; attempt++) {
-    const t = await m.evaluate(() => { const a = __civ.state.agents.find((x) => x.kind !== 'sleep') || __civ.state.agents[0]; return { id: a.id, pt: __civ.screenOf(a.id) }; });
+    const t = await m.evaluate(() => {
+      const cands = __civ.state.agents.map((a) => ({ a, pt: __civ.screenOf(a.id) }))
+        .filter((x) => x.pt && x.pt.x > 30 && x.pt.x < 360 && x.pt.y > 120 && x.pt.y < 620 && x.a.kind !== 'sleep');
+      const pick = cands[0] || { a: __civ.state.agents[0], pt: __civ.screenOf(__civ.state.agents[0].id) };
+      return { id: pick.a.id, pt: pick.pt };
+    });
     if (!t.pt) { await sleep(400); continue; }
     await m.touchscreen.tap(t.pt.x, t.pt.y);
     await sleep(900);

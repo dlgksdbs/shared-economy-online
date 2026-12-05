@@ -15,6 +15,26 @@ const sph = (r, m, seg = 10) => { const o = new THREE.Mesh(new THREE.SphereGeome
 function addBox(g, w, h, d, m, x, y, z, ry = 0, rx = 0) { const o = box(w, h, d, m); o.position.set(x, y, z); o.rotation.y = ry; o.rotation.x = rx; g.add(o); return o; }
 
 const ERA_ROOF = ['#6f5a3d', '#8a5a3c', '#9c4f38', '#4f5f70', '#5c4a68'];
+let STRAW_TEX = null;
+function strawTexture() {
+  if (STRAW_TEX) return STRAW_TEX;
+  const c = document.createElement('canvas');
+  c.width = 128; c.height = 128;
+  const g = c.getContext('2d');
+  g.fillStyle = '#b48f4e'; g.fillRect(0, 0, 128, 128);
+  for (let i = 0; i < 520; i++) {
+    const x = Math.random() * 128, y = Math.random() * 128;
+    g.strokeStyle = ['#a07c3e', '#c9a75c', '#8f6c34', '#d4b46c'][(Math.random() * 4) | 0];
+    g.lineWidth = 1 + Math.random() * 1.4;
+    g.beginPath(); g.moveTo(x, y); g.lineTo(x + (Math.random() - 0.5) * 6, y + 6 + Math.random() * 10); g.stroke();
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.repeat.set(3, 2);
+  STRAW_TEX = t;
+  return t;
+}
 const WOOD = ['#6d4b2f', '#7a5536', '#845c3a', '#6a4a30'];
 const WALL = ['#c8b48c', '#d3c3a0', '#c0a983', '#d8cbb0'];
 
@@ -378,7 +398,7 @@ export class WorldScene {
     const wall = lam({ color: WALL[Math.min(era, 3)], roughness: 0.95 });
     const stone = lam({ color: '#8f8d81', roughness: 1 });
     const roof = lam({ color: ERA_ROOF[Math.min(era, 4)], roughness: 0.95 });
-    const thatch = lam({ color: era >= 2 ? '#a9823f' : '#9a7a45', roughness: 1 });
+    const thatch = lam({ color: era >= 2 ? '#b58c46' : '#a3834c', roughness: 1, map: strawTexture() });
     const glow = lam({ color: '#ffcf7a', emissive: '#ffb347', emi: 0 });
     glow.userData.glow = true;
     this.windowMats.push(glow);
@@ -427,8 +447,8 @@ export class WorldScene {
         addBox(g, 3.4, 0.16, 3.1, woodDark, 0, 2.62, 0);
         // 지붕
         const roofG = new THREE.Group();
-        const r1 = box(3.9, 0.16, 2.1, roof); r1.position.set(0, 0.5, -1.0); r1.rotation.x = 0.62;
-        const r2 = box(3.9, 0.16, 2.1, roof); r2.position.set(0, 0.5, 1.0); r2.rotation.x = -0.62;
+        const r1 = box(3.9, 0.16, 2.1, roof); r1.position.set(0, 0.5, -1.0); r1.rotation.x = -0.62;
+        const r2 = box(3.9, 0.16, 2.1, roof); r2.position.set(0, 0.5, 1.0); r2.rotation.x = 0.62;
         roofG.add(r1, r2); roofG.position.y = 2.6; g.add(roofG);
         const door = box(0.8, 1.5, 0.12, woodDark); door.position.set(0, 0.75, 1.48); g.add(door);
         for (const x of [-1.0, 1.0]) { const w = box(0.6, 0.55, 0.08, glow); w.position.set(x, 1.6, 1.47); g.add(w); }
@@ -464,8 +484,8 @@ export class WorldScene {
         addBox(g, 3.0, 0.5, 2.6, stone, 0, 0.25, 0);
         for (const x of [-1.2, 1.2]) for (const z of [-1, 1]) addBox(g, 0.22, 0.9, 0.22, woodDark, x, 0.7, z);
         addBox(g, 2.9, 2.0, 2.4, wood, 0, 1.9, 0);
-        const r1 = box(3.4, 0.14, 1.9, roof); r1.position.set(0, 2.95, -0.8); r1.rotation.x = 0.5;
-        const r2 = box(3.4, 0.14, 1.9, roof); r2.position.set(0, 2.95, 0.8); r2.rotation.x = -0.5;
+        const r1 = box(3.4, 0.14, 1.9, roof); r1.position.set(0, 2.95, -0.8); r1.rotation.x = -0.5;
+        const r2 = box(3.4, 0.14, 1.9, roof); r2.position.set(0, 2.95, 0.8); r2.rotation.x = 0.5;
         g.add(r1, r2);
         addBox(g, 0.8, 1.3, 0.1, woodDark, 0, 1.6, 1.22);
         for (let i = 0; i < 3; i++) { const crate = box(0.55, 0.55, 0.55, lam({ color: '#9a7444' })); crate.position.set(-1 + i * 0.65, 0.4, 1.9); g.add(crate); }
@@ -482,8 +502,8 @@ export class WorldScene {
       case 'smithy': {
         addBox(g, 3.4, 0.2, 3.0, stone, 0, 0.1, 0);
         for (const x of [-1.5, 1.5]) for (const z of [-1.3, 1.3]) addBox(g, 0.2, 2.4, 0.2, woodDark, x, 1.2, z);
-        const roof1 = box(4.2, 0.16, 2.0, roof); roof1.position.set(0, 2.5, -0.9); roof1.rotation.x = 0.42;
-        const roof2 = box(4.2, 0.16, 2.0, roof); roof2.position.set(0, 2.5, 0.9); roof2.rotation.x = -0.42;
+        const roof1 = box(4.2, 0.16, 2.0, roof); roof1.position.set(0, 2.5, -0.9); roof1.rotation.x = -0.42;
+        const roof2 = box(4.2, 0.16, 2.0, roof); roof2.position.set(0, 2.5, 0.9); roof2.rotation.x = 0.42;
         g.add(roof1, roof2);
         const forge = box(1.1, 1.0, 0.9, stone); forge.position.set(-0.8, 0.7, -0.6); g.add(forge);
         const fire = box(0.55, 0.4, 0.02, lam({ color: '#ff8a3c', emissive: '#ff6a1e', emi: 1.2 })); fire.position.set(-0.8, 0.72, -1.06); g.add(fire);
@@ -509,8 +529,8 @@ export class WorldScene {
         addBox(g, 4.0, 2.6, 3.4, wall, 0, 1.3, 0);
         addBox(g, 3.6, 2.2, 2.8, wall, 0, 3.7, -0.2);
         for (const x of [-1.9, 1.9]) for (const z of [-1.6, 1.6]) addBox(g, 0.18, 2.7, 0.18, woodDark, x, 1.35, z);
-        const r1 = box(4.6, 0.16, 2.3, roof); r1.position.set(0, 3.2, -1.1); r1.rotation.x = 0.55;
-        const r2 = box(4.6, 0.16, 2.3, roof); r2.position.set(0, 3.2, 1.1); r2.rotation.x = -0.55;
+        const r1 = box(4.6, 0.16, 2.3, roof); r1.position.set(0, 3.2, -1.1); r1.rotation.x = -0.55;
+        const r2 = box(4.6, 0.16, 2.3, roof); r2.position.set(0, 3.2, 1.1); r2.rotation.x = 0.55;
         g.add(r1, r2);
         const r3 = cone(2.6, 1.4, 4, roof); r3.position.y = 5.4; r3.rotation.y = Math.PI / 4; g.add(r3);
         for (const y of [1.5, 3.8]) { const w = box(1.0, 0.5, 0.08, glow); w.position.set(0, y, 1.72); g.add(w); }
@@ -548,8 +568,8 @@ export class WorldScene {
         addBox(g, 4.2, 3.0, 3.6, wall, 0, 1.9, 0);
         for (const x of [-1.8, -0.6, 0.6, 1.8]) addBox(g, 0.26, 2.8, 0.26, stone, x, 1.9, 1.9);
         addBox(g, 4.8, 0.3, 4.0, stone, 0, 3.5, 0);
-        const lr = box(4.9, 0.2, 2.2, roof); lr.position.set(0, 3.85, -1.0); lr.rotation.x = 0.5;
-        const lr2 = box(4.9, 0.2, 2.2, roof); lr2.position.set(0, 3.85, 1.0); lr2.rotation.x = -0.5;
+        const lr = box(4.9, 0.2, 2.2, roof); lr.position.set(0, 3.85, -1.0); lr.rotation.x = -0.5;
+        const lr2 = box(4.9, 0.2, 2.2, roof); lr2.position.set(0, 3.85, 1.0); lr2.rotation.x = 0.5;
         g.add(lr, lr2);
         const dw = box(1.0, 1.8, 0.12, woodDark); dw.position.set(0, 1.2, 1.82); g.add(dw);
         for (const x of [-1.5, 1.5]) { const w = box(0.7, 0.9, 0.08, glow); w.position.set(x, 2.1, 1.81); g.add(w); }
@@ -700,6 +720,7 @@ export class WorldScene {
       v.data = a;
       v.setEra(era);
       v.setJob(a.job);
+      v.setWealth(a.money);
       const s = a.age < 16 ? Math.max(0.42, 0.5 + a.age * 0.028) : 1;
       v.group.scale.setScalar(s);
       v.setSelected(!!a.selected);

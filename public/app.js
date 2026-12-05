@@ -122,8 +122,8 @@ function endPointer(e) {
   pointers.delete(e.pointerId);
   if (pointers.size === 0) dragging = false;
   if (pointers.size < 2) { lastPinch = 0; lastMid = null; }
-  if (pointers.size === 0 && dragMoved < 10 && performance.now() - dragStart < 1600) {
-    handleTap(e.clientX, e.clientY);
+  if (pointers.size === 0 && dragMoved < 10 && performance.now() - dragStart < 2600) {
+    handleTap(e.clientX, e.clientY, e.pointerType === 'touch');
   }
 }
 canvas.addEventListener('pointerup', endPointer);
@@ -160,12 +160,17 @@ function keyboardCamera(dt) {
 let selectedId = null;
 let selectedBuilding = null;
 
-function handleTap(x, y) {
+function handleTap(x, y, touch) {
   const agents = world.agentScreenPositions(camera, innerWidth, innerHeight);
-  let best = null, bd = 34;
-  for (const a of agents) {
-    const d = Math.hypot(a.x - x, a.y - y);
-    if (d < bd) { bd = d; best = a; }
+  let best = null, bd = touch ? 48 : 34;
+  const sorted = agents.map((a) => ({ ...a, d: Math.hypot(a.x - x, a.y - y) })).sort((p, q) => p.d - q.d);
+  for (const a of sorted) {
+    if (a.d < bd) { bd = a.d; best = a; }
+  }
+  // 손가락은 작은 주민을 놓치기 쉬우니, 아주 가까운 한 명이 뚜렷하면 잡아 준다
+  if (!best && touch && sorted.length) {
+    const second = sorted[1] ? sorted[1].d : 999;
+    if (sorted[0].d < 90 && second - sorted[0].d > 26) best = sorted[0];
   }
   if (best) {
     selectedId = best.id;

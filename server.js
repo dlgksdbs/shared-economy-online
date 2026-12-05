@@ -14,7 +14,7 @@ const D = require('./engine/civdefs');
 
 const PORT = process.env.PORT || 8080;
 const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
-const SAVE_FILE = path.join(DATA_DIR, 'civ-world.json');
+const SAVE_FILE = path.join(DATA_DIR, 'civilization.json');
 const SAVE_EVERY_MS = Number(process.env.SAVE_EVERY_MS || 9000);
 const TICK_MS = Number(process.env.TICK_MS || 50);
 const SNAPSHOT_MS = Number(process.env.SNAPSHOT_MS || 110);
@@ -28,7 +28,7 @@ try {
     const raw = fs.readFileSync(SAVE_FILE, 'utf8');
     const data = JSON.parse(raw);
     const w = new CivWorld({ seed: data.seed || 20260202 });
-    if (w.restore(data)) { world = w; loadedFrom = 'civ-world.json'; }
+    if (w.restore(data)) { world = w; loadedFrom = 'civilization.json'; }
     else console.log('[civ] 저장 파일 버전이 달라 새 문명을 시작합니다.');
   }
 } catch (e) {
@@ -133,6 +133,8 @@ app.get('/healthz', (req, res) => {
     saveFile: SAVE_FILE,
     saved: fs.existsSync(SAVE_FILE),
     loadedFrom,
+    watchers: wss.clients.size,
+    paused: wss.clients.size === 0,
     tickMs: Math.round(world.lastTickMs * 100) / 100 || 0,
   });
 });
@@ -159,6 +161,7 @@ function send(ws, obj) {
 
 wss.on('connection', (ws) => {
   ws.isAlive = true;
+  world.dirty = true;
   ws.lastSeq = Math.max(0, world.eventSeq - 40);
   ws.on('pong', () => { ws.isAlive = true; });
   send(ws, {
@@ -200,7 +203,11 @@ setInterval(() => {
   const dt = Math.min(220, now - lastTick);
   lastTick = now;
   const t0 = process.hrtime.bigint();
-  try { world.tick(dt); } catch (e) { console.log('[civ] tick 오류:', e && e.message); }
+  // 아무도 지켜보지 않을 때는 세계를 멈춰 둔다 — 돌아왔을 때 떠나기 전 그 자리에서 이어진다.
+  const watching = wss.clients.size > 0;
+  if (watching) {
+    try { world.tick(dt); world.dirty = true; } catch (e) { console.log('[civ] tick 오류:', e && e.message); }
+  }
   world.lastTickMs = Number(process.hrtime.bigint() - t0) / 1e6;
   if (now - lastSnap >= SNAPSHOT_MS) {
     lastSnap = now;
@@ -222,6 +229,7 @@ function saveWorld(reason) {
     const tmp = SAVE_FILE + '.tmp';
     fs.writeFileSync(tmp, JSON.stringify(data));
     fs.renameSync(tmp, SAVE_FILE);
+    world.dirty = false;
     if (reason) console.log(`[civ] 저장 (${reason}) — ${(fs.statSync(SAVE_FILE).size / 1024).toFixed(0)}KB · ${world.day}년차 · 주민 ${world.population()}`);
   } catch (e) {
     console.log('[civ] 저장 실패:', e.message);
@@ -229,7 +237,7 @@ function saveWorld(reason) {
     saving = false;
   }
 }
-setInterval(() => saveWorld(null), SAVE_EVERY_MS);
+setInterval(() => { if (world.dirty) saveWorld(null); }, SAVE_EVERY_MS);
 
 process.on('SIGTERM', () => { saveWorld('SIGTERM'); process.exit(0); });
 process.on('SIGINT', () => { saveWorld('SIGINT'); process.exit(0); });

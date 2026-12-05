@@ -286,7 +286,11 @@ const PATROL = [
 
 function produce(world, npc) {
   const job = npc.job;
-  const add = (k, n) => { npc.inv[k] = (npc.inv[k] || 0) + n; npc.stat.made += n; };
+  const add = (k, n) => {
+    const safe = Number.isFinite(n) ? n : 1;
+    npc.inv[k] = (Number.isFinite(npc.inv[k]) ? npc.inv[k] : 0) + safe;
+    npc.stat.made += safe;
+  };
   switch (job) {
     case 'farmer': add(rnd() < 0.35 ? 'herb' : 'wheat', 1); break;
     case 'miner': add(rnd() < 0.25 ? 'stone' : 'ore', 1); break;
@@ -315,10 +319,8 @@ function sellInventory(world, npc) {
     for (const [item, qty] of Object.entries(npc.inv)) {
       if (!s.buys.has(item)) continue;
       const give = Math.min(qty, 3);
-      if (world.economy.npcSell(npc, sid, item, give)) {
-        npc.inv[item] -= give;
-        if (npc.inv[item] <= 0) delete npc.inv[item];
-      }
+      world.economy.npcSell(npc, sid, item, give);
+      if (!Number.isFinite(npc.inv[item]) || npc.inv[item] <= 0) delete npc.inv[item];
     }
   }
 }

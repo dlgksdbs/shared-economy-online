@@ -106,8 +106,10 @@ class Economy {
   npcSell(npc, shopId, item, qty) {
     const s = this.shops[shopId];
     if (!s || !s.buys.has(item)) return false;
-    qty = Math.min(qty, npc.inv[item] || 0);
-    if (qty <= 0) return false;
+    const have = Number.isFinite(npc.inv[item]) ? npc.inv[item] : 0;
+    qty = Math.floor(Number.isFinite(qty) ? qty : 0);
+    qty = Math.min(qty, have);
+    if (!Number.isFinite(qty) || qty <= 0) return false;
     const unit = this.sellPrice(shopId, item);
     const total = unit * qty;
     if (s.money < total) return false;
@@ -122,11 +124,11 @@ class Economy {
   npcBuy(npc, shopId, item, qty) {
     const s = this.shops[shopId];
     if (!s) return false;
-    qty = Math.max(1, qty | 0);
+    qty = Math.max(1, Math.floor(Number.isFinite(qty) ? qty : 1));
     const stock = s.stock[item] || 0;
     if (stock < qty) return false;
     const total = this.price(shopId, item) * qty;
-    if (npc.money < total) return false;
+    if (!Number.isFinite(total) || !Number.isFinite(npc.money) || npc.money < total) return false;
     npc.money -= total;
     s.money += total;
     s.stock[item] = stock - qty;
@@ -178,8 +180,10 @@ class Economy {
     for (const [id, d] of Object.entries(data || {})) {
       const s = this.shops[id];
       if (!s) continue;
-      s.money = d.money ?? s.money;
-      s.stock = { ...s.stock, ...(d.stock || {}) };
+      s.money = Number.isFinite(d.money) ? d.money : s.def.money;
+      const stock = { ...s.stock };
+      for (const [k, v] of Object.entries(d.stock || {})) if (Number.isFinite(v) && v >= 0) stock[k] = v;
+      s.stock = stock;
     }
   }
 }

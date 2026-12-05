@@ -20,7 +20,7 @@ const DAY_NAMES = ['월', '화', '수', '목', '금', '토', '일'];
 
 class World {
   constructor(opts = {}) {
-    this.version = 'living-1';
+    this.version = 'living-2';
     this.layout = build();
     this.nav = new NavGrid(this.layout);
     this.gameMinMs = opts.gameMinMs || Number(process.env.GAME_MIN_MS || 1400);
@@ -1001,8 +1001,14 @@ class World {
     for (const n of this.npcs) {
       const s = byId.get(n.id);
       if (!s) continue;
-      n.x = s.x; n.z = s.z; n.yaw = s.yaw; n.money = s.money; n.inv = s.inv || {};
+      n.x = Number.isFinite(s.x) ? s.x : n.x;
+      n.z = Number.isFinite(s.z) ? s.z : n.z;
+      n.yaw = Number.isFinite(s.yaw) ? s.yaw : n.yaw;
+      n.money = Number.isFinite(s.money) ? s.money : 80;
+      n.inv = {};
+      for (const [k, v] of Object.entries(s.inv || {})) if (Number.isFinite(v) && v > 0) n.inv[k] = v;
       n.needs = s.needs || n.needs;
+      for (const k of ['hunger', 'energy', 'social']) if (!Number.isFinite(n.needs[k])) n.needs[k] = 30;
       n.memory = s.memory || [];
       n.relations = s.relations || {};
       n.known = s.known || {};

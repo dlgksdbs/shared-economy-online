@@ -14,7 +14,7 @@ const cone = (r, h, seg, m) => { const o = new THREE.Mesh(new THREE.ConeGeometry
 const sph = (r, m, seg = 10) => { const o = new THREE.Mesh(new THREE.SphereGeometry(r, seg, Math.max(6, seg - 2)), m); o.castShadow = true; return o; };
 function addBox(g, w, h, d, m, x, y, z, ry = 0, rx = 0) { const o = box(w, h, d, m); o.position.set(x, y, z); o.rotation.y = ry; o.rotation.x = rx; g.add(o); return o; }
 
-const ERA_ROOF = ['#6f5a3d', '#8a5a3c', '#9c4f38', '#4f5f70', '#5c4a68'];
+const ERA_ROOF = ['#6f5a3d', '#8a5a3c', '#9c4f38', '#4f5f70', '#7d5a2f'];
 let STRAW_TEX = null;
 function strawTexture() {
   if (STRAW_TEX) return STRAW_TEX;

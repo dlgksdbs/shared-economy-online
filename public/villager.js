@@ -33,8 +33,8 @@ function eraCloth(hex, era) {
   if (era <= 0) { hsl.s *= 0.55; hsl.l = hsl.l * 0.72 + 0.06; }
   else if (era === 1) { hsl.s *= 0.8; hsl.l = Math.min(0.72, hsl.l * 0.95 + 0.05); }
   else if (era === 2) { hsl.s = Math.min(0.7, hsl.s * 1.12); }
-  else if (era === 3) { hsl.s = Math.min(0.62, hsl.s * 0.95); hsl.l = Math.max(0.18, hsl.l * 0.72); }
-  else { hsl.s = Math.min(0.6, hsl.s * 0.9); hsl.l = Math.max(0.16, hsl.l * 0.62); }
+  else if (era === 3) { hsl.s = Math.min(0.65, hsl.s * 1.0); hsl.l = Math.max(0.3, hsl.l * 0.9); }
+  else { hsl.s = Math.min(0.62, hsl.s * 0.95); hsl.l = Math.max(0.3, hsl.l * 0.84); }
   c.setHSL(hsl.h, hsl.s, hsl.l);
   return '#' + c.getHexString();
 }

@@ -65,6 +65,8 @@ class CivWorld {
     ring(34, 11, 3.8, 0.32);
     ring(47, 12, 4.4, 0.12);
     ring(60, 16, 5.0, 0.22);
+    ring(72, 18, 5.4, 0.10);
+    ring(84, 20, 6.0, 0.36);
     const nearPlot = (x, z, pad) => L.plots.concat(L.fieldPlots).some((p) => Math.hypot(p.x - x, p.z - z) < p.size + pad);
     const freeSpot = (minR, maxR, zmin, zmax, pad) => {
       for (let t = 0; t < 220; t++) {
@@ -81,7 +83,7 @@ class CivWorld {
     let id = 1;
     for (let i = 0; i < 160; i++) {
       const p = freeSpot(17, 24, -88, 88, 1.2);
-      if (p) L.trees.push({ id: id++, x: p.x, z: p.z, amt: 26, max: 26, kind: 'tree', scale: this.range(0.85, 1.45) });
+      if (p) L.trees.push({ id: id++, x: p.x, z: p.z, amt: 30, max: 30, kind: 'tree', scale: this.range(0.85, 1.45) });
     }
     for (let i = 0; i < 42; i++) {
       const p = freeSpot(22, 24, -78, -8, 1.6);
@@ -89,7 +91,7 @@ class CivWorld {
     }
     for (let i = 0; i < 28; i++) {
       const p = freeSpot(26, 24, -80, -10, 1.8);
-      if (p) L.ore.push({ id: id++, x: p.x, z: p.z, amt: 60, max: 60, kind: 'ore', scale: this.range(0.9, 1.25) });
+      if (p) L.ore.push({ id: id++, x: p.x, z: p.z, amt: 90, max: 90, kind: 'ore', scale: this.range(0.9, 1.25) });
     }
     for (let i = 0; i < 32; i++) {
       const p = freeSpot(16, 24, -88, 88, 1.0);
@@ -305,7 +307,8 @@ class CivWorld {
     this.chooseBuild();
     // 자연 회복
     for (const n of this.nodes.bush) n.amt = Math.min(n.max, n.amt + 1.5);
-    for (const n of this.nodes.tree) n.amt = Math.min(n.max, n.amt + 1.4);
+    for (const n of this.nodes.tree) n.amt = Math.min(n.max, n.amt + 2.3);
+    for (const n of this.nodes.ore) n.amt = Math.min(n.max, n.amt + 0.5);
     if (this.store.food > 260) this.store.food = 260 + (this.store.food - 260) * 0.88;
     const libs = this.buildings.filter((b) => b.built && (b.type === 'library' || b.type === 'townhall')).length;
     const shrines = this.buildings.filter((b) => b.built && b.type === 'shrine').length;
@@ -518,8 +521,9 @@ class CivWorld {
       const bush = this.nearestNode('bush', a);
       const tree = this.nearestNode('tree', a);
       const rock = this.nearestNode('rock', a);
-      if (this.store.food < 110 && bush) kind = 'bush';
-      else if (this.store.wood < 120 && tree) kind = 'tree';
+      if (this.store.wood < 60 && tree) kind = 'tree';
+      else if (this.store.food < 110 && bush) kind = 'bush';
+      else if (this.store.wood < 140 && tree) kind = 'tree';
       else if (rock) kind = 'rock';
       else if (bush) kind = 'bush';
       else if (tree) kind = 'tree';
@@ -684,7 +688,7 @@ class CivWorld {
       const node = this.nodes[act.nodeKind].find((n) => n.id === act.nodeId);
       a.act = null;
       if (!node || node.amt <= 0.5) { a._reward = -0.1; return; }
-      const base = node.kind === 'tree' ? 10 : node.kind === 'rock' ? 8 : node.kind === 'ore' ? 8 : 7;
+      const base = node.kind === 'tree' ? 12 : node.kind === 'rock' ? 9 : node.kind === 'ore' ? 8 : 7;
       const mult = 1 + skillMax('gather') / 130 + this.age * 0.10;
       const take = Math.min(node.amt, Math.round(base * mult));
       node.amt -= take;
@@ -727,7 +731,7 @@ class CivWorld {
       return;
     }
     if (act.kind === 'forge') {
-      if (this.store.ore >= 1 && this.store.wood >= 1) {
+      if (this.store.tools < 55 && this.store.ore >= 1 && this.store.wood >= 1) {
         this.store.ore -= 1; this.store.wood -= 1;
         this.store.tools += 2; this.store.goods += 1;
         a.money += 5;

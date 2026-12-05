@@ -209,17 +209,19 @@ const BUILDING_DEFS = [
 // 특수 실내(텔레포트로만 들어간다) — 마을 밖 좌표에 따로 세워 둔다.
 const ROOM_DEFS = [
   {
-    id: 'underground', name: '우물 아래 암시장', type: 'underground', x: 120, z: 0, w: 26, d: 18, h: 5.0,
+    id: 'underground', name: '우물 아래 암시장', type: 'underground', x: 120, z: 0, w: 22, d: 14, h: 5.0,
     sealed: true, dark: true, noRoof: true, wall: '#4a4038', roof: '#241d18', sign: '', door: 0,
     props: [
-      { type: 'counter', rx: 0, rz: -3.0, station: 'order' },
-      { type: 'table', rx: -7.5, rz: -1.0 }, { type: 'chair', rx: -7.5, rz: 0.2 },
-      { type: 'table', rx: 7.6, rz: -1.2 }, { type: 'chair', rx: 7.6, rz: 0.0 },
-      { type: 'crate', rx: -9.8, rz: -5.6 }, { type: 'crate', rx: 9.8, rz: -5.4 }, { type: 'crate', rx: -9.6, rz: 5.0 },
-      { type: 'barrel', rx: 9.4, rz: 4.6 }, { type: 'chest', rx: -4.0, rz: -6.0 }, { type: 'chest', rx: 4.2, rz: -6.0 },
-      { type: 'shelf', rx: -11.6, rz: -2.0, rot: Math.PI / 2 }, { type: 'shelf', rx: 11.6, rz: -2.0, rot: Math.PI / 2 },
-      { type: 'ladder', rx: 0, rz: 7.4, station: 'exit_well', label: '우물 사다리' },
-      { type: 'rug', rx: 0, rz: 1.2 },
+      { type: 'counter', rx: 0, rz: -2.4, station: 'order' },
+      { type: 'table', rx: -5.6, rz: -0.2 }, { type: 'chair', rx: -5.6, rz: 0.9 }, { type: 'chair', rx: -6.8, rz: -0.2 },
+      { type: 'table', rx: 5.8, rz: -0.4 }, { type: 'chair', rx: 5.8, rz: 0.7 },
+      { type: 'crate', rx: -7.8, rz: 3.4 }, { type: 'crate', rx: -7.8, rz: 2.1 }, { type: 'crate', rx: 7.9, rz: 3.4 },
+      { type: 'barrel', rx: 8.0, rz: 1.2 }, { type: 'barrel', rx: -8.4, rz: -1.2 },
+      { type: 'chest', rx: -3.6, rz: -5.2 }, { type: 'chest', rx: 3.8, rz: -5.2 },
+      { type: 'shelf', rx: -10.4, rz: -1.4, rot: Math.PI / 2 }, { type: 'shelf', rx: 10.4, rz: -1.4, rot: Math.PI / 2 },
+      { type: 'sack', rx: 2.2, rz: 3.6 }, { type: 'sack', rx: -2.0, rz: 3.6 },
+      { type: 'ladder', rx: 0, rz: 5.6, station: 'exit_well', label: '우물 사다리' },
+      { type: 'rug', rx: 0, rz: 1.0 },
     ],
   },
   {
@@ -230,8 +232,9 @@ const ROOM_DEFS = [
       { type: 'anvil', rx: 0, rz: -2.6, station: 'secret_anvil', label: '검은 모루' },
       { type: 'workbench', rx: 4.6, rz: -4.0, station: 'workbench' },
       { type: 'weaponrack', rx: 6.8, rz: -0.6, rot: Math.PI / 2 },
-      { type: 'chest', rx: -6.0, rz: 2.0 }, { type: 'chest', rx: 6.2, rz: 3.2 },
+      { type: 'chest', rx: -5.8, rz: 2.4 }, { type: 'chest', rx: 5.8, rz: 2.8 },
       { type: 'shelf', rx: -7.4, rz: -1.0, rot: Math.PI / 2 },
+      { type: 'barrel', rx: 6.8, rz: -3.6 }, { type: 'crate', rx: -6.6, rz: 3.9 },
       { type: 'ladder', rx: 0, rz: 4.8, station: 'exit_forge', label: '위로 통하는 사다리' },
     ],
   },
@@ -393,8 +396,13 @@ function build() {
   }
   // 연못
   const pond = { x: 0, z: 52, r: 13 };
-  // 숲 제단
+  // 숲 제단 — 둘레에 나무를 세워 '숲속'이 되게
   outdoor('altar', -56, -38, 0.4, { kind: 'ancient', station: null });
+  for (let i = 0; i < 10; i++) {
+    const a = (i / 10) * Math.PI * 2 + 0.3;
+    const r = 10 + (i % 3) * 2.2;
+    trees.push({ x: +(-56 + Math.cos(a) * r).toFixed(1), z: +(-38 + Math.sin(a) * r).toFixed(1), s: 1.0 + (i % 4) * 0.12, kind: i % 2 ? 'pine' : 'oak' });
+  }
   outdoor('campfire', -54, -36, 0, { kind: 'brazier' });
   for (const [x, z] of [[-59, -41], [-53, -41], [-59, -35], [-52, -33]]) outdoor('rock', x, z, rng() * 3, { kind: 'standing' });
   // 어부 의자 · 보트
@@ -434,7 +442,7 @@ function build() {
       id: 'well_market', name: '우물 아래 암시장', x: 8, z: 7, r: 2.8, kind: 'enter',
       title: 'secret_envoy', job: 'black_broker', need: null,
       text: '우물 안쪽 돌 하나가 헐거워 보인다. 아래로 이어지는 사다리가 있다.',
-      teleport: { x: 0, z: 5.5, building: 'underground' }, building: 'underground',
+      teleport: { x: 0, z: 3.6, building: 'underground', yaw: Math.PI }, building: 'underground',
     },
     {
       id: 'mine_room', name: '폐광의 비밀방', x: 60.2, z: -54.4, r: 5.0, kind: 'auto',
@@ -452,7 +460,7 @@ function build() {
       id: 'secret_forge', name: '대장간 뒤 비밀 공방', x: 24, z: -33.2, r: 3.0, kind: 'enter',
       title: null, job: 'ghost_smith', need: null,
       text: '대장간 뒤편 벽에 낡은 문이 숨겨져 있다. 안쪽에서 잉걸불 냄새가 난다.',
-      teleport: { x: 0, z: 5.4, building: 'secret_forge' }, building: 'secret_forge',
+      teleport: { x: 0, z: 5.4, building: 'secret_forge', yaw: Math.PI }, building: 'secret_forge',
     },
     {
       id: 'alchemist_hut', name: '호숫가의 오두막', x: 34, z: 52, r: 6.5, kind: 'auto',
@@ -464,7 +472,7 @@ function build() {
       id: 'old_sewer', name: '잊힌 수로', x: -11.5, z: 7.5, r: 2.6, kind: 'enter',
       title: null, job: null, need: null,
       text: '광장 옆 쇠창살이 삐걱이며 열린다. 물소리 아래로 어둠이 이어진다.',
-      teleport: { x: 0, z: 7.6, building: 'underground' }, building: 'underground',
+      teleport: { x: 0, z: 4.4, building: 'underground', yaw: Math.PI }, building: 'underground',
     },
   ];
 

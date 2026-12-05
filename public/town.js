@@ -260,8 +260,35 @@ function buildBuilding(town, b) {
   // 가구
   for (const p of b.props) buildProp(town, g, p, b);
 
-  // 지하 방의 벽 등불
+  // 지하 방의 벽 등불 · 중앙 조명
   if (b.dark) {
+    const runeColor = b.type === 'underground' ? '#8f6ad8' : '#ff8a3a';
+    for (let i = 0; i < 4; i++) {
+      const rz = -d / 2 + 2.5 + i * 2.2;
+      const rune = new THREE.Mesh(new THREE.PlaneGeometry(0.7, 0.7), new THREE.MeshBasicMaterial({ color: runeColor, transparent: true, opacity: 0.55, side: THREE.DoubleSide }));
+      rune.position.set(w / 2 - 0.26, 2.4, rz); rune.rotation.y = -Math.PI / 2;
+      g.add(rune);
+      const rune2 = rune.clone(); rune2.position.x = -w / 2 + 0.26; rune2.rotation.y = Math.PI / 2;
+      g.add(rune2);
+    }
+    // 중앙 샹들리에
+    const chain = box(0.05, 1.0, 0.05, mat('chain3', '#2a241e', { metal: 0.6 }), 0, h - 0.6, 0);
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.55, 0.06, 6, 14), mat('chand', '#3a3026', { metal: 0.5 }));
+    ring.position.set(0, h - 1.15, 0); ring.rotation.x = Math.PI / 2;
+    g.add(chain, ring);
+    for (let i = 0; i < 4; i++) {
+      const a = i / 4 * Math.PI * 2;
+      const fl = new THREE.Mesh(new THREE.SphereGeometry(0.08, 6, 6), new THREE.MeshBasicMaterial({ color: '#ffd9a0' }));
+      fl.position.set(Math.cos(a) * 0.55, h - 1.0, Math.sin(a) * 0.55);
+      g.add(fl);
+    }
+    const chLight = new THREE.PointLight('#ffd09a', 7, 12, 1.1);
+    chLight.position.set(0, h - 1.3, 0); g.add(chLight);
+    for (const [lx, lz] of [[0, 3.5], [0, -4.5], [w * 0.3, 0], [-w * 0.3, 0]]) {
+      const cl = new THREE.PointLight('#ffbf7a', 4.5, Math.max(w, d) * 0.9, 1.0);
+      cl.position.set(lx, 3.0, lz);
+      g.add(cl);
+    }
     for (const sx of [-1, 1]) {
       const lantern = new THREE.Group();
       lantern.position.set(sx * (w / 2 - 0.5), 2.6, 0);
@@ -1006,8 +1033,11 @@ function buildHills(town) {
     const a = (i / 26) * Math.PI * 2 + Math.random() * 0.2;
     const r = 150 + Math.random() * 80;
     const h = 18 + Math.random() * 34;
+    const x = Math.cos(a) * r, z = Math.sin(a) * r;
+    // 숨겨진 방(120,0)·(120,34)을 덮지 않게
+    if (Math.abs(x - 120) < 70 && Math.abs(z) < 70) continue;
     const cone = new THREE.Mesh(new THREE.ConeGeometry(30 + Math.random() * 30, h, 7), Math.random() < 0.5 ? hillMat : hillMat2);
-    cone.position.set(Math.cos(a) * r, h / 2 - 4, Math.sin(a) * r);
+    cone.position.set(x, h / 2 - 4, z);
     cone.rotation.y = Math.random() * 3;
     town.group.add(cone);
   }

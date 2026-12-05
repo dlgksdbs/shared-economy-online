@@ -251,6 +251,7 @@ function handleMessage(msg) {
 function handleAck(res) {
   if (res.teleport) {
     player.x = res.teleport.x; player.z = res.teleport.z;
+    if (typeof res.teleport.yaw === 'number') player.yaw = res.teleport.yaw - Math.PI;
     fadeTeleport(() => {});
   }
   if (res.ok === false && res.msg && !['shop'].includes(res.kind)) {

@@ -20,7 +20,7 @@ const DAY_NAMES = ['월', '화', '수', '목', '금', '토', '일'];
 
 class World {
   constructor(opts = {}) {
-    this.version = 'living-3';
+    this.version = 'living-4';
     this.layout = build();
     this.nav = new NavGrid(this.layout);
     this.gameMinMs = opts.gameMinMs || Number(process.env.GAME_MIN_MS || 1400);
@@ -778,8 +778,9 @@ class World {
       p.x = res.teleport.x; p.z = res.teleport.z;
       const b = this.layout.buildings.find((bb) => bb.id === res.teleport.building);
       if (b) { p.x = b.x + res.teleport.x; p.z = b.z + res.teleport.z; }
+      if (typeof res.teleport.yaw === 'number') p.yaw = res.teleport.yaw;
       p.building = res.teleport.building;
-      res.teleport = { x: p.x, z: p.z, building: res.teleport.building };
+      res.teleport = { x: p.x, z: p.z, building: res.teleport.building, yaw: p.yaw };
     }
     return res;
   }
@@ -791,8 +792,8 @@ class World {
     if (!ladder || !this.near(p, ladder.x, ladder.z, 2.6)) return { ok: false, msg: '사다리 근처로 가야 한다.' };
     const outside = { underground: { x: 8, z: 10.5 }, secret_forge: { x: 24, z: -33 } };
     const dest = outside[b.id] || { x: this.layout.spawn.x, z: this.layout.spawn.z };
-    p.x = dest.x; p.z = dest.z;
-    return { ok: true, msg: '위로 올라왔다.', teleport: { x: p.x, z: p.z } };
+    p.x = dest.x; p.z = dest.z; p.yaw = Math.PI;
+    return { ok: true, msg: '위로 올라왔다.', teleport: { x: p.x, z: p.z, yaw: p.yaw } };
   }
 
   actBank(p, msg) {
